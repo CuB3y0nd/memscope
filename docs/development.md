@@ -5,13 +5,16 @@ See the [roadmap](roadmap.md) for release gates and the
 
 ## Verified local development
 
-A [fictional returns shift](research/operations-desk.md) produced 13 live
-tasks, 13 actual Mem0 writes and seven public Findings. Each investigation
-used its own Codex App Server and MCP grant. Six proposed pairs were
-reviewed independently. Two reached native comparisons. Neither qualified
-for an application. Three Findings warrant a more conservative reading.
-The changed reviewer instructions and group format still need a fresh
-subscription comparison before claiming a quality or cost improvement.
+The [Maple and Kestrel replays](research/memory-debugging-results.md)
+confirmed two controlled write faults through the live subscription
+pipeline. The operator can select the reported reply before preparing an
+investigation. The Journal verifies that the exact memory version entered
+that task, and the Analyst can examine the restricted historical evidence.
+Both repairs passed isolated comparison, Workbench approval, native
+application and a fresh recheck. The matched terminal and external MCP
+comparison measured total Codex usage for all six completed repairs.
+In the separate early-warning pilot, both Findings preceded a focused
+question and followed first model exposure. [Earlier returns exercise](research/operations-desk.md)
 
 A separate minimal HaluMem history exercised the original loader, Mem0
 and Journal admission. All ten writes awaited independent review. This
@@ -87,7 +90,7 @@ then select **View comparison**. In Verification check the exact change,
 the two actual answers, the normal task and the fresh demo outcome.
 The owner explicitly publishes those excerpts. A private comparison gives
 a reader no access to either isolated Journal. Use **Trigger** to inspect an
-approved question, trigger and evidence settings. **Setup** reports
+approved question, trigger and evidence settings. **Settings** reports
 observation and usage separately from permission to start a new operation.
 
 - A [frozen replay](research/registered-checks.md#which-judgment-survived-the-change)
@@ -111,12 +114,10 @@ observation and usage separately from permission to start a new operation.
   dispatch hold, a revoked pickup assignment, private details and repeated
   handovers. One public draft disclosed a private fact. Removing that fact
   also broke its legitimate use.
-- [Local cost comparisons](research/investigation-cost.md) measured lookup,
-  direct evidence, shorter proposals, shared inputs and cached prompts.
-  In [six paired requests](research/investigation-cost.md#three-paired-corrections-with-the-same-local-investigator)
-  direct delivery saved 72.6% of input and 26.8% of output. The general
-  Agent returned more exact tested edits. A smaller request alone did
-  not qualify an automatic reviewer.
+- [Memory debugging experiment](research/memory-debugging-experiment.md)
+  defines the terminal, external MCP and full product comparison.
+  [Development measurements](research/memory-debugging-results.md) record
+  the completed stages and their evidence, including earlier cost pilots.
 - [Offline Analyst qualification](analyst-runtime.md) exercised scoped
   reads and denials with the real App Server and an uncredentialed
   container. Two ephemeral Threads shared a single prepared Finding,
@@ -124,11 +125,6 @@ observation and usage separately from permission to start a new operation.
   persisted suggestion and its published comparison. Nested namespace
   setup failed on the test host. The checks do not qualify unattended
   model dispatch.
-- [Two manually requested Terra suggestions](research/investigation-cost.md#manual-subscription-cost)
-  matched the independently frozen replacement text. The operator checked
-  the suggestions and usage in Workbench. One suggested question revealed
-  part of its answer. Both comparisons retained their original neutral
-  questions.
 
 ### Earlier benchmark evidence
 

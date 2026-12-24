@@ -15,18 +15,11 @@ from benchmarks.inputs.schema import (
     Message,
     TaskInput,
     ingestion_batches,
-    source_datetime,
+    source_date,
 )
 
 _MAX_FRAME = 1024 * 1024
 _MAX_REQUESTS = 1024
-
-
-def _date(value: str | None) -> str | None:
-    """Return the source calendar date without changing its time zone."""
-    return (
-        source_datetime(value).date().isoformat() if value is not None else None
-    )
 
 
 def _message(message: Message) -> dict[str, object]:
@@ -88,7 +81,7 @@ def task_request(
     }
     if recall is not None:
         frame["recall"] = recall
-    if day := _date(task.original_time):
+    if day := source_date(task.original_time):
         frame["reference_date"] = day
     return frame
 

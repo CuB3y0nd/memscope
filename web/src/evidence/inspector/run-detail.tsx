@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type { RunEvidence } from "../../journal/evidence/run";
 import {
   capturedEvent,
@@ -12,6 +13,7 @@ import {
 } from "./content";
 import { TaskInput } from "./task-input";
 import { EvidenceLink } from "../links";
+import { EvidenceTrail } from "../trail";
 import { RunCheckButton } from "../../checks/run/selection";
 import { NativeRecall } from "./run/recall";
 
@@ -98,21 +100,29 @@ export function RunDetail({ run }: { run: RunEvidence }) {
                         role="group"
                         aria-label="Verified recall-to-context relation"
                       >
-                        <EvidenceLink
-                          reference={capturedEvent(
-                            origin.source_id,
-                            origin.event_id,
-                          )}
-                        >
-                          Recall position {origin.position + 1}
-                        </EvidenceLink>
-                        {origin.version_id && (
-                          <EvidenceLink
-                            reference={capturedMemory(origin.version_id)}
-                          >
-                            Open submitted version
-                          </EvidenceLink>
-                        )}
+                        <EvidenceTrail
+                          label="How this memory reached the model"
+                          steps={[
+                            ...(origin.version_id
+                              ? [
+                                  {
+                                    label: "Open submitted version",
+                                    reference: capturedMemory(
+                                      origin.version_id,
+                                    ),
+                                  },
+                                ]
+                              : []),
+                            {
+                              label: `Recall position ${String(origin.position + 1)}`,
+                              reference: capturedEvent(
+                                origin.source_id,
+                                origin.event_id,
+                              ),
+                            },
+                            { label: "Sent to the model", state: "selected" },
+                          ]}
+                        />
                       </div>
                     ) : (
                       <Unknown key={originIndex}>
@@ -125,13 +135,12 @@ export function RunDetail({ run }: { run: RunEvidence }) {
               <EvidenceLink reference={capturedEvent(source, context.event_id)}>
                 Open submitted context
               </EvidenceLink>
-              <details>
-                <summary>Model request and response</summary>
+              <Disclosure label="Model request and response">
                 <h5>Request</h5>
                 <CapturedValue value={context.request} />
                 <h5>Response</h5>
                 <CapturedValue value={context.response} />
-              </details>
+              </Disclosure>
               <ContentFields
                 source={source}
                 event={context.event_id}

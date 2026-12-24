@@ -34,12 +34,13 @@ def record(receipt: WireObject, *, accepted: bool = True) -> None:
 
 def verify_usage(check_id: str) -> None:
     """Check authorization, cumulative totals, late charges and idempotent retries."""
-    request("operations", 401, token=INGEST_TOKEN)
+    path = "overview?zone=Asia%2FShanghai&days=7"
+    request(path, 401, token=INGEST_TOKEN)
     attempt: WireObject = {
         "attempt_id": str(uuid4()),
         "subject": {"kind": "review", "check_id": check_id},
         "provider": "codex",
-        "model": "test-model",
+        "model": "gpt-6.1-terra",
         "speed": "standard",
         "reasoning": "low",
         "outcome": "pending",
@@ -54,7 +55,12 @@ def verify_usage(check_id: str) -> None:
     record(attempt)
     pending = request("operations", token=READ_TOKEN)
     assert pending["online"] == "pending_receipt"
-    assert pending["usage"][0]["estimated_credits"] is None
+    usage = request(path, token=READ_TOKEN)["usage"]
+    assert usage["estimated_credits"] == "0"
+    assert usage["reference_usd"] is None
+    assert usage["unpriced_usd_attempts"] == "1"
+    assert usage["review"]["unpriced_attempts"] == "1"
+    assert usage["review"]["timed_attempts"] == "0"
     record(attempt | {"elapsed_ms": "50"}, accepted=False)
     final = attempt | {
         "elapsed_ms": "60000",
@@ -71,19 +77,54 @@ def verify_usage(check_id: str) -> None:
     record(final)
     record(final)
     record(final | {"outcome": "completed"}, accepted=False)
-    usage = request("operations", token=READ_TOKEN)["usage"]
-    assert len(usage) == 1
-    row = usage[0]
-    assert row["attempts"] == "1" and row["failed"] == "1"
-    assert row["input_tokens"] == "10000" and row["elapsed_ms"] == "60000"
-    assert (
-        row["estimated_credits"] == "0.2325" and row["charged_credits"] is None
+    record(
+        final
+        | {
+            "attempt_id": str(uuid4()),
+            "provider": "local",
+            "model": "local-fixture",
+            "speed": None,
+            "rates": None,
+        }
     )
+    usage = request(path, token=READ_TOKEN)["usage"]
+    assert usage["analyst"]["attempts"] == "0"
+    assert usage["review"]["attempts"] == "1"
+    assert usage["review"]["median_elapsed_ms"] == "60000"
+    assert usage["review"]["input_tokens"] == "10000"
+    assert usage["review"]["cached_input_tokens"] == "6000"
+    assert usage["review"]["output_tokens"] == "1000"
+    assert usage["estimated_credits"] == "0.2325"
+    assert usage["reference_usd"] == "0.0093"
+    assert usage["unpriced_usd_attempts"] == "0"
+    assert [day["review_usd"] for day in usage["days"]] == ["0"] * 6 + [
+        "0.0093"
+    ]
+    assert [day["review_credits"] for day in usage["days"]] == ["0"] * 6 + [
+        "0.2325"
+    ]
     record(final | {"charged_credits": "0.12"})
     record(final | {"charged_credits": "0.01"}, accepted=False)
-    result = request("operations", token=READ_TOKEN)
-    assert result["usage"][0]["charged_credits"] == "0.12"
-    assert result["included_quota"] == "unknown"
+    result = request(path, token=READ_TOKEN)["usage"]
+    assert "charged_credits" not in result
+    assert result["estimated_credits"] == "0.2325"
+    assert result["reference_usd"] == "0.0093"
+
+    for fields in ({"speed": "fast"}, {"model": "test-model"}):
+        record(
+            final
+            | {
+                "attempt_id": str(uuid4()),
+                "elapsed_ms": "0",
+                "tokens": {"input": "1", "cached_input": "0", "output": "0"},
+                "rates": None,
+                "charged_credits": "0",
+            }
+            | fields
+        )
+    partial = request(path, token=READ_TOKEN)["usage"]
+    assert partial["reference_usd"] == "0.0093"
+    assert partial["unpriced_usd_attempts"] == "2"
 
 
 def verify_dispatch(

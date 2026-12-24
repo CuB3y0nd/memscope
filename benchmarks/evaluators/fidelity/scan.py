@@ -30,7 +30,7 @@ def freeze(binary: Path, capture: Path, output: Path) -> None:
         data={
             "request_id": str(uuid4()),
             "preset": "source_fidelity",
-            "name": "Memory integrity",
+            "name": "Memory Integrity",
             "question": {"kind": "preset"},
             "source_id": source,
             "mode": "selected",

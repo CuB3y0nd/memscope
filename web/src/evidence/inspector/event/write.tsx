@@ -1,14 +1,13 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
-import { readJournal } from "../../../journal/client";
 import {
-  findingInbox,
   findingPath,
   type FindingDetail,
 } from "../../../journal/evidence/finding";
 import { ReadError, Unknown } from "../../../ui/status";
-import { findingHeadline } from "../../../workbench/findings/title";
+import { findingHeadline } from "../../finding-title";
+import { writeFindingsQuery } from "../../finding-inbox";
 
 /** Show the exact stored write and link to its public Findings. */
 export function WriteDetail({
@@ -27,15 +26,8 @@ export function WriteDetail({
   checkedFinding: FindingDetail | undefined;
 }) {
   const findings = useQuery({
-    queryKey: ["write-findings", source, write],
-    queryFn: historical
-      ? skipToken
-      : ({ signal }) =>
-          readJournal(
-            `findings?${new URLSearchParams({ source_id: source, event_id: write })}`,
-            findingInbox,
-            signal,
-          ),
+    ...writeFindingsQuery(source, write),
+    enabled: !historical,
   });
   const current =
     !historical && findings.isSuccess ? findings.data.findings : [];
@@ -64,16 +56,13 @@ export function WriteDetail({
       {!historical && findings.isError && <ReadError error={findings.error} />}
       {related.length > 0 && (
         <nav aria-label="Related findings" className="grid gap-1">
-          <p className="text-xs font-semibold text-warn">
-            {related.length === 1 ? "Finding" : "Findings"}
-          </p>
           <ul className="grid gap-1">
             {related.map((finding) => (
               <li key={findingPath(finding)}>
                 <Link
                   className="evidence-link"
                   to="/findings"
-                  search={{ view: "summary", finding: findingPath(finding) }}
+                  search={{ finding: findingPath(finding) }}
                 >
                   {findingHeadline(finding.subject_kind, finding.summary)}
                   <ArrowUpRight aria-hidden="true" size={13} />

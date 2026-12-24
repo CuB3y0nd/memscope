@@ -40,14 +40,31 @@ const repairStages = {
   Stage
 >;
 
-function comparisonStage(report: ExperimentReport | undefined): Stage {
+/** Present the comparison and target-repair states from their actual receipts. */
+export function comparisonStage(report: ExperimentReport | undefined): Stage {
   if (!report) return comparisonReady;
-  if (report.repair_approval) return repairStages[report.repair_approval.state];
-  if (report.repair_offer?.declined)
-    return { label: "Declined", group: "attention" };
-  if (report.repair_offer)
+  return comparisonWorkflow(
+    report.outcome,
+    report.repair_approval?.state ?? null,
+    report.repair_offer?.declined
+      ? "declined"
+      : report.repair_offer
+        ? "ready"
+        : null,
+  );
+}
+
+/** Reuse comparison labels where only the current workflow state is needed. */
+export function comparisonWorkflow(
+  outcome: ExperimentReport["outcome"],
+  repair: keyof typeof repairStages | null,
+  offer: "ready" | "declined" | null,
+): Stage {
+  if (repair) return repairStages[repair];
+  if (offer === "declined") return { label: "Declined", group: "attention" };
+  if (offer === "ready")
     return { label: "Awaiting approval", group: "approval" };
-  switch (report.outcome) {
+  switch (outcome) {
     case "passed":
       return comparisonReady;
     case "control_not_reproduced":
@@ -57,6 +74,11 @@ function comparisonStage(report: ExperimentReport | undefined): Stage {
     case "not_met":
       return { label: "Verification failed", group: "attention" };
   }
+}
+
+/** Keep a confirmed Finding visible when no investigation has started. */
+export function findingWorkflow(progress: InvestigationProgress | null): Stage {
+  return progress ? investigationStage(progress) : flagged;
 }
 
 const active = {
@@ -112,8 +134,8 @@ const stops = {
     "The edited memory state still fails the check.",
   ],
   answer_not_fixed: [
-    "Answer still fails",
-    "The affected answer still fails after the edit.",
+    "Edited answer failed check",
+    "The independent check rejected the affected task’s answer from the edited copy.",
   ],
   regression: [
     "Regression",
@@ -151,9 +173,7 @@ export function useFindingStages(items: FindingEntry[]) {
   return items.map((item, index) => {
     const stage = item.has_comparison
       ? comparisonStage(reports[index]?.data?.experiments[0])
-      : item.investigation
-        ? investigationStage(item.investigation)
-        : flagged;
+      : findingWorkflow(item.investigation);
     return { item, stage };
   });
 }

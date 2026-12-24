@@ -1,38 +1,41 @@
-import { eventTitle } from "../../evidence/activity/event-title";
-import { RecordedText } from "../../evidence/inspector/content";
-import { TaskInput } from "../../evidence/inspector/task-input";
-import { EvidenceLink } from "../../evidence/links";
-import { SnapshotRecords } from "../../evidence/snapshot-records";
+import { eventPreview } from "../../evidence/activity/event-title";
+import { useObservation } from "../../evidence/observation";
+import { EvidenceTrail, type TrailStep } from "../../evidence/trail";
 import type { Event } from "../../journal/evidence/event";
-import type { FindingDetail } from "../../journal/evidence/finding";
+import {
+  findingPath,
+  type FindingDetail,
+} from "../../journal/evidence/finding";
 import { capturedEvent, capturedRun } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { useFindingObservation } from "./observation";
+import { FindingMemoryUse } from "./memory-use";
 
-/** Present the observation used by the check and the authorized relations it carries. */
+/** Follow the checked subject and its qualified relations at the saved boundary. */
 export function FindingEvidence({ detail }: { detail: FindingDetail }) {
-  const { finding } = detail;
+  const { finding, current } = detail;
   const { source_id: source, event_id: id } = finding.subject;
-  const observed = useFindingObservation(source, id);
+  const observed = useObservation(source, id);
+  const showUsage = current && finding.subject_kind === "mutation";
   return (
     <section
-      className="surface investigation-panel"
-      aria-label="Finding evidence"
+      className="finding-section"
+      id="memory-trace"
+      aria-labelledby="memory-trace-heading"
     >
-      <h2 className="text-xl font-semibold">Recorded evidence</h2>
-      {observed.isPending && (
-        <Loading>Reading the checked observation…</Loading>
-      )}
-      {observed.isError && <ReadError error={observed.error} />}
-      {observed.isSuccess && (
-        <ObservationTrace
-          observation={observed.data}
-          through={finding.through}
-        />
-      )}
-      <EvidenceLink reference={{ kind: "check", id: finding.check_id }}>
-        Open check result
-      </EvidenceLink>
+      <h2 id="memory-trace-heading">Memory Trace</h2>
+      <div className="finding-trace-grid" data-usage={showUsage}>
+        {observed.isPending && (
+          <Loading>Reading the checked observation…</Loading>
+        )}
+        {observed.isError && <ReadError error={observed.error} />}
+        {observed.isSuccess && (
+          <ObservationTrace
+            observation={observed.data}
+            through={finding.through}
+          />
+        )}
+        {showUsage && <FindingMemoryUse selection={findingPath(finding)} />}
+      </div>
     </section>
   );
 }
@@ -44,6 +47,20 @@ function ObservationTrace({
   observation: Event;
   through: string;
 }) {
+  const {
+    source_id: source,
+    observation: { payload, event_id: id, run_id: run },
+  } = observation;
+  const written = payload.kind === "mutation" && payload.change === "write";
+  const extraction =
+    written && observation.operation_event_id === payload.extraction_event_id
+      ? observation.operation_event_id
+      : undefined;
+  const origin = useObservation(
+    source,
+    extraction ?? id,
+    extraction !== undefined,
+  );
   if (BigInt(observation.position) > BigInt(through)) {
     return (
       <Unknown>
@@ -51,134 +68,56 @@ function ObservationTrace({
       </Unknown>
     );
   }
-  const {
-    source_id: source,
-    observation: { payload, event_id: id, run_id: run },
-  } = observation;
-  const taskEntry =
-    payload.kind === "state_observed" ? payload.snapshot.through_event : null;
-  const execution =
-    payload.kind === "task_started" ||
-    payload.kind === "task_result" ||
-    payload.kind === "context_use";
-  const write = payload.kind === "mutation" && payload.change === "write";
-  const original =
-    write && observation.operation_event_id === payload.extraction_event_id
-      ? observation.operation_event_id
-      : undefined;
-  return (
-    <ol className="investigation-trace">
-      <li className="detail-stack">
-        <h3>{eventTitle(payload)}</h3>
-        {!write && <ObservationSummary event={observation} />}
-        <EvidenceLink reference={capturedEvent(source, id, through)}>
-          {write ? "Open recorded write" : "Open checked observation"}
-        </EvidenceLink>
-      </li>
-      {write && (
-        <li className="detail-stack">
-          <h3>Original extraction</h3>
-          {original ? (
-            <OriginalExtraction
-              source={source}
-              id={original}
-              through={through}
-            />
-          ) : (
-            <Unknown>
-              The Journal could not verify a direct extraction for this write.
-            </Unknown>
-          )}
-        </li>
-      )}
-      {taskEntry && (
-        <li className="detail-stack">
-          <h3>Task at the snapshot boundary</h3>
-          <EvidenceLink
-            reference={capturedEvent(taskEntry.source_id, taskEntry.event_id)}
-          >
-            View what the task asked
-          </EvidenceLink>
-        </li>
-      )}
-      {execution && run && (
-        <li className="detail-stack">
-          <h3>Related task trace</h3>
-          <EvidenceLink reference={capturedRun(source, run, through)}>
-            Follow the task, recall and model input
-          </EvidenceLink>
-        </li>
-      )}
-    </ol>
-  );
-}
-
-function OriginalExtraction({
-  source,
-  id,
-  through,
-}: {
-  source: string;
-  id: string;
-  through: string;
-}) {
-  const extraction = useFindingObservation(source, id);
-  if (extraction.isPending) return <Loading>Reading the extraction…</Loading>;
-  if (extraction.isError) return <ReadError error={extraction.error} />;
-  if (BigInt(extraction.data.position) > BigInt(through)) {
-    return <Unknown>This extraction arrived after the original check.</Unknown>;
-  }
-  return (
-    <EvidenceLink reference={capturedEvent(source, id, through)}>
-      View conversation
-    </EvidenceLink>
-  );
-}
-
-function ObservationSummary({ event }: { event: Event }) {
-  const { payload } = event.observation;
-  switch (payload.kind) {
-    case "task_result":
-      return (
-        <RecordedText
-          text={
-            typeof payload.output === "string"
-              ? payload.output
-              : payload.output === null
-                ? null
-                : JSON.stringify(payload.output, null, 2)
-          }
-        />
-      );
-    case "retrieval":
-      return (
-        <>
-          <p>
-            Search query <q>{payload.query}</q>
-          </p>
-          <p>{payload.hits.length} memories returned by the backend.</p>
-        </>
-      );
-    case "context_use":
-      return (
-        <p>
-          {payload.memories.length} recorded memory fragments in this model
-          request.
-        </p>
-      );
-    case "task_started":
-      return <TaskInput value={payload.input} />;
-    case "state_observed": {
-      if (payload.members === undefined)
-        return <RecordedText text={payload.text} />;
-      return (
-        <>
-          <p>{payload.members.length} recorded memories in this snapshot.</p>
-          <SnapshotRecords source={event.source_id} members={payload.members} />
-        </>
-      );
+  const steps: TrailStep[] = [];
+  if (written) {
+    if (
+      extraction &&
+      origin.isSuccess &&
+      BigInt(origin.data.position) <= BigInt(through)
+    ) {
+      steps.push({
+        label: "View Conversation",
+        reference: capturedEvent(source, extraction, through),
+        detail: "Recorded input to the extraction that supplied this write.",
+      });
+    } else if (extraction && origin.isPending) {
+      steps.push({ label: "Reading the source…", state: "gap" });
+    } else {
+      steps.push({
+        label:
+          extraction && origin.isSuccess
+            ? "This extraction arrived after the original check."
+            : "No verified source extraction at this check",
+        state: "gap",
+      });
     }
-    default:
-      return null;
   }
+  if (payload.kind === "state_observed" && payload.snapshot.through_event) {
+    const entry = payload.snapshot.through_event;
+    steps.push({
+      label: "View what the task asked",
+      reference: capturedEvent(entry.source_id, entry.event_id),
+    });
+  }
+  steps.push({
+    label: written ? "Open recorded write" : "Open checked observation",
+    reference: capturedEvent(source, id, through),
+    state: "selected",
+    detail:
+      written || payload.kind === "task_result"
+        ? undefined
+        : eventPreview(payload),
+  });
+  if (
+    run &&
+    (payload.kind === "task_started" ||
+      payload.kind === "task_result" ||
+      payload.kind === "context_use")
+  ) {
+    steps.push({
+      label: "Follow the task, recall and model input",
+      reference: capturedRun(source, run, through),
+    });
+  }
+  return <EvidenceTrail label="Source and checked observation" steps={steps} />;
 }

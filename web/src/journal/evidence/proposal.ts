@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { comparisonReference } from "./experiment";
-import { investigationEvidenceKind } from "./investigation";
+import { linkedEvidenceKind } from "./investigation";
 import { eventReference } from "./references";
 import { journalPosition } from "./schema";
 
@@ -8,7 +8,7 @@ import { journalPosition } from "./schema";
 const origin = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("recording"),
-    field: investigationEvidenceKind,
+    field: linkedEvidenceKind,
     event: eventReference,
     slot: z.int().nonnegative().nullable(),
     received_at: z.iso.datetime(),
@@ -49,6 +49,9 @@ export const analystProposal = z.strictObject({
   replacement: z.string().min(1).nullable(),
   citations: z.array(citation).min(1),
 });
+
+/** A published suggestion and the evidence it cites. */
+export type AnalystProposal = z.infer<typeof analystProposal>;
 
 /** Repeated passages in the same record share one navigation destination. */
 export type ProposalOrigin = z.infer<typeof origin>;

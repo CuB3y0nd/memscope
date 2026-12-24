@@ -50,7 +50,7 @@ export function ReviewedCheck({
       {current && (
         <Link
           to="/findings"
-          search={{ view: "summary", finding: findingPath(current) }}
+          search={{ finding: findingPath(current) }}
           className="evidence-link"
         >
           Open finding

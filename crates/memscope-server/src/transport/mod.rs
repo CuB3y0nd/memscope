@@ -36,8 +36,8 @@ pub(super) fn router(
         .route_service("/findings", index.clone())
         .route_service("/traces", index.clone())
         .route_service("/checks", index.clone())
-        .route_service("/setup", index.clone())
-        .route_service("/setup/connect", index)
+        .route_service("/settings", index.clone())
+        .route_service("/settings/connect", index)
         .merge(mcp::router(journal, local_address))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,

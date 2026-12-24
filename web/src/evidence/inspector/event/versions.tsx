@@ -7,13 +7,18 @@ import { EvidenceLink } from "../../links";
 export function VersionLinks({
   versions,
   truncated,
+  fromExtraction = false,
 }: {
   versions: OperationWrites["writes"];
   truncated: boolean;
+  fromExtraction?: boolean;
 }) {
   return (
     <>
-      <ul className="reference-list">
+      <ul
+        className={fromExtraction ? "lineage-branches" : "reference-list"}
+        role="list"
+      >
         {versions.map((version) => (
           <li key={version.version_id}>
             <p className="line-clamp-3 wrap-anywhere">

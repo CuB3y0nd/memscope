@@ -35,9 +35,9 @@ export function EvidenceLookup({ children }: { children: ReactNode }) {
   }
 
   return (
-    <>
+    <div className="surface memory-browser">
       <form
-        className="memory-search"
+        className="list-toolbar memory-search"
         aria-label="Memory search"
         onSubmit={search}
       >
@@ -66,10 +66,7 @@ export function EvidenceLookup({ children }: { children: ReactNode }) {
       )}
       {matches.isError && <ReadError error={matches.error} />}
       {matches.isSuccess && (
-        <section
-          className="surface memory-matches"
-          aria-label="Memory search results"
-        >
+        <section className="memory-matches" aria-label="Memory search results">
           {matches.data.versions.length === 0 && (
             <Unknown>No retained versions match this text.</Unknown>
           )}
@@ -101,7 +98,7 @@ export function EvidenceLookup({ children }: { children: ReactNode }) {
           )}
         </section>
       )}
-    </>
+    </div>
   );
 }
 

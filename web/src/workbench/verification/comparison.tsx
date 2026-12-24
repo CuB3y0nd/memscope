@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type { ExperimentReport } from "../../journal/evidence/experiment";
 import { RepairApplication } from "./application";
 import { ComparisonChecks } from "./checks";
@@ -38,16 +39,17 @@ function CaptureLimits({
               <strong>{label}</strong> · {gaps[0]}
             </p>
             {gaps.length > 1 && (
-              <details className="mt-2">
-                <summary className="cursor-pointer text-accent">
-                  See other evidence gaps
-                </summary>
+              <Disclosure
+                className="mt-2"
+                triggerClassName="text-accent"
+                label="See other evidence gaps"
+              >
                 <ul className="list-disc pl-5">
                   {gaps.slice(1).map((gap, index) => (
                     <li key={index}>{gap}</li>
                   ))}
                 </ul>
-              </details>
+              </Disclosure>
             )}
           </li>
         ))}
@@ -57,34 +59,16 @@ function CaptureLimits({
 }
 
 /** Compare the same checks and scope across independently restored copies. */
-export function Comparison({
-  report,
-  writeRecovery,
-}: {
-  report: ExperimentReport;
-  writeRecovery: boolean;
-}) {
+export function Comparison({ report }: { report: ExperimentReport }) {
   const { control, treatment } = report;
   const verification = `comparison-${report.reference.id}-${report.reference.revision}`;
-  const recovered =
-    writeRecovery && report.goal === "recovery" && report.outcome === "passed";
   return (
     <article className="comparison" id={verification}>
-      <h3>
-        {recovered
-          ? "Changing one memory corrected the answer on the isolated copies"
-          : outcomes[report.outcome]}
-      </h3>
-      {recovered && (
-        <>
-          <p className="text-muted">The normal task passed in both copies.</p>
-          <p className="text-muted">
-            This publication includes the check results only.
-          </p>
-        </>
-      )}
-      <CaptureLimits control={control} treatment={treatment} />
+      <header className="experiment-result" data-outcome={report.outcome}>
+        <h3>{outcomes[report.outcome]}</h3>
+      </header>
       <ComparisonChecks report={report} />
+      <CaptureLimits control={control} treatment={treatment} />
       {report.repair_approval && (
         <RepairApplication approval={report.repair_approval} />
       )}

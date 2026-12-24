@@ -1,5 +1,11 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { z } from "zod";
+
+/** Select the visible option from a Radix control rendered in a portal. */
+export async function chooseOption(trigger: Locator, name: string) {
+  await trigger.click();
+  await trigger.page().getByRole("option", { name, exact: true }).click();
+}
 
 /** Read an exact event identity from a shared Journal fixture. */
 export const eventFixture = z.object({ event_id: z.uuid() });

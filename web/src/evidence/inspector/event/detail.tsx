@@ -1,3 +1,4 @@
+import { Disclosure } from "../../../ui/disclosure";
 import type { Event } from "../../../journal/evidence/event";
 import type {
   ConversationHighlight,
@@ -12,6 +13,7 @@ import { Unknown } from "../../../ui/status";
 import { eventTitle } from "../../activity/event-title";
 import { ReceiptTime } from "../../activity/receipt-time";
 import { EvidenceLink } from "../../links";
+import { EvidenceTrail } from "../../trail";
 import { SnapshotRecords } from "../../snapshot-records";
 import {
   CapturedValue,
@@ -188,8 +190,7 @@ export function EventDetail({
         <section className="detail-stack">
           <TaskInput value={payload.input} />
           {authentication && (
-            <details className="content-field">
-              <summary>Task caller</summary>
+            <Disclosure className="content-field" label="Task caller">
               <dl className="details">
                 <div>
                   <dt>Issuer</dt>
@@ -204,7 +205,7 @@ export function EventDetail({
                   <dd>{authentication.method}</dd>
                 </div>
               </dl>
-            </details>
+            </Disclosure>
           )}
         </section>
       )}
@@ -238,12 +239,11 @@ export function EventDetail({
                 fields={[attachment]}
               />
             ) : (
-              <details key={field} className="content-field">
-                <summary>{label}</summary>
+              <Disclosure key={field} className="content-field" label={label}>
                 <div className="content-part">
                   <CapturedValue value={value} />
                 </div>
-              </details>
+              </Disclosure>
             );
           })}
         </section>
@@ -271,24 +271,41 @@ export function EventDetail({
           <ContentFields source={source} event={id} fields={event.contents} />
         </>
       )}
-      {(sourceExtraction || event.observed_version_id || failure) && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {sourceExtraction && (
-            <EvidenceLink reference={capturedEvent(source, sourceExtraction)}>
-              Open source extraction
-            </EvidenceLink>
-          )}
-          {event.observed_version_id && (
-            <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
-              Open observed version
-            </EvidenceLink>
-          )}
-          {failure && (
-            <EvidenceLink reference={capturedEvent(source, failure)}>
-              Open failed or cancelled memory call
-            </EvidenceLink>
-          )}
-        </div>
+      {isWrite && (sourceExtraction || event.observed_version_id) && (
+        <section className="detail-stack" aria-label="Write trace">
+          <h4>Write trace</h4>
+          <EvidenceTrail
+            label="Extraction and committed memory"
+            steps={[
+              ...(sourceExtraction
+                ? [
+                    {
+                      label: "Open source extraction",
+                      reference: capturedEvent(source, sourceExtraction),
+                    },
+                  ]
+                : []),
+              ...(event.observed_version_id
+                ? [
+                    {
+                      label: "Open observed version",
+                      reference: capturedMemory(event.observed_version_id),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </section>
+      )}
+      {!isWrite && event.observed_version_id && (
+        <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
+          Open observed version
+        </EvidenceLink>
+      )}
+      {failure && (
+        <EvidenceLink reference={capturedEvent(source, failure)}>
+          Open failed or cancelled memory call
+        </EvidenceLink>
       )}
     </div>
   );

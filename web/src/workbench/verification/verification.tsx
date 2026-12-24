@@ -1,54 +1,41 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
-import type { FindingDetail } from "../../journal/evidence/finding";
+import { Disclosure } from "../../ui/disclosure";
+import { useLocation } from "@tanstack/react-router";
+import type { z } from "zod";
+import type { findingExperiments } from "../../journal/evidence/experiment";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { approvalState } from "./application";
 import { Comparison, outcomes } from "./comparison";
-import { comparisonQuery } from "./query";
 import { Recovery } from "./recovery";
 
 /** Open authorized sealed comparisons for the currently selected Finding. */
 export function Verification({
-  finding,
-  subject,
+  result,
+  error,
 }: {
-  finding: string;
-  subject: FindingDetail["finding"]["subject_kind"];
+  result: z.infer<typeof findingExperiments> | undefined;
+  error: Error | null;
 }) {
   const selected = useLocation({ select: (location) => location.hash });
-  const result = useQuery(comparisonQuery(finding));
   return (
     <section
-      className="surface investigation-panel"
+      className="finding-section"
+      id="repair-tests"
       aria-label="Experiment verification"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">Repair verification</h2>
-        <Link
-          className="evidence-link"
-          to="/findings"
-          search={{ view: "evidence", finding }}
-        >
-          See the finding evidence
-        </Link>
-      </div>
-      {result.isPending && <Loading>Reading comparisons…</Loading>}
-      {result.isError && <ReadError error={result.error} />}
-      {result.isSuccess && result.data.experiments.length === 0 && (
+      <h2>Repair Experiment</h2>
+      {!result && !error && <Loading>Reading comparisons…</Loading>}
+      {error && <ReadError error={error} />}
+      {!error && result?.experiments.length === 0 && (
         <Unknown>No comparison has been published for this finding.</Unknown>
       )}
-      {result.isSuccess &&
-        result.data.experiments.map((report, index) => {
+      {!error &&
+        result?.experiments.map((report, index) => {
           const { reference, repair_approval, recovery } = report;
           const key = reference.id + "/" + reference.revision;
           const comparison = recovery ? (
             <Recovery key={key} report={report} evidence={recovery} />
           ) : (
-            <Comparison
-              key={key}
-              report={report}
-              writeRecovery={subject === "mutation"}
-            />
+            <Comparison key={key} report={report} />
           );
           const anchor = "comparison-" + reference.id;
           if (index === 0)
@@ -58,28 +45,30 @@ export function Verification({
               </div>
             );
           return (
-            <details
+            <Disclosure
               id={anchor}
-              open={selected === anchor}
+              defaultOpen={selected === anchor}
               className="comparison-details w-full"
-              key={key}
+              key={key + String(selected === anchor)}
+              label={
+                <>
+                  Earlier comparison ·{" "}
+                  {repair_approval
+                    ? approvalState[repair_approval.state]
+                    : outcomes[report.outcome]}
+                  {recovery && (
+                    <span className="mt-1 block text-ink wrap-anywhere">
+                      {recovery.affected.task}
+                    </span>
+                  )}
+                </>
+              }
             >
-              <summary>
-                Earlier comparison ·{" "}
-                {repair_approval
-                  ? approvalState[repair_approval.state]
-                  : outcomes[report.outcome]}
-                {recovery && (
-                  <span className="mt-1 block text-ink wrap-anywhere">
-                    {recovery.affected.task}
-                  </span>
-                )}
-              </summary>
               <div className="mt-4">{comparison}</div>
-            </details>
+            </Disclosure>
           );
         })}
-      {result.isSuccess && result.data.truncated && (
+      {!error && result?.truncated && (
         <p className="text-muted">
           Showing the eight most recent approved comparisons.
         </p>

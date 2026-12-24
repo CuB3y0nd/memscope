@@ -39,26 +39,38 @@ export function ActivityTasks() {
   const index = useRecentTasks();
   if (index.isError) return <ReadError error={index.error} />;
   if (!index.isSuccess) return null;
-  const { through, tasks, truncated } = index.data;
+  const { tasks, truncated } = index.data;
   if (!tasks.length)
     return <p className="text-muted">No agent tasks recorded yet.</p>;
   return (
     <section aria-label="Recorded tasks" className="surface trace-tasks">
       <ul className="divide-y divide-rule">
-        {tasks.map((task) => (
-          <li key={`${task.source_id}/${task.run_id}`}>
-            <EvidenceLink
-              reference={capturedRun(task.source_id, task.run_id, through)}
-            >
-              <span className="line-clamp-2 wrap-anywhere">
-                {taskInputPreview(task.input) ?? "Captured task"}
-              </span>
-            </EvidenceLink>
-            <span className="text-sm text-muted capitalize">
-              {task.outcome ?? "No recorded result"}
-            </span>
-          </li>
-        ))}
+        {tasks.map((task) => {
+          const title = taskInputPreview(task.input) ?? "Captured task";
+          const outcome = task.outcome ?? "No recorded result";
+          return (
+            <li key={`${task.source_id}/${task.run_id}`}>
+              <EvidenceLink
+                reference={capturedRun(task.source_id, task.run_id)}
+                row={{ label: title, description: outcome }}
+              >
+                <span className="record-preview font-medium">{title}</span>
+                <span
+                  className="finding-stage text-xs capitalize"
+                  data-stage={
+                    task.outcome === "completed"
+                      ? "open"
+                      : task.outcome === "failed"
+                        ? "attention"
+                        : undefined
+                  }
+                >
+                  {outcome}
+                </span>
+              </EvidenceLink>
+            </li>
+          );
+        })}
       </ul>
       {truncated && (
         <p className="px-4 py-3 text-sm text-muted">

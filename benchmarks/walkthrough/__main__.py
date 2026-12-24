@@ -84,7 +84,13 @@ def _replay(owner: Journal, desk: Desk) -> None:
     desk.finish()
 
 
-def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
+def _launch(
+    deployment: Deployment,
+    owner: Journal,
+    desk: Desk,
+    *,
+    manual_investigation: bool,
+) -> None:
     """Enroll an actual trigger and run its normal worker alongside the application."""
     root = desk.directory
     root.mkdir(mode=0o700)
@@ -95,8 +101,9 @@ def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
             WORKER,
             "source_fidelity",
             owner.attempt.capture["backend"]["id"],
+            name="Memory Integrity",
             continuous=True,
-            investigate=True,
+            investigate=not manual_investigation,
         )
         dispatch(WORKER, "enroll", approval)
     save_private(root / "approval.json", approval)
@@ -104,7 +111,13 @@ def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
     cancel = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:
         background = pool.submit(
-            monitor, owner, root, approval, finished, cancel
+            monitor,
+            owner,
+            root,
+            approval,
+            finished,
+            cancel,
+            wait_for_preparation=manual_investigation,
         )
         try:
             _replay(owner, desk)
@@ -142,6 +155,9 @@ def _retry(desk: Desk, deployment: Deployment, *, wait: bool) -> None:
 
 def _walk(root: Path) -> None:
     """Own all temporary services until the local operator closes the walkthrough."""
+    manual_investigation = (
+        os.environ.get("MEMSCOPE_REPLAY_MANUAL_INVESTIGATION") == "1"
+    )
     with ExitStack() as resources:
         deployment = Deployment(root, resources)
         owner = deployment.start()
@@ -158,7 +174,12 @@ def _walk(root: Path) -> None:
         )
         desk.ready.wait()
         try:
-            _launch(deployment, owner, desk)
+            _launch(
+                deployment,
+                owner,
+                desk,
+                manual_investigation=manual_investigation,
+            )
         except Exception as error:
             # Task groups can wrap a single MCP or billing failure. Only show
             # known explanations. Process errors may include sensitive paths.

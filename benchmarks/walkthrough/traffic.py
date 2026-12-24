@@ -72,15 +72,12 @@ def sources() -> dict[str, Source]:
     choices = {}
     for path in sorted((ROOT / "benchmarks/scenarios").glob("*.json")):
         fields = scenario(path)
+        fixture = ROOT / "benchmarks/controls" / f"{path.stem}-extraction.json"
         choices[path.stem] = Source(
             text(fields["title"]),
             text(fields["description"]),
             path,
-            extraction_fixture=(
-                ROOT / "benchmarks/controls/kestrel-extraction.json"
-                if path.stem == "dispatch"
-                else None
-            ),
+            extraction_fixture=fixture if fixture.is_file() else None,
         )
     seen = set()
     for path in sorted((ROOT / "benchmarks/manifests").glob("dev-*.json")):

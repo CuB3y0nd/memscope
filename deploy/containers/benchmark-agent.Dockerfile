@@ -11,4 +11,8 @@ COPY examples/benchmark-agent/run.py ./run.py
 COPY examples/benchmark-agent/model-profile.json ./model-profile.json
 COPY examples/benchmark-agent/memory-profile.json ./memory-profile.json
 COPY examples/benchmark-agent/benchmark_agent/ ./benchmark_agent/
+# Populate bytecode for the application's cold imports in the read-only guest.
+RUN export MEM0_TELEMETRY=false MEM0_DIR="$(mktemp -d)" \
+    && trap 'rm -rf "$MEM0_DIR"' EXIT \
+    && env -u PYTHONDONTWRITEBYTECODE /opt/target/.venv/bin/python -c 'import benchmark_agent.application'
 ENTRYPOINT ["/opt/target/.venv/bin/python", "run.py"]

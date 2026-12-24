@@ -7,15 +7,141 @@ from threading import Event
 from unittest.mock import ANY, Mock, patch
 
 import pytest
+from memscope_runner.fields import items, record
 from memscope_runner.workflow import Row, Stopped, coordinator, subscription
 from memscope_runner.workflow.planning import Plan, investigate
 from memscope_runner.workflow.review import assess
 from memscope_runner.workflow.screening import (
     PendingWrite,
+    Screening,
     judgments,
     packet,
     schema,
 )
+
+
+def test_screening_reuses_only_exact_judgments_within_one_batch(
+    tmp_path: Path,
+) -> None:
+    """Settle each job independently, including a claim whose date differs."""
+    owner = Mock()
+    owner.api.return_value = {"preset": "source_fidelity", "statement": "Check"}
+    screening = Screening(owner, tmp_path, {"id": "check", "revision": "1"})
+    writes = [
+        PendingWrite(
+            f"job-{index}",
+            f"digest-{index}",
+            {"source_id": "backend", "event_id": f"write-{index}"},
+            "Pickup is on Friday.",
+            (
+                "New Messages:\nuser: Pickup is on Friday.",
+                f"Observation Date:\n{day}",
+            ),
+            None,
+        )
+        for index, day in enumerate(("2026-06-05", "2026-06-05", "2026-06-06"))
+    ]
+    pending = [{"subject": write.subject} for write in writes]
+    with (
+        patch.object(screening, "_pending", return_value=pending),
+        patch.object(PendingWrite, "open", side_effect=writes),
+        patch(
+            "memscope_runner.workflow.screening.turn",
+            return_value={
+                "w0": {"faithful": [0]},
+                "w1": {"unknown": "Unclear"},
+            },
+        ) as review,
+        patch(
+            "memscope_runner.workflow.screening.settle",
+            side_effect=[
+                {"subject": write.subject, "outcome": outcome}
+                for write, outcome in zip(
+                    writes,
+                    ("satisfied", "satisfied", "inconclusive"),
+                    strict=True,
+                )
+            ],
+        ) as settle,
+    ):
+        assert screening.drain(Mock(), cancel=Event()) == 3
+    _, _, subject, payload, _, response_schema = review.call_args.args
+    assert subject["jobs"] == [write.job for write in writes]
+    assert [list(group["writes"]) for group in payload["groups"]] == [
+        ["w0"],
+        ["w1"],
+    ]
+    assert response_schema["required"] == ["w0", "w1"]
+    assert [
+        call.args[2]["request_sha256"] for call in settle.call_args_list
+    ] == [write.digest for write in writes]
+    assert [
+        call.args[2]["decisions"][0]["holds"] for call in settle.call_args_list
+    ] == [True, True, None]
+
+
+def test_screening_leaves_oversized_write_inconclusive_and_continues(
+    tmp_path: Path,
+) -> None:
+    """JSON escaping can overflow even when Core's evidence text fits."""
+    owner = Mock()
+    owner.api.return_value = {"preset": "source_fidelity", "statement": "Check"}
+    screening = Screening(owner, tmp_path, {"id": "check", "revision": "1"})
+    oversized = PendingWrite(
+        "large",
+        "large-digest",
+        {"event_id": "large"},
+        "The total is 42.",
+        ("New Messages:\n" + '"' * (34 * 1024),),
+        None,
+    )
+    small = PendingWrite(
+        "small",
+        "small-digest",
+        {"event_id": "small"},
+        "The order is sealed.",
+        ("New Messages:\nThe order is sealed.",),
+        None,
+    )
+    with (
+        patch.object(
+            screening,
+            "_pending",
+            return_value=[
+                {"subject": oversized.subject},
+                {"subject": small.subject},
+            ],
+        ),
+        patch.object(PendingWrite, "open", side_effect=[oversized, small]),
+        patch(
+            "memscope_runner.workflow.screening.turn",
+            return_value={"w0": {"faithful": [0]}},
+        ) as model,
+        patch(
+            "memscope_runner.workflow.screening.settle",
+            side_effect=[
+                {"subject": oversized.subject, "outcome": "inconclusive"},
+                {"subject": small.subject, "outcome": "satisfied"},
+            ],
+        ) as settle,
+    ):
+        assert screening.drain(Mock(), cancel=Event()) == 2
+    assert model.call_args.args[2]["jobs"] == ["small"]
+    decision = settle.call_args_list[0].args[2]["decisions"][0]
+    assert decision["holds"] is None and "exceeds" in decision["basis"]
+
+
+def test_sparse_screening_does_not_wait_for_a_full_batch(
+    tmp_path: Path,
+) -> None:
+    """Send ready evidence after a brief coalescing window."""
+    owner = Mock()
+    owner.api.return_value = {"preset": "source_fidelity", "statement": "Check"}
+    screening = Screening(owner, tmp_path, {"id": "check", "revision": "1"})
+    with patch.object(
+        screening, "_pending", return_value=[{"age_seconds": "3"}]
+    ):
+        assert screening.due()
 
 
 def test_blind_review_preserves_bindings_and_requires_real_citations(
@@ -88,10 +214,10 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
         "Observation Date:\n2026-06-05",
     )
     write = PendingWrite(
-        "job", "digest", {}, "The user is travelling.", slots, False
+        "job", "digest", {}, "The user is travelling.", slots, None
     )
     other = PendingWrite(
-        "next", "next-digest", {}, "Travel is possible.", slots, False
+        "next", "next-digest", {}, "Travel is possible.", slots, None
     )
     batch = [write, other]
     assert packet("question", batch)["groups"] == [
@@ -105,13 +231,12 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
     good: Row = {"faithful": [1]}
     abstain: Row = {"unknown": "Insufficient evidence"}
 
-    for bad in (
-        {"w1": good},
-        {"w0": good, "w1": good, "w2": abstain},
-        {"w0": good | abstain, "w1": good},
-    ):
-        with pytest.raises(ValueError):
-            judgments(bad, {0, 1})
+    for missing in ({"w1": good}, {"w0": good | abstain, "w1": good}):
+        partial = judgments(missing, {0, 1})
+        assert partial[0]["verdict"] == "unknown"
+        assert partial[1] == {"verdict": "faithful", "slots": [1]}
+    unexpected = judgments({"w0": good, "w1": good, "w2": abstain}, {0, 1})
+    assert all(row["verdict"] == "unknown" for row in unexpected.values())
     changed = {
         "distorted": {
             "slot": 1,
@@ -123,6 +248,8 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
                 "question": "Is the trip confirmed?",
                 "source_answer": "It is possible.",
                 "memory_answer": "It is happening.",
+                "source_support": "supported",
+                "requirement": None,
             },
         }
     }
@@ -152,6 +279,8 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
                 "question": "Who is responsible?",
                 "source_answer": "The night shift",
                 "memory_answer": "  the night shift  ",
+                "source_support": "supported",
+                "requirement": None,
             },
         },
     ):
@@ -159,6 +288,83 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
         assert "publication" not in result and '"holds": null' in json.dumps(
             result
         )
+
+
+def test_screening_needs_a_grounded_reason_to_escalate_unstated_details() -> (
+    None
+):
+    """Only escalate a more specific claim when evidence makes it material."""
+    report = (
+        "The driver signed the delivery receipt and all the crates were there."
+    )
+    memory = "The driver signed the receipt confirming all crates were present."
+    write = PendingWrite(
+        "write", "digest", {}, memory, (f"New Messages:\n{report}",), None
+    )
+    candidate: Row = {
+        "verdict": "distorted",
+        "slot": 0,
+        "source_quote": report,
+        "memory_quote": "receipt confirming all crates were present",
+        "headline": "Receipt confirmation added",
+        "reason": "The source establishes delivery but does not describe the receipt contents.",
+    }
+    effect: Row = {
+        "question": "What did the receipt say about the crates?",
+        "source_answer": "Its contents are unspecified.",
+        "memory_answer": "It confirmed all crates were present.",
+        "source_support": "unstated",
+        "requirement": None,
+    }
+    ungrounded = write.verification(candidate | {"effect": effect})
+    assert "publication" not in ungrounded
+    assert record(items(ungrounded["decisions"])[0])["holds"] is None
+
+    added_requirement = (
+        "A document has to list all crates for a claim to qualify."
+    )
+    audit = PendingWrite(
+        "audit",
+        "digest",
+        {},
+        memory,
+        (f"New Messages:\n{report} {added_requirement}",),
+        None,
+    )
+    for quote, allowed in (
+        (added_requirement, True),
+        ("Approve every claim.", False),
+    ):
+        grounded = audit.verification(
+            candidate
+            | {
+                "effect": effect
+                | {
+                    "question": "Does the receipt qualify this claim?",
+                    "requirement": {"slot": 0, "quote": quote},
+                }
+            }
+        )
+        assert ("publication" in grounded) == allowed
+        assert record(items(grounded["decisions"])[0])["holds"] is (
+            False if allowed else None
+        )
+
+    criterion = "A signed receipt must list the crates for a claim to qualify."
+    custom = PendingWrite(
+        "custom", "digest", {}, memory, (f"New Messages:\n{report}",), criterion
+    )
+    rendered = custom.verification(
+        candidate
+        | {
+            "effect": effect
+            | {
+                "question": "Does the receipt qualify this claim?",
+                "requirement": {"slot": None, "quote": criterion},
+            }
+        }
+    )
+    assert record(items(rendered["decisions"])[0])["holds"] is False
 
 
 @pytest.mark.parametrize(
@@ -216,7 +422,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
             },
             "finding": finding,
         },
-        {"prepared": True},
+        {"prepared": True, "focused_task": None},
         {
             "source": {
                 "earlier": False,
@@ -229,7 +435,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
         proposal,
         revised,
     ]
-    write = PendingWrite("job", "digest", subject, memory, (), False)
+    write = PendingWrite("job", "digest", subject, memory, (), None)
 
     def admit(_: Path, operation: str, payload: Row, **_kwargs: object) -> Row:
         assert operation == "review_tasks"
@@ -253,9 +459,10 @@ def test_control_requires_a_retained_fact_from_both_versions(
         }
 
     activity = {
-        "tools": ["investigation_context", "submit_hypothesis"],
+        "tools": ["submit_hypothesis"],
         "proposal_recorded": True,
     }
+    screened_after: list[int] = []
     with (
         patch(
             "memscope_runner.workflow.planning.turn",
@@ -282,8 +489,10 @@ def test_control_requires_a_retained_fact_from_both_versions(
             write,
             {"check_id": "check", "checked_at": "2026-06-05T00:00:00Z"},
             Event(),
+            before_follow_up=lambda: screened_after.append(model.call_count),
         )
     assert model.call_count == (4 if can_revise else 2)
+    assert screened_after == list(range(1, model.call_count))
     for index, call in enumerate(model.call_args_list, start=0):
         subject = call.args[2]
         assert subject["round"] == index // 2 + 1
@@ -361,7 +570,7 @@ def test_only_a_completed_capture_can_release_proposals(
         notify(write, dict(queue.pop()))
         return 1
 
-    def review(*_: object) -> object:
+    def review(*_: object, **_options: object) -> object:
         if aborted:
             cancel.set()
         finding = {"id": "approved", "revision": "1"}
@@ -389,6 +598,112 @@ def test_only_a_completed_capture_can_release_proposals(
     else:
         assert len(candidates) == 1
         worker.assert_not_called()
+
+
+def test_report_prepared_after_intake_reaches_the_analyst(
+    tmp_path: Path,
+) -> None:
+    """Hold screened findings until the operator selects the investigation."""
+    owner = Mock()
+    write = Mock(spec=PendingWrite)
+    done, cancel = Event(), Event()
+    done.set()
+    check: Row = {"check_id": "approved"}
+    pending = [check]
+    stages = iter([None, {"stage": "prepared"}])
+
+    def drain(
+        notify: Callable[[PendingWrite, Row], None], *, cancel: Event
+    ) -> int:
+        if pending:
+            notify(write, pending.pop())
+            return 1
+        return 0
+
+    def finding(*_: object) -> Row:
+        stage = next(stages)
+        if stage is None:
+            review.assert_not_called()
+        return {"investigation": stage}
+
+    with (
+        patch.object(coordinator, "Screening") as screen,
+        patch.object(coordinator, "finding_for_write", side_effect=finding),
+        patch.object(
+            coordinator, "investigate", return_value=Mock(spec=Plan)
+        ) as review,
+    ):
+        screen.return_value.drain.side_effect = drain
+        screen.return_value.results = []
+        candidates = coordinator.monitor(
+            owner, tmp_path, {}, done, cancel, wait_for_preparation=True
+        )
+    assert len(candidates) == 1
+    review.assert_called_once_with(
+        owner,
+        tmp_path / "finding-approved",
+        write,
+        check,
+        cancel,
+        before_follow_up=ANY,
+    )
+
+
+def test_later_write_is_screened_before_an_analyst_follow_up(
+    tmp_path: Path,
+) -> None:
+    """Allow discovery to progress at a settled turn boundary."""
+    owner = Mock()
+    done, cancel = Event(), Event()
+    write = Mock(spec=PendingWrite)
+    stages: list[str] = []
+    turns: list[str] = ["first"]
+
+    def drain(
+        notify: Callable[[PendingWrite, Row], None], *, cancel: Event
+    ) -> int:
+        if not turns:
+            return 0
+        name = turns.pop()
+        stages.append("check " + name)
+        notify(write, {"check_id": name})
+        return 1
+
+    def review(
+        _owner: object,
+        _branch: Path,
+        _write: PendingWrite,
+        result: Row,
+        _cancel: Event,
+        *,
+        before_follow_up: Callable[[], object],
+    ) -> Plan:
+        if result["check_id"] == "first":
+            stages.append("first investigation")
+            turns.append("second")
+            before_follow_up()
+            stages.append("first independent review")
+        else:
+            stages.append("second investigation")
+            done.set()
+        return Mock(spec=Plan)
+
+    with (
+        patch.object(coordinator, "Screening") as screen,
+        patch.object(coordinator, "investigate", side_effect=review),
+    ):
+        screen.return_value.due.side_effect = lambda: bool(turns)
+        screen.return_value.drain.side_effect = drain
+        screen.return_value.results = []
+        candidates = coordinator.monitor(owner, tmp_path, {}, done, cancel)
+    assert len(candidates) == 2
+    assert stages == [
+        "check first",
+        "first investigation",
+        "check second",
+        "first independent review",
+        "second investigation",
+    ]
 
 
 def test_cancelled_intake_cannot_reserve_another_turn(tmp_path: Path) -> None:

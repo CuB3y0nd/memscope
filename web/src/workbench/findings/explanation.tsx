@@ -1,14 +1,12 @@
 import { EvidenceQuote } from "../../evidence/highlighted-text";
-import { reviewText } from "./title";
-import { EvidenceLink } from "../../evidence/links";
+import { reviewText } from "../../evidence/finding-title";
+import { useObservation } from "../../evidence/observation";
 import { useFindingEvidence } from "./use-evidence";
 import {
   findingPath,
   type FindingDetail,
 } from "../../journal/evidence/finding";
-import { capturedEvent } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { useFindingObservation } from "./observation";
 
 /** Put the published source and flagged memory next to the reviewer's reasoning. */
 export function FindingExplanation({ detail }: { detail: FindingDetail }) {
@@ -20,51 +18,44 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
   const evidence = comparison.isSuccess ? comparison.data : null;
   const source = evidence?.source;
   const write = evidence?.memory;
-  const extraction = evidence?.extraction;
   const review = explanation && reviewText(explanation.reason);
-  const rationale =
-    review && review.explanation !== review.headline
-      ? review.explanation
-      : null;
+  const rationale = review?.explanation;
 
   return (
     <>
+      <section className="finding-reason" aria-labelledby="finding-rationale">
+        <h2 id="finding-rationale">Why This Was Flagged</h2>
+        {rationale && rationale !== review.headline ? (
+          <p className="finding-rationale">{rationale}</p>
+        ) : (
+          <p className="text-muted">
+            {rationale
+              ? "The approved check recorded a violation."
+              : "No review explanation was published."}
+          </p>
+        )}
+      </section>
       {isMutation && (
-        <section className="detail-stack" aria-label="Source and memory">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3>Source and memory</h3>
-            {extraction && (
-              <EvidenceLink
-                reference={capturedEvent(
-                  extraction.source_id,
-                  extraction.event_id,
-                  finding.through,
-                )}
-              >
-                View conversation
-              </EvidenceLink>
-            )}
-          </div>
+        <section className="finding-source" aria-labelledby="finding-source">
+          <h3 id="finding-source">Source and Memory</h3>
           {explanation && comparison.isError && (
             <ReadError error={comparison.error} />
           )}
           <div className="evidence-quotes" data-layout="columns">
             <figure>
-              <figcaption>Original input excerpt</figcaption>
+              <figcaption>Original Input</figcaption>
               {source ? (
                 <EvidenceQuote excerpt={source} />
               ) : explanation && comparison.isPending ? (
                 <Loading>Reading the excerpt…</Loading>
               ) : (
                 <p className="text-muted">
-                  No verified excerpt from a user message is available.
+                  No verified source excerpt is available.
                 </p>
               )}
             </figure>
             <figure>
-              <figcaption>
-                {write ? "Stored memory excerpt" : "Stored memory"}
-              </figcaption>
+              <figcaption>Stored Memory</figcaption>
               {write ? (
                 <EvidenceQuote excerpt={write} />
               ) : explanation && comparison.isPending ? (
@@ -76,24 +67,13 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
           </div>
         </section>
       )}
-      {rationale && (
-        <section className="detail-stack" aria-label="Why this was flagged">
-          <h3>Why this was flagged</h3>
-          <p className="max-w-[75ch] wrap-anywhere whitespace-pre-line">
-            {rationale}
-          </p>
-        </section>
-      )}
     </>
   );
 }
 
 function ObservedMemory({ detail }: { detail: FindingDetail }) {
   const { subject, through } = detail.finding;
-  const observation = useFindingObservation(
-    subject.source_id,
-    subject.event_id,
-  );
+  const observation = useObservation(subject.source_id, subject.event_id);
   if (observation.isPending)
     return <Loading>Reading the checked write…</Loading>;
   if (observation.isError) return <ReadError error={observation.error} />;

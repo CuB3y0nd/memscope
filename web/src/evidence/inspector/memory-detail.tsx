@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
@@ -6,15 +7,11 @@ import {
   memoryUses,
   type Version,
 } from "../../journal/evidence/memory";
-import {
-  capturedEvent,
-  capturedMemory,
-  capturedRun,
-} from "../../journal/evidence/references";
+import { capturedEvent, capturedRun } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { RecordedText } from "./content";
 import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
+import { MemoryLineage } from "./memory-lineage";
 
 const unknownHead = {
   no_verified_baseline: "No verified current snapshot is available.",
@@ -37,11 +34,16 @@ export function MemoryDetail({ version }: { version: Version }) {
 
   return (
     <div className="detail-stack">
-      <section>
+      <section className="detail-stack">
         <h3>Observed version</h3>
-        <RecordedText text={version.text} />
-        <details className="content-field">
-          <summary>Backend record details</summary>
+        {version.text === null ? (
+          <Unknown>Content is unavailable.</Unknown>
+        ) : (
+          <blockquote className="memory-wording">
+            {version.text || "Empty."}
+          </blockquote>
+        )}
+        <Disclosure className="content-field" label="Backend record details">
           <dl className="details">
             <div>
               <dt>Backend record ID</dt>
@@ -56,33 +58,9 @@ export function MemoryDetail({ version }: { version: Version }) {
               <dd>{version.native_times?.updated_at ?? "Unobserved"}</dd>
             </div>
           </dl>
-        </details>
-        <EvidenceLink
-          reference={capturedEvent(version.source_id, version.captured_by)}
-        >
-          Open capture event
-        </EvidenceLink>
+        </Disclosure>
       </section>
-      {version.previous_version_id && (
-        <section>
-          <h4>Verified version transition</h4>
-          <div
-            className="relation"
-            role="group"
-            aria-label="Previous version was followed by this version"
-          >
-            <EvidenceLink
-              reference={capturedMemory(version.previous_version_id)}
-            >
-              Previous version
-            </EvidenceLink>
-            <svg viewBox="0 0 39 14" aria-hidden="true">
-              <path d="M1 7h35m-6-5 6 5-6 5" />
-            </svg>
-            <span>This version</span>
-          </div>
-        </section>
-      )}
+      <MemoryLineage memory={version} />
       <section aria-label="Current state">
         <h4>Current state</h4>
         {head.isPending && <Loading>Loading current state…</Loading>}
@@ -92,9 +70,9 @@ export function MemoryDetail({ version }: { version: Version }) {
             {head.data.status === "known_at_snapshot" ? (
               <p className="text-accent">Known at snapshot</p>
             ) : (
-              <Unknown>
+              <p className="text-muted">
                 <strong>Unknown.</strong> {unknownHead[head.data.reason]}
-              </Unknown>
+              </p>
             )}
             {head.data.snapshot && (
               <div>
@@ -152,7 +130,9 @@ function RecordedUses({ id }: { id: string }) {
       {uses.isSuccess && (
         <>
           {uses.data.uses.length === 0 && (
-            <Unknown>No verified uses are linked to this version.</Unknown>
+            <p className="text-muted">
+              No verified uses are linked to this version.
+            </p>
           )}
           <ul className="reference-list">
             {uses.data.uses.map((use) => (

@@ -1,6 +1,6 @@
+import { Disclosure } from "../../ui/disclosure";
 import type { CheckResult } from "../../journal/evidence/check";
 import { capturedEvent } from "../../journal/evidence/references";
-import { checkLabel } from "../../checks/approval";
 import { ApprovedCheck } from "../../checks/explanation";
 import { EvidenceLink } from "../links";
 
@@ -13,6 +13,8 @@ const verdicts = {
 
 /** Inspect an immutable result and open its actual subject. */
 export function CheckDetail({ check }: { check: CheckResult }) {
+  const undecided =
+    check.method === "independent_review" && check.outcome === "inconclusive";
   return (
     <section className="detail-stack">
       <h3>{verdicts[check.outcome]}</h3>
@@ -25,7 +27,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
         </time>
       </p>
       <div className="detail-stack">
-        <h4>{checkLabel(check.check_name)}</h4>
+        <h4>{check.check_name}</h4>
         <ApprovedCheck check={check.check} />
       </div>
       <EvidenceLink
@@ -37,7 +39,16 @@ export function CheckDetail({ check }: { check: CheckResult }) {
       >
         Open observed event
       </EvidenceLink>
-      {check.gaps.length > 0 && (
+      {undecided && (
+        <section className="detail-stack" aria-label="Review Uncertainty">
+          <h4>Review Uncertainty</h4>
+          <p>
+            The reviewer could not establish whether the requirement was met.
+            This result names no specific missing evidence.
+          </p>
+        </section>
+      )}
+      {!undecided && check.gaps.length > 0 && (
         <section className="detail-stack">
           <h4>Evidence gaps</h4>
           <ul className="reference-list">
@@ -48,8 +59,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
         </section>
       )}
       {check.requirements.length > 1 && (
-        <details className="content-field">
-          <summary>Individual requirements</summary>
+        <Disclosure className="content-field" label="Individual requirements">
           <ol className="reference-list">
             {check.requirements.map((result, index) => (
               <li key={index}>
@@ -57,7 +67,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
                 {" · "}
                 <strong>
                   {result === null
-                    ? "Evidence unavailable"
+                    ? "Undecided"
                     : result
                       ? "Satisfied"
                       : "Violated"}
@@ -65,7 +75,7 @@ export function CheckDetail({ check }: { check: CheckResult }) {
               </li>
             ))}
           </ol>
-        </details>
+        </Disclosure>
       )}
     </section>
   );

@@ -13,6 +13,13 @@ from memscope_runner.workflow import Owner, Stopped
 from memscope_runner.workflow.codex import account_environment
 from memscope_runner.workflow.credits import Profile
 
+MAX_REVIEW_INPUT_BYTES = 64 * 1024
+
+
+def encode_review_input(payload: object) -> str:
+    """Measure and send reviewer payloads using the same JSON representation."""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
 
 def object_schema(properties: dict[str, object]) -> dict[str, object]:
     """Require every response field and reject unrelated output."""
@@ -47,8 +54,12 @@ def turn(
                 "An Analyst must obtain its assignment through MCP"
             )
     else:
-        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        if not instructions or not schema or len(encoded.encode()) > 64 * 1024:
+        encoded = encode_review_input(payload)
+        if (
+            not instructions
+            or not schema
+            or len(encoded.encode()) > MAX_REVIEW_INPUT_BYTES
+        ):
             raise ValueError("Missing or oversized review input")
         review = {
             "input": encoded,
@@ -163,7 +174,7 @@ def turn(
     except subprocess.TimeoutExpired as error:
         final["outcome"] = "cancelled"
         raise Stopped(
-            f"The Codex request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Setup before resuming."
+            f"The Codex request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Settings before resuming."
         ) from error
     except (ValueError, OSError, KeyError) as error:
         raise Stopped(

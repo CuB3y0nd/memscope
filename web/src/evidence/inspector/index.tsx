@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -17,6 +18,7 @@ import {
 import { runEvidence } from "../../journal/evidence/run";
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
+import { useMediaQuery } from "../../ui/use-media-query";
 import { RunCheckButton } from "../../checks/run/selection";
 import { eventTitle } from "../activity/event-title";
 import { ReceiptTime } from "../activity/receipt-time";
@@ -47,12 +49,13 @@ export default function Inspector({
   checkedFinding: FindingDetail | undefined;
   close: () => void;
 }) {
+  const narrow = useMediaQuery("(max-width: 960px)");
   const title = useRef<HTMLHeadingElement>(null);
   const path = referencePath(reference);
   const referenceId = reference.id;
   useEffect(() => {
     title.current?.focus();
-  }, [path, referenceId]);
+  }, [narrow, path, referenceId]);
   const evidence = useQuery({
     queryKey: ["inspector", path],
     queryFn:
@@ -102,7 +105,7 @@ export default function Inspector({
       ? selected.value.subject.source_id
       : selected?.value.source_id;
 
-  return (
+  const panel = (
     <aside className="inspector" aria-label="Evidence Inspector">
       <div className="inspector-head">
         <div>
@@ -208,5 +211,34 @@ export default function Inspector({
         )}
       </div>
     </aside>
+  );
+
+  if (!narrow) return panel;
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="sheet-overlay inspector-sheet-overlay" />
+        <Dialog.Content
+          className="sheet inspector-sheet"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            title.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+          }}
+        >
+          <Dialog.Title className="sr-only">Evidence Inspector</Dialog.Title>
+          {panel}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

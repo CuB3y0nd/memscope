@@ -47,18 +47,21 @@ const tracesRoute = createRoute({
   component: () => <Workbench destination="traces" />,
 });
 
-const setupRoute = createRoute({
+const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/setup",
-  component: lazyRouteComponent(() => import("../setup/entry"), "SetupEntry"),
+  path: "/settings",
+  component: lazyRouteComponent(
+    () => import("../settings/entry"),
+    "SettingsEntry",
+  ),
 });
 
-const setupGuideRoute = createRoute({
+const connectionGuideRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/setup/connect",
+  path: "/settings/connect",
   component: lazyRouteComponent(
-    () => import("../setup/entry"),
-    "SetupGuideEntry",
+    () => import("../settings/entry"),
+    "ConnectionGuideEntry",
   ),
 });
 
@@ -75,7 +78,7 @@ const checksRoute = createRoute({
   component: lazyRouteComponent(() => import("../checks/checks"), "Checks"),
 });
 
-/** Browser routes for investigation, check approvals, and setup. */
+/** Browser routes for investigation, check approvals, and settings. */
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     initialRoute,
@@ -83,8 +86,8 @@ export const router = createRouter({
     findingsRoute,
     tracesRoute,
     checksRoute,
-    setupRoute,
-    setupGuideRoute,
+    settingsRoute,
+    connectionGuideRoute,
   ]),
   defaultPreload: false,
   parseSearch: (search) => {

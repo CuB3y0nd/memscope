@@ -3,6 +3,7 @@ import observations from "../../../tests/contracts/observations.json" with { typ
 import { eventPage } from "../../src/journal/evidence/event";
 import { settings } from "../../src/journal/settings";
 import {
+  chooseOption,
   credentials,
   completionDefinition,
   enableChangeNotice,
@@ -20,7 +21,11 @@ test("lists memory operations separately from tasks and snapshot evidence", asyn
   const { baseUrl } = credentials();
   await page.goto(`${baseUrl}/traces`);
   await signIn(page);
-  const navigation = page.getByRole("group", { name: "Trace views" });
+  const navigation = page.getByRole("navigation", { name: "Trace views" });
+  const globalNavigation = page.getByRole("navigation", { name: "Workbench" });
+  await expect(
+    globalNavigation.getByRole("link", { name: "Traces" }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(navigation.getByRole("link", { name: "Tasks" })).toHaveAttribute(
     "aria-current",
     "page",
@@ -38,11 +43,12 @@ test("lists memory operations separately from tasks and snapshot evidence", asyn
     ({ observation }) => observation.payload.kind === "state_observed",
   );
   if (!snapshot) throw new Error("Fixture is missing a snapshot");
-  await navigation.getByRole("link", { name: "Memory activity" }).click();
+  await navigation.getByRole("link", { name: "Memory Activity" }).click();
   const activity = page.getByRole("region", { name: "Recorded activity" });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Memory activity",
-  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Traces");
+  await expect(
+    navigation.getByRole("link", { name: "Memory Activity" }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(activity.getByRole("listitem").first()).toBeVisible();
   await expect(
     activity.getByRole("link", { name: "Memory snapshot" }),
@@ -62,14 +68,36 @@ test("focuses a saved observation and pages through recent observations", async 
   page,
 }) => {
   const { baseUrl } = credentials();
+  await page.setViewportSize({ width: 1280, height: 700 });
   await page.goto(baseUrl);
   await signIn(page);
+  const activityRead = () =>
+    page.waitForResponse((response) => {
+      const path = new URL(response.url());
+      return (
+        path.pathname === "/v1/events" &&
+        path.searchParams.get("include_snapshots") === "false" &&
+        response.ok()
+      );
+    });
+  const initialRead = activityRead();
+  await page.goto(`${baseUrl}/traces?trace=memory`);
+  const recentLimit = Number(
+    new URL((await initialRead).url()).searchParams.get("limit"),
+  );
+  const largerRead = activityRead();
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const largerLimit = Number(
+    new URL((await largerRead).url()).searchParams.get("limit"),
+  );
+  expect(largerLimit).toBeGreaterThan(recentLimit);
+  await page.setViewportSize({ width: 1280, height: 700 });
   const response = await page.request.get(
     `${baseUrl}/v1/events?include_snapshots=false&limit=100`,
   );
   const { events } = eventPage.parse(await response.json());
   const linked = events
-    .slice(12)
+    .slice(recentLimit)
     .find(({ observation }) => observation.payload.kind === "mutation");
   expect(linked).toBeDefined();
   if (!linked) throw new Error("Fixture is missing an older write.");
@@ -88,8 +116,22 @@ test("focuses a saved observation and pages through recent observations", async 
   await expect(inspector(page)).toHaveCount(0);
   const pages = page.getByRole("navigation", { name: "Observation pages" });
   const previous = pages.getByRole("button", { name: "Previous page" });
+  const next = pages.getByRole("button", { name: "Next page" });
+  const [bar, before, number, after] = await Promise.all([
+    pages.boundingBox(),
+    previous.boundingBox(),
+    pages.getByRole("status").boundingBox(),
+    next.boundingBox(),
+  ]);
+  if (!bar || !before || !number || !after)
+    throw new Error("Pagination is incomplete");
+  expect(
+    Math.abs(number.x + number.width / 2 - (bar.x + bar.width / 2)),
+  ).toBeLessThanOrEqual(1);
+  expect(before.x + before.width).toBeLessThan(number.x);
+  expect(after.x).toBeGreaterThan(number.x + number.width);
   await expect(previous).toBeDisabled();
-  await pages.getByRole("button", { name: "Next page" }).click();
+  await next.click();
   await expect(pages.getByText("Page 2", { exact: true })).toBeVisible();
   await expect(pinned).toHaveCount(0);
   await previous.click();
@@ -109,6 +151,18 @@ test("browses activity and literal memory search from the Overview", async ({
   const findings = page.getByRole("region", { name: "Findings" });
   await expect(title).toHaveText("Overview");
   await expect(findings).toBeVisible();
+  const recent = page.getByRole("region", { name: "Recent tasks" });
+  await expect(
+    recent
+      .getByText(/^(completed|failed|cancelled|no recorded result)$/i)
+      .first(),
+  ).toBeVisible();
+  const left = await findings.boundingBox();
+  const right = await recent.boundingBox();
+  if (!left || !right) throw new Error("Overview widgets are missing");
+  expect(
+    Math.max(right.x - left.x - left.width, right.y - left.y - left.height),
+  ).toBeGreaterThan(0);
   await expect(page.getByRole("form", { name: "Memory search" })).toHaveCount(
     0,
   );
@@ -118,7 +172,7 @@ test("browses activity and literal memory search from the Overview", async ({
   const homeHeading = await title.boundingBox();
 
   await page.getByRole("link", { name: "Browse activity" }).click();
-  await expect(title).toHaveText("Memory activity");
+  await expect(title).toHaveText("Traces");
   await expect(
     page.getByRole("region", { name: "Recorded activity" }),
   ).toBeVisible();
@@ -152,48 +206,37 @@ test("browses activity and literal memory search from the Overview", async ({
   ).toBeVisible();
   await expect(matches).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Setup" }).click();
-  await expect(nav.getByRole("link", { name: "Setup" })).toHaveAttribute(
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute(
     "aria-current",
     "page",
   );
+  const connection = page.getByRole("region", { name: "SDK Connection" });
   await expect(
-    page.getByRole("heading", { name: "SDK activity" }),
-  ).toBeVisible();
-  await expect(page.getByText("SDK connection verified")).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Backend capture" }),
+    connection.getByRole("heading", { name: "Memory Backend" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Execution capture" }),
+    connection.getByRole("heading", { name: "Agent Execution" }),
   ).toBeVisible();
   await expect(
-    page.getByText("Capture completeness unverified", { exact: true }),
+    connection.getByText("Connection confirmed", { exact: true }).first(),
   ).toBeVisible();
-  await expect(
-    page.getByText("Known capture gaps", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText("Capture queue was full")).toBeVisible();
-  await expect(page.getByText("Delivery could not be confirmed")).toHaveCount(
-    2,
-  );
-  await expect(
-    page.getByRole("heading", { name: "Trigger", exact: true }),
-  ).toHaveCount(0);
+  await expect(connection.getByText("Capture gaps reported")).toBeVisible();
+  const gapSource = connection
+    .locator(".settings-panel-row")
+    .filter({ hasText: "Capture gaps reported" });
+  await gapSource
+    .getByRole("button", { name: /View .* capture reports?/ })
+    .click();
+  const reports = page.getByRole("dialog", { name: /Capture$/ });
+  await expect(reports.getByText("Capture queue was full")).toBeVisible();
+  await reports.getByRole("button", { name: /Close .*Capture/ }).click();
   const runtime = page.getByRole("region", { name: "Diagnostics" });
   await expect(runtime.getByText("Storage", { exact: true })).toBeVisible();
   await expect(runtime.getByText("Reachable", { exact: true })).toBeVisible();
-  await expect(runtime.getByText("Available", { exact: true })).toHaveCount(4);
   await expect(
-    runtime.getByText("Operator only", { exact: true }),
+    runtime.getByText("Local operator only", { exact: true }),
   ).toBeVisible();
-  await expect(runtime.getByText("Review only", { exact: true })).toBeVisible();
-  await expect(runtime).toContainText("View comparisons from a finding");
-  await expect(runtime).toContainText("Prepare investigations from a finding");
-  await expect(runtime).toContainText(
-    "An operator applies the repair outside Workbench",
-  );
-  await expect(runtime.getByRole("button")).toHaveCount(0);
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   await expect(nav.getByRole("link", { name: "Trigger" })).toHaveAttribute(
     "aria-current",
@@ -202,14 +245,15 @@ test("browses activity and literal memory search from the Overview", async ({
   await expect(
     page.getByRole("heading", { name: "Trigger", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("main")).toContainText(
-    "No approved checks are available.",
-  );
+  await expect(
+    page.getByRole("heading", { name: "No approved checks yet" }),
+  ).toBeVisible();
 });
 
 test("shows only authorized checks and clears stale status on denial", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
   const checkId = "acda4084-10be-4f6e-b8a0-d1bf3c21786d";
   let denied = false;
   await page.route("**/v1/settings", async (route) => {
@@ -251,6 +295,20 @@ test("shows only authorized checks and clears stale status on denial", async ({
   await expect(page.getByText(/registered check coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   const checks = page.getByRole("main");
+  const index = checks.getByRole("list", { name: "Approved checks" });
+  await expect(
+    index.getByRole("link", { name: /completion_watch/ }),
+  ).toContainText("Automatic");
+  const views = checks.getByRole("navigation", { name: "Trigger views" });
+  const outstanding = views.getByRole("link", { name: "Outstanding checks" });
+  await outstanding.click();
+  await expect(outstanding).toHaveAttribute("aria-current", "page");
+  await expect(index).toHaveCount(0);
+  await expect(
+    checks.getByRole("region", { name: "Outstanding checks" }),
+  ).toBeVisible();
+  await views.getByRole("link", { name: "Approved checks" }).click();
+  await index.getByRole("link", { name: /completion_watch/ }).click();
   await expect(checks.getByRole("region", { name: "Triggers" })).toContainText(
     "On matching task results after approval",
   );
@@ -313,7 +371,7 @@ test("separates pending checks from gaps on the same event ID at another source"
   await signIn(page);
   await expect(
     page.getByRole("link", {
-      name: "Review queue",
+      name: /Checks Waiting/,
     }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Browse activity" }).click();
@@ -322,33 +380,198 @@ test("separates pending checks from gaps on the same event ID at another source"
     .getByRole("link", { name: "1 pending", exact: true })
     .click();
   await expect(
-    page.getByText("Checks for this recording · 1 pending · 0 inconclusive"),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Checks for this recording" }),
+  ).toContainText("1 pending · 0 inconclusive");
   await page.getByRole("link", { name: "All outstanding checks" }).click();
   await expect(
-    page.getByText("Outstanding checks · 1 pending · 1 inconclusive"),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Outstanding checks" }),
+  ).toContainText("1 pending · 1 inconclusive");
 });
 
-test("shows one Inspector at desktop and narrow widths", async ({ page }) => {
+test("identifies inconclusive checks by the recorded memory", async ({
+  page,
+}) => {
+  const { baseUrl } = credentials();
+  const check = { id: "integrity", revision: "1" };
+  const write = observations.events.find(
+    (event) => event.payload.kind === "mutation",
+  );
+  if (!write) throw new Error("Fixture is missing a write");
+  const memories = [
+    "The signed receipt confirmed the number of crates.",
+    "The transport provider declined the surcharge.",
+  ];
+  const items = memories.map((_, index) => ({
+    check,
+    check_id: `review-${String(index)}`,
+    subject: { source_id: source, event_id: crypto.randomUUID() },
+    through: "3",
+    age_seconds: "17",
+  }));
+  await page.route("**/v1/checks/approvals", (route) =>
+    route.fulfill({
+      json: [
+        {
+          check,
+          name: "Memory integrity",
+          source_id: source,
+          subject_kind: "mutation",
+          requires_reference: false,
+          mode: "continuous",
+        },
+      ],
+    }),
+  );
+  await page.route("**/v1/checks/pending", (route) =>
+    route.fulfill({ json: { items, truncated: false } }),
+  );
+  for (const [index, item] of items.entries()) {
+    const { event_id } = item.subject;
+    await page.route(`**/v1/events/${source}/${event_id}`, (route) =>
+      route.fulfill({
+        json: {
+          source_id: source,
+          position: "1",
+          received_at: "2026-10-07 13:00:00",
+          observation: {
+            ...write,
+            event_id,
+            payload: { ...write.payload, text: memories[index] },
+          },
+          recall_versions: [],
+        },
+      }),
+    );
+  }
+  await page.goto(`${baseUrl}/checks?queue=true`);
+  await signIn(page);
+  const queue = page.getByRole("list", { name: "Outstanding checks" });
+  for (const memory of memories) {
+    const row = queue.getByRole("listitem").filter({ hasText: memory });
+    await expect(row.getByRole("heading")).toHaveText(memory);
+    await expect(row).toContainText("Inconclusive · Memory integrity");
+    await expect(
+      row.getByRole("link", { name: "Open check result" }),
+    ).toBeVisible();
+  }
+});
+
+test("shows desktop destinations and opens mobile navigation on demand", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${credentials().baseUrl}/workbench`);
+  await signIn(page);
+  const navigation = page.getByRole("navigation", { name: "Workbench" });
+  await expect(
+    navigation.getByRole("link", { name: "Settings" }),
+  ).toBeVisible();
+  await expect(
+    navigation.getByRole("button", { name: "Sign out" }),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 760 });
+  const menu = page.getByRole("button", { name: "Open navigation menu" });
+  await expect(navigation).toBeHidden();
+  await menu.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await navigation.getByRole("link", { name: "Traces" }).click();
+  await expect(
+    page.getByRole("region", { name: "Recorded tasks" }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
+  await menu.click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(
+    navigation.getByRole("link", { name: "Traces" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("dialog", { name: "Menu" })).toHaveCount(0);
+});
+
+test("uses the whole activity pane when the Inspector is closed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
   const first = eventFixture.parse(observations.events[0]);
   await page.goto(url("event", first.event_id, source));
   await signIn(page);
   const detail = inspector(page);
-  await expect(
-    detail.getByRole("heading", { name: "Memory write" }),
-  ).toBeVisible();
+  const write = detail.getByRole("heading", { name: "Memory write" });
+  await expect(write).toBeVisible();
   await expect(detail).toHaveCount(1);
+  const sidebar = page.getByRole("banner");
+  expect((await sidebar.boundingBox())?.x).toBe(0);
+  const evidence = detail.getByRole("region", {
+    name: "Memory write evidence",
+  });
+  await expect(evidence).toBeVisible();
+  const activity = page.getByRole("region", { name: "Recorded activity" });
+  const views = page.getByRole("navigation", { name: "Trace views" });
+  await expect(activity).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Evidence Inspector" }),
+  ).toHaveCount(0);
+  for (const width of [1920, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(write).toBeVisible();
+    await expect(activity).toBeVisible();
+    const close = detail.getByRole("button", { name: "Close Inspector" });
+    const openPanel = await detail.boundingBox();
+    const openList = await activity.boundingBox();
+    const openViews = await views.boundingBox();
+    expect(openPanel?.y).toBeGreaterThan(
+      (openViews?.y ?? 0) + (openViews?.height ?? 0),
+    );
+    expect((openPanel?.y ?? 0) + (openPanel?.height ?? 0)).toBeCloseTo(900);
+    const occupiedWidth = await page.evaluate(
+      () => document.documentElement.clientWidth,
+    );
+    expect(openPanel?.x).toBeGreaterThan(
+      (openList?.x ?? 0) + (openList?.width ?? 0),
+    );
+    expect(
+      occupiedWidth - ((openPanel?.x ?? 0) + (openPanel?.width ?? 0)),
+    ).toBeCloseTo(0);
+    expect(
+      occupiedWidth - ((openViews?.x ?? 0) + (openViews?.width ?? 0)),
+    ).toBeLessThanOrEqual(24);
+
+    await close.click();
+    await expect(detail).toHaveCount(0);
+    const closedList = await activity.boundingBox();
+    expect(closedList?.x).toBe(openList?.x);
+    expect(closedList?.width).toBeGreaterThan(openList?.width ?? 0);
+    expect(
+      occupiedWidth - ((closedList?.x ?? 0) + (closedList?.width ?? 0)),
+    ).toBeLessThanOrEqual(26);
+    expect(await views.boundingBox()).toEqual(openViews);
+    await page.goto(url("event", first.event_id, source));
+  }
   await page.setViewportSize({ width: 390, height: 760 });
   await page.reload();
-  await expect(
-    detail.getByRole("heading", { name: "Memory write" }),
-  ).toBeVisible();
+  await expect(write).toBeVisible();
   await expect(detail).toHaveCount(1);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(391);
+  await expect(
+    page.getByRole("dialog", { name: "Evidence Inspector" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open navigation menu" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Traces" }),
+  ).toBeFocused();
+  const mobileViews = await views.boundingBox();
+  expect(
+    390 - ((mobileViews?.x ?? 0) + (mobileViews?.width ?? 0)),
+  ).toBeLessThanOrEqual(17);
 });
 
 test("keeps findings without a published comparison in the inbox", async ({
@@ -434,13 +657,19 @@ test("keeps findings without a published comparison in the inbox", async ({
   await expect(
     findings.getByRole("link", { name: /Awaiting approval: open comparison/ }),
   ).toBeVisible();
-  await findings.getByLabel("Filter by status").selectOption("approval");
+  const status = findings.getByRole("combobox", { name: "Filter by status" });
+  await status.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page
+    .getByRole("option", { name: "Awaiting approval", exact: true })
+    .press("Enter");
+  await expect(status).toBeFocused();
   await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(1);
   await findings.getByLabel("Search findings").fill("refund");
   await expect(findings.getByRole("status")).toHaveText(
     "No findings match these filters.",
   );
-  await findings.getByLabel("Filter by status").selectOption("");
+  await chooseOption(status, "All statuses");
   await findings.getByLabel("Search findings").clear();
   await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(4);
 });

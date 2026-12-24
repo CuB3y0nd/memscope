@@ -14,6 +14,7 @@ pub mod operations;
 pub mod repairs;
 
 mod findings;
+mod overview;
 
 pub use findings::MemoryProtection;
 pub use journal::{Error, Journal};

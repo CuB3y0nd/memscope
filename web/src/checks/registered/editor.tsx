@@ -1,3 +1,4 @@
+import { SelectField } from "../../ui/select-field";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
@@ -9,8 +10,7 @@ import {
 } from "../../journal/evidence/check";
 import { useSettings } from "../../journal/use-settings";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { sourceName } from "./profiles";
-import { CheckSheet } from "../sheet";
+import { CheckDialog } from "../dialog";
 
 import { CheckForm, type SavedCheck, type OnApproval } from "./form";
 type Selection = { kind: CheckApproval["subject_kind"]; subject: EventRef };
@@ -81,68 +81,62 @@ export function RegisteredCheckEditor({
     templates.isPending || sources.isPending || capabilities.isPending;
 
   return (
-    <CheckSheet
+    <CheckDialog
       title={existing ? "Edit check" : "New check"}
       closeLabel="Close check settings"
       close={close}
       busy={busy}
+      centered
+      headingControl={
+        selected &&
+        !error &&
+        !loading && (
+          <div className="check-modal-preset">
+            <span>Preset</span>
+            <SelectField
+              label="Preset"
+              value={selected.template.preset}
+              disabled={busy || existing !== undefined || options.length === 1}
+              onValueChange={(next) => {
+                const option = options.find(
+                  ({ template }) => template.preset === next,
+                );
+                if (option) setPreset(option.template.preset);
+              }}
+              options={options.map(({ template }) => ({
+                value: template.preset,
+                label: template.name,
+              }))}
+            />
+          </div>
+        )
+      }
     >
-      <div className="detail-stack p-5">
-        {error ? (
-          <ReadError error={error} />
-        ) : loading ? (
-          <Loading>Reading available checks…</Loading>
-        ) : (
-          options.length === 0 && (
+      {error || loading || !selected ? (
+        <div className="check-form-body">
+          {error ? (
+            <ReadError error={error} />
+          ) : loading ? (
+            <Loading>Reading available checks…</Loading>
+          ) : (
             <Unknown>
               No supported check is available for this source. Review the
-              registered sources in Setup.
+              registered sources in Settings.
             </Unknown>
-          )
-        )}
-        {!existing && options.length > 0 && (
-          <fieldset disabled={busy}>
-            <legend className="mb-2 font-semibold">Start from a preset</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {options.map(({ template }) => (
-                <label
-                  key={template.preset}
-                  className="flex cursor-pointer items-start gap-2 rounded-md border border-rule p-3 hover:bg-canvas has-checked:border-accent has-checked:bg-accent-bg"
-                >
-                  <input
-                    type="radio"
-                    className="mt-1 accent-accent"
-                    name="preset"
-                    value={template.preset}
-                    checked={selected?.template.preset === template.preset}
-                    onChange={() => {
-                      setPreset(template.preset);
-                    }}
-                  />
-                  <span>
-                    <span className="font-medium">{template.name}</span>
-                    <span className="block text-sm text-muted">
-                      {sourceName(template.subject_kind)}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
-        {selected && !error && (
-          <CheckForm
-            key={selected.template.preset}
-            template={selected.template}
-            source={selected.source}
-            existing={existing}
-            recording={selection?.subject}
-            saved={saved}
-            disabled={disabled}
-            setBusy={setBusy}
-          />
-        )}
-      </div>
-    </CheckSheet>
+          )}
+        </div>
+      ) : (
+        <CheckForm
+          key={selected.template.preset}
+          template={selected.template}
+          source={selected.source}
+          existing={existing}
+          saved={saved}
+          disabled={disabled}
+          close={close}
+          setBusy={setBusy}
+        />
+      )}
+    </CheckDialog>
   );
 }

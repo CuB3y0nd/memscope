@@ -2,7 +2,7 @@
 
 Use this offline development experiment to separate the cost of finding a
 source, assessing a claim, locating its witness and drafting a change.
-The [report](../../docs/research/investigation-cost.md) explains which
+The [development measurements](../../docs/research/memory-debugging-results.md) explain which
 results survive an independent check. Nothing here issues a Finding,
 writes to a Target or approves an edit.
 

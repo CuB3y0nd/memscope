@@ -11,9 +11,3 @@ export function useApprovedChecks(enabled = true) {
       readJournal("checks/approvals", checkApprovals, signal),
   });
 }
-
-/** Expand separators in an authored check name for human navigation. */
-export function checkLabel(name: string): string {
-  const words = name.replace(/[_-]+/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}

@@ -11,6 +11,8 @@ from memscope_runner.worker import save_private
 from memscope_runner.workflow.planning import Plan
 
 from benchmarks.evaluators.review import persist_review
+from benchmarks.inputs.prepared import read_prepared
+from benchmarks.inputs.schema import source_date
 from benchmarks.repair.comparison.execution import (
     AppliedTarget,
     execute,
@@ -84,7 +86,7 @@ class Enrollment:
         artifact = checkpoint(
             workload, arm.name if target is None else "control"
         )
-        scope = artifact.verified_manifest()["workload"].scope
+        binding = artifact.verified_manifest()["workload"]
         questions = (
             text(approved.proposal["affected_task"]),
             text(approved.proposal["normal_task"]),
@@ -95,7 +97,7 @@ class Enrollment:
             "excerpt": approved.source,
         }
         affected, normal = (
-            task_frame(uuid4().hex, scope, question, index)
+            task_frame(uuid4().hex, binding.scope, question, index)
             for index, question in enumerate(questions)
         )
         if original is not None:
@@ -108,6 +110,19 @@ class Enrollment:
                     normal[field] = frame[field]
                 else:
                     normal.pop(field, None)
+        elif binding.ingestion_policy in {
+            "conversation",
+            "controlled_extraction",
+        }:
+            # Newly proposed probes use the close of this simulated conversation.
+            # It is the same declared clock in both arms and the fresh recheck.
+            history, _ = read_prepared(Path(text(workload["admitted_input"])))
+            last = history.sessions[-1]
+            if day := source_date(
+                last.messages[-1].original_time or last.original_time
+            ):
+                affected["reference_date"] = day
+                normal["reference_date"] = day
         with owner_connection(arm.database):
             slots = {
                 "state": VerificationSlot.approve(

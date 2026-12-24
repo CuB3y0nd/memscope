@@ -1,14 +1,14 @@
+import { SelectField } from "../../ui/select-field";
 import { Link } from "@tanstack/react-router";
 import { CalendarDays, Search } from "lucide-react";
 import { useState } from "react";
-import { checkLabel } from "../../checks/approval";
 import { ReviewLink } from "../../checks/pending/link";
 import type { ReviewPage } from "../../checks/pending/queue";
 import { findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
-import { useFindingInbox } from "./inbox";
+import { useFindingInbox } from "../../evidence/finding-inbox";
 import { statusGroups, useFindingStages } from "./status";
-import { findingHeadline } from "./title";
+import { findingHeadline } from "../../evidence/finding-title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
@@ -44,18 +44,18 @@ export function FindingList({
       (!check || item.check_name === check) &&
       (!range ||
         now - Date.parse(item.checked_at) <= (ageLimits[range] ?? 0)) &&
-      [
-        findingHeadline(item.subject_kind, item.summary),
-        checkLabel(item.check_name),
-      ].some((value) => value.toLowerCase().includes(needle)),
+      [findingHeadline(item.subject_kind, item.summary), item.check_name].some(
+        (value) => value.toLowerCase().includes(needle),
+      ),
   );
   const matches = useFindingStages(candidates).filter(
     ({ stage }) => !status || stage.group === status,
   );
+  const showFilters = inbox.isSuccess && items.length > 0;
 
   return (
     <section className="findings" aria-label="Findings">
-      <ReviewLink page={queue} />
+      {!showFilters && <ReviewLink page={queue} />}
       {error && <ReadError error={error} />}
       {available === false && (
         <p className="text-muted">Independent Findings are unavailable.</p>
@@ -64,9 +64,9 @@ export function FindingList({
       {inbox.isSuccess && items.length === 0 && (
         <p className="text-muted">No findings yet.</p>
       )}
-      {inbox.isSuccess && items.length > 0 && (
-        <>
-          <div className="findings-filters">
+      {showFilters && (
+        <div className="surface">
+          <div className="list-toolbar findings-filters">
             <label className="search-field">
               <Search size={16} aria-hidden="true" />
               <span className="sr-only">Search findings</span>
@@ -79,74 +79,59 @@ export function FindingList({
                 }}
               />
             </label>
-            <label className="finding-filter">
-              <CalendarDays size={15} aria-hidden="true" />
-              <span className="sr-only">Filter by date range</span>
-              <select
-                className="button"
-                value={range}
-                onChange={(event) => {
-                  setRange(event.currentTarget.value);
-                }}
-              >
-                <option value="">Any date</option>
-                <option value="day">Last 24 hours</option>
-                <option value="week">Last 7 days</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Filter by status</span>
-              <select
-                className="button"
-                value={status}
-                onChange={(event) => {
-                  setStatus(event.currentTarget.value);
-                }}
-              >
-                <option value="">All statuses</option>
-                {Object.entries(statusGroups).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Filter by check</span>
-              <select
-                className="button"
-                value={check}
-                onChange={(event) => {
-                  setCheck(event.currentTarget.value);
-                }}
-              >
-                <option value="">All check types</option>
-                {checks.map((name) => (
-                  <option key={name} value={name}>
-                    {checkLabel(name)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              label="Filter by date range"
+              icon={<CalendarDays size={15} aria-hidden="true" />}
+              value={range}
+              onValueChange={setRange}
+              options={[
+                { value: "", label: "Any date" },
+                { value: "day", label: "Last 24 hours" },
+                { value: "week", label: "Last 7 days" },
+              ]}
+            />
+            <SelectField
+              label="Filter by status"
+              value={status}
+              onValueChange={setStatus}
+              options={[
+                { value: "", label: "All statuses" },
+                ...Object.entries(statusGroups).map(([value, label]) => ({
+                  value,
+                  label,
+                })),
+              ]}
+            />
+            <SelectField
+              label="Filter by check"
+              value={check}
+              onValueChange={setCheck}
+              options={[
+                { value: "", label: "All checks" },
+                ...checks.map((name) => ({
+                  value: name,
+                  label: name,
+                })),
+              ]}
+            />
+            <ReviewLink page={queue} />
           </div>
           {matches.length === 0 ? (
-            <p role="status" className="text-muted">
+            <p role="status" className="section-body text-muted">
               No findings match these filters.
             </p>
           ) : (
             <div className="findings-table">
               <table aria-label="Findings">
                 <colgroup>
-                  <col className="finding-title-col" />
+                  <col />
                   <col className="finding-status-col" />
-                  <col className="finding-type-col" />
                   <col className="finding-time-col" />
                 </colgroup>
                 <thead className="sr-only">
                   <tr>
                     <th scope="col">Finding</th>
                     <th scope="col">Status</th>
-                    <th scope="col">Check type</th>
                     <th scope="col">Last checked</th>
                   </tr>
                 </thead>
@@ -161,18 +146,22 @@ export function FindingList({
                       <tr key={finding}>
                         <td className="finding-name">
                           <Link
-                            className="finding-open"
+                            className="finding-open record-preview"
                             to="/findings"
                             search={{ finding }}
                           >
                             {title}
                           </Link>
+                          <span className="finding-type record-preview">
+                            {item.check_name}
+                          </span>
                         </td>
                         <td className="finding-status">
                           {item.has_comparison ? (
                             <Link
                               to="/findings"
-                              search={{ finding, view: "verification" }}
+                              search={{ finding }}
+                              hash="repair-tests"
                               className="finding-stage"
                               data-stage={stage.group}
                               aria-label={`${stage.label}: open comparison for ${title}`}
@@ -187,9 +176,6 @@ export function FindingList({
                               {stage.label}
                             </span>
                           )}
-                        </td>
-                        <td className="finding-type">
-                          {checkLabel(item.check_name)}
                         </td>
                         <td className="finding-time">
                           <time dateTime={item.checked_at}>
@@ -207,11 +193,11 @@ export function FindingList({
             </div>
           )}
           {inbox.data.truncated && (
-            <p className="text-sm text-muted">
+            <p className="section-foot text-sm text-muted">
               Search and filters cover the most recent {items.length} findings.
             </p>
           )}
-        </>
+        </div>
       )}
     </section>
   );

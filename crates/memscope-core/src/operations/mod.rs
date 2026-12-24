@@ -9,8 +9,7 @@ mod receipts;
 pub use receipts::{Dispatch, UsageReceipt, record_usage, reserve_turn, take_turn};
 
 use memscope_protocol::operations::{
-    AccountModel, CheckQueue, IncludedQuota, OnlineReview, Operations, ReviewBudget, ReviewItem,
-    ReviewQueue, UsageSummary,
+    AccountModel, OnlineReview, Operations, ReviewBudget, ReviewItem, ReviewQueue,
 };
 use sqlx::{PgConnection, types::Json};
 
@@ -45,7 +44,7 @@ impl Journal {
         Ok(ReviewQueue { items, truncated })
     }
 
-    /// Read active review backlog, all attributable usage and current allowance.
+    /// Read model choices, the current budget, and dispatch eligibility.
     ///
     /// # Errors
     /// Requires the Workbench operator's grant and a consistent Journal read.
@@ -143,7 +142,7 @@ pub async fn store_models(url: &str, models: &[AccountModel]) -> Result<(), Erro
 /// worker. This grant selects evidence only. A separate budget permits spending.
 ///
 /// # Errors
-/// Rejects hidden, inactive, manual or otherwise ineligible checks.
+/// Rejects hidden, inactive, non-continuous or otherwise ineligible checks.
 pub async fn enroll(
     url: &str,
     check: &memscope_protocol::check::CheckRef,
@@ -188,7 +187,6 @@ fn decimal(raw: &str) -> bool {
             .is_none_or(|f| (1..=6).contains(&f.len()) && f.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Display known counters even when rates or final counters are unavailable.
 /// An unfinished or unpriced online turn prevents further Credit spending.
 async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
     let Json(budget) = sqlx::query_scalar::<_, Json<ReviewBudget>>(
@@ -218,24 +216,6 @@ async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
     } else {
         OnlineReview::ManualOnly
     };
-    let usage = sqlx::query_scalar::<_, Json<UsageSummary>>(
-        "SELECT jsonb_build_object(
-          'purpose', purpose, 'provider', provider, 'model', model,
-          'attempts', count(*)::text, 'failed', (count(*) FILTER (WHERE outcome IN ('failed','cancelled')))::text,
-          'incomplete', (count(*) FILTER (WHERE NOT final OR input_tokens IS NULL OR cached_input_tokens IS NULL OR output_tokens IS NULL))::text,
-          'input_tokens', coalesce(sum(input_tokens),0)::text, 'cached_input_tokens', coalesce(sum(cached_input_tokens),0)::text,
-          'output_tokens', coalesce(sum(output_tokens),0)::text, 'elapsed_ms', sum(elapsed_ms)::text,
-          'estimated_credits', CASE WHEN bool_and(final AND estimate IS NOT NULL) THEN trim_scale(sum(estimate))::text END,
-          'charged_credits', CASE WHEN bool_and(final AND charged_credits IS NOT NULL) THEN trim_scale(sum(charged_credits))::text END)
-         FROM measured_work GROUP BY purpose, provider, model ORDER BY purpose, provider, model",
-    ).fetch_all(&mut *tx).await?.into_iter().map(|Json(row)|row).collect();
-    let Json(checks) = sqlx::query_scalar::<_, Json<CheckQueue>>(
-        "SELECT jsonb_build_object(
-           'pending', (count(*) FILTER (WHERE pending))::text,
-           'oldest_seconds', floor(extract(epoch FROM statement_timestamp() - (min(created_at) FILTER (WHERE pending))))::bigint::text,
-           'inconclusive', (count(*) FILTER (WHERE NOT pending))::text)
-         FROM public_check_work",
-    ).fetch_one(&mut *tx).await?;
     let Json(models) = sqlx::query_scalar::<_, Json<Vec<AccountModel>>>(
         "SELECT coalesce((SELECT models FROM codex_models WHERE singleton), '[]'::jsonb)",
     )
@@ -245,9 +225,6 @@ async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
         budget,
         models,
         online,
-        included_quota: IncludedQuota::Unknown,
-        usage,
-        checks,
     })
 }
 

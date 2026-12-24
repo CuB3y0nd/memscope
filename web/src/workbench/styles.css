@@ -1,0 +1,213 @@
+@layer components {
+  .trace-destinations {
+    @apply ms-auto flex shrink-0 gap-0.5 rounded-md border border-rule bg-subtle p-0.5;
+  }
+
+  .trace-destinations a {
+    @apply flex min-h-8 items-center rounded-sm border border-transparent px-2.5 font-medium whitespace-nowrap text-muted hover:text-ink;
+  }
+
+  .trace-destinations a[aria-current="page"] {
+    @apply border-rule bg-surface text-ink;
+  }
+
+  .workbench-content {
+    @apply col-start-1 row-start-1 flex flex-col gap-4;
+  }
+
+  .findings-filters {
+    @apply flex-wrap;
+  }
+
+  .findings-filters .search-field {
+    @apply max-w-lg;
+  }
+
+  .findings-filters > .evidence-link {
+    @apply ms-auto;
+  }
+
+  .finding-back {
+    @apply mb-1 inline-block text-sm font-medium text-muted hover:text-accent hover:underline;
+  }
+
+  .finding-case {
+    @apply w-full min-w-0 divide-y divide-rule;
+    container: finding / inline-size;
+  }
+
+  .finding-section {
+    @apply grid min-w-0 gap-4 p-4 sm:px-6 sm:py-5;
+    scroll-margin-top: 1rem;
+  }
+
+  .finding-section > h2,
+  .finding-section > section > h2 {
+    @apply text-lg;
+  }
+
+  .finding-meta {
+    @apply flex flex-wrap items-center justify-between gap-2 text-sm text-muted;
+  }
+
+  .finding-meta-source {
+    @apply flex flex-wrap items-baseline gap-x-4 gap-y-1;
+  }
+
+  .finding-reason,
+  .finding-source {
+    @apply grid gap-1.5;
+  }
+
+  .finding-source h3 {
+    @apply text-sm font-semibold;
+  }
+
+  .finding-hypothesis {
+    @apply grid min-w-0 gap-2 rounded-md border border-rule bg-subtle p-3.5 sm:px-4;
+  }
+
+  .finding-hypothesis > h2 {
+    @apply text-[0.9375rem];
+  }
+
+  .proposal-details {
+    @apply grid gap-3 border-t border-rule pt-3;
+  }
+
+  .stopped-tasks {
+    @apply grid max-w-[72ch] gap-3 border-s-2 border-rule ps-3 text-sm wrap-anywhere;
+  }
+
+  .stopped-tasks dt {
+    @apply mb-1 font-medium text-muted;
+  }
+
+  .finding-rationale {
+    @apply max-w-[72ch] text-base leading-relaxed wrap-anywhere whitespace-pre-line;
+  }
+
+  .finding-trace-grid {
+    @apply grid min-w-0 items-start gap-4;
+  }
+
+  .finding-trace-grid > section {
+    @apply border-t border-rule pt-3;
+  }
+
+  .finding-case .evidence-quotes[data-layout="columns"] {
+    @apply grid-cols-1;
+  }
+
+  .finding-case .evidence-quotes[data-layout="columns"] > figure + figure {
+    @apply border-s-0 border-t;
+  }
+
+  @container finding (min-width: 38rem) {
+    .finding-trace-grid[data-usage="true"] {
+      @apply grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)];
+    }
+
+    .finding-trace-grid > section {
+      @apply border-s border-t-0 ps-5 pt-0;
+    }
+
+    .finding-case .evidence-quotes[data-layout="columns"] {
+      @apply grid-cols-2;
+    }
+
+    .finding-case .evidence-quotes[data-layout="columns"] > figure + figure {
+      @apply border-s border-t-0;
+    }
+  }
+
+  .findings {
+    @apply flex min-w-0 flex-col gap-3;
+  }
+
+  .findings-table {
+    @apply min-w-0;
+    container: findings / inline-size;
+  }
+
+  .findings-table table {
+    @apply w-full table-fixed border-collapse text-start text-sm;
+  }
+
+  .finding-status-col {
+    width: 12rem;
+  }
+  .finding-time-col {
+    width: 11.5rem;
+  }
+
+  .findings-table tr {
+    @apply border-b border-rule last:border-b-0 hover:bg-canvas;
+  }
+
+  .findings-table td {
+    @apply px-3 py-2.5 text-start align-middle wrap-anywhere;
+  }
+
+  .finding-open {
+    @apply font-medium hover:text-accent hover:underline;
+  }
+
+  .finding-stage {
+    @apply inline-flex items-baseline gap-2 font-medium;
+  }
+
+  .finding-stage::before {
+    content: "";
+    @apply block size-2 shrink-0 self-center rounded-full bg-muted;
+  }
+
+  .finding-stage[data-stage="open"]::before {
+    @apply bg-accent;
+  }
+  .finding-stage[data-stage="approval"]::before,
+  .finding-stage[data-stage="attention"]::before {
+    @apply bg-warn;
+  }
+  .finding-stage[data-stage="verified"]::before {
+    @apply bg-accent-solid;
+  }
+  a.finding-stage {
+    @apply hover:underline;
+  }
+  .finding-type,
+  .finding-time {
+    @apply text-xs text-muted;
+  }
+
+  .finding-type {
+    @apply mt-0.5;
+  }
+
+  @container findings (max-width: 42rem) {
+    .findings-table table,
+    .findings-table tbody {
+      @apply block;
+    }
+
+    .findings-table colgroup {
+      @apply hidden;
+    }
+
+    .findings-table tr {
+      @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 px-3 py-3;
+    }
+
+    .findings-table td {
+      @apply p-0;
+    }
+
+    .finding-name {
+      @apply col-span-2;
+    }
+  }
+
+  .findings-filters .select-trigger {
+    @apply max-w-full;
+  }
+}

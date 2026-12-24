@@ -8,10 +8,12 @@ export function Traces({
   view,
   focus,
   queue,
+  findingsAvailable,
 }: {
   view: "tasks" | "memory";
   focus: { id: string; source: string } | undefined;
   queue: ReviewPage | undefined;
+  findingsAvailable: boolean;
 }) {
   if (view === "tasks") return <ActivityTasks />;
   return (
@@ -20,6 +22,7 @@ export function Traces({
         key={focus ? `${focus.source}/${focus.id}` : undefined}
         focus={focus}
         queue={queue}
+        findingsAvailable={findingsAvailable}
       />
     </EvidenceLookup>
   );

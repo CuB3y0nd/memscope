@@ -244,7 +244,7 @@ retains its missing arm and inconclusive decision. Publish after both arms
 have finished if the comparison should include both. Run a fresh comparison
 for additional results. Held evaluation stays in its owner-only workflow.
 
-Open the Finding and choose **Verification** to inspect the required and
+Open the Finding and choose **View comparison** to inspect the required and
 independent outcomes, fixed check positions, and capture gaps. Check
 identifiers belong to their arm Journals. The Workbench displays the approved
 summary through the origin session. Read access to an origin Finding carries
@@ -332,7 +332,7 @@ semantic dispatch and applying a repair each require separate evidence.
 
 ### Approve a verified change for a stopped demo
 
-In **Verification**, inspect both answers, the normal task and the exact
+In **Repair experiment**, inspect both answers, the normal task and the exact
 edit. Only a verified, disclosed recovery with a current Finding can receive
 an offer. A trusted owner registers one stopped, isolated deployment against
 that comparison, native scope and baseline. Registration carries an identity
@@ -354,7 +354,7 @@ have no decision authority. [Decision contract](journal-contract.md)
 3. Replay both tasks on the resulting state and check the fresh inventory
    against the same independent requirements. Incorrect scope, capture
    gaps or failures keep the repair unverified.
-4. Read the fresh outcomes in **Verification**. The [local
+4. Read the fresh outcomes under **Repair experiment**. The [local
    exercise](../benchmarks/walkthrough/README.md) retains the public comparison
    and the approved excerpts independently of the temporary arm credentials.
 

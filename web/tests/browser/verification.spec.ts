@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { findingExperiments } from "../../src/journal/evidence/experiment";
-import { credentials, inspector, signIn } from "./workbench";
+import { chooseOption, credentials, inspector, signIn } from "./workbench";
 
 test("opens a persisted comparison from home with the actual checks and gaps", async ({
   page,
@@ -18,7 +18,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   const inbox = page.getByRole("region", { name: "Findings" });
   const table = inbox.getByRole("table", { name: "Findings" });
   await expect(
-    table.getByRole("columnheader", { name: "Check type", exact: true }),
+    table.getByRole("columnheader", { name: "Status", exact: true }),
   ).toBeVisible();
   const filter = inbox.getByLabel("Search findings");
   await filter.fill("unmatched title");
@@ -27,9 +27,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   );
   await filter.fill("stored memory");
   await expect(table.getByRole("row")).toHaveCount(2);
-  await inbox
-    .getByLabel("Filter by check")
-    .selectOption({ label: "Effective state" });
+  await chooseOption(inbox.getByLabel("Filter by check"), "Effective state");
   await inbox.getByRole("link", { name: /open comparison/ }).click();
   await expect(
     page.getByRole("region", { name: "Experiment verification" }),
@@ -42,13 +40,12 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
       exact: true,
     })
     .click();
-  const overview = page.getByRole("region", { name: "Finding summary" });
-  const proposal = overview.getByRole("region", { name: "Analyst hypothesis" });
+  const proposal = page.getByRole("region", { name: "Analyst Hypothesis" });
+  await proposal.getByRole("button", { name: "Experiment Proposal" }).click();
   await expect(proposal).toContainText("Missing capture evidence");
   await expect(proposal.getByText("Cause not confirmed")).toHaveCount(0);
   await expect(proposal).toContainText("Where will I collect my order?");
   await expect(proposal).toContainText("When is my order due?");
-  await expect(proposal.getByRole("button")).toHaveCount(0);
   await proposal.getByRole("link", { name: "Published comparison" }).click();
   expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
 
@@ -59,31 +56,24 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     name: "There is not enough evidence to verify this change",
   });
   await expect(outcome).toBeVisible();
-  const checks = verification.getByRole("table", {
-    name: "Independent checks",
+  const checks = verification.getByRole("group", {
+    name: "Independent Checks",
   });
-  const state = checks.getByRole("row").filter({
-    has: page.getByRole("rowheader", { name: "Stored memory" }),
-  });
+  const state = checks.getByRole("region", { name: "Stored Memory" });
   await expect(
-    state.getByText("Problem reproduced", { exact: true }),
+    state.getByText("Problem Reproduced", { exact: true }),
   ).toBeVisible();
   await expect(state.getByText("Passed", { exact: true })).toBeVisible();
-  await state.getByText("Stored memory", { exact: true }).click();
   await expect(
     state.getByRole("paragraph").filter({
       hasText: "Preserve current facts and distinguish historical facts",
     }),
   ).toBeVisible();
-  await state.getByText("Stored memory", { exact: true }).click();
   await expect(
     state.getByText(/Recorded memories in this snapshot/),
   ).toHaveCount(0);
-  const task = checks.getByRole("row").filter({
-    has: page.getByRole("rowheader", { name: "Original task" }),
-  });
+  const task = checks.getByRole("region", { name: "Affected Task" });
   await expect(task.getByText("Passed", { exact: true })).toHaveCount(2);
-  await task.getByText("Original task", { exact: true }).click();
   await expect(
     task.getByText(/actual answer must meet the task requirements/),
   ).toBeVisible();
@@ -96,7 +86,9 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     ),
   ).toBeVisible();
   await expect(verification.getByText("Arm position")).toHaveCount(0);
-  await expect(verification.getByRole("button")).toHaveCount(0);
+  await expect(
+    verification.getByRole("button", { name: /approve|apply|reject/i }),
+  ).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 760 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -104,10 +96,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
 
   await page.reload();
   await expect(outcome).toBeVisible();
-  await verification
-    .getByRole("link", { name: "See the finding evidence" })
-    .click();
-  const evidence = page.getByRole("region", { name: "Finding evidence" });
+  const evidence = page.getByRole("region", { name: "Memory Trace" });
   const detail = inspector(page);
   await evidence
     .getByRole("link", { name: "View what the task asked" })
@@ -123,20 +112,28 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   ).toHaveCount(0);
   await expect(detail.getByText(/office-history/)).toBeHidden();
   await detail.getByText("View recorded input", { exact: true }).click();
-  await expect(detail.getByText(/office-history/)).toBeVisible();
-  await expect(
-    evidence.getByText("Current office: South.", { exact: true }),
-  ).toBeVisible();
+  const input = page.getByRole("dialog", { name: "Recorded Task Input" });
+  await expect(input.getByText(/office-history/)).toBeVisible();
+  await input
+    .getByRole("button", { name: "Close Recorded Task Input" })
+    .click();
+  await detail.getByRole("button", { name: "Close Inspector" }).click();
   await evidence
-    .getByRole("link", { name: "View recorded memory", exact: true })
+    .getByRole("link", { name: "Open checked observation", exact: true })
     .click();
   await expect(
-    inspector(page).getByText("Current office: South.", { exact: true }),
+    detail.getByRole("heading", { name: "Captured state" }),
   ).toBeVisible();
+  await detail.getByRole("link", { name: "View recorded memory" }).click();
+  await expect(
+    detail.getByText("Current office: South.", { exact: true }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(
     page.getByRole("region", { name: "Recorded activity" }),
   ).toHaveCount(0);
 
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   await expect(detail).toHaveCount(0);
   await expect(
@@ -187,7 +184,7 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   await expect(patch).toHaveCount(
     experiments.filter(({ recovery }) => recovery).length,
   );
-  const answers = page.getByRole("region", { name: "Affected tasks" });
+  const answers = page.getByRole("region", { name: "Task answers and checks" });
   for (const { reference, recovery } of experiments) {
     if (!recovery) continue;
     const report = page.locator(
@@ -201,38 +198,47 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
       recovery.replacement_memory,
     );
     await expect(edit.locator("del, ins").first()).toBeVisible();
-    const tasks = report.getByRole("region", { name: "Affected tasks" });
+    const tasks = report.getByRole("region", {
+      name: "Task answers and checks",
+    });
     // Hidden protected answers can have different wording on the two copies.
     // Compare each visible pair to its own authorized publication.
     const { affected, normal } = recovery;
     await expect(
       tasks.getByRole("heading", { name: affected.task }),
     ).toBeVisible();
-    await expect(tasks.getByRole("term")).toHaveText([
-      "With the original memory",
-      "With the replacement",
-    ]);
-    await expect(tasks.getByRole("definition")).toHaveText([
-      affected.original,
-      affected.corrected,
-    ]);
-    const protectedTask = tasks
-      .getByRole("group")
-      .filter({ hasText: "Normal task passed in both copies" });
-    await protectedTask.getByText("Normal task passed in both copies").click();
+    await expect(tasks.getByRole("term").first()).toContainText(
+      "Original Copy",
+    );
+    await expect(tasks.getByRole("term").nth(1)).toContainText("With the Edit");
+    const displayed = tasks.getByRole("definition");
+    await expect(displayed).toHaveCount(2);
+    await expect(displayed.first()).toContainText(
+      answerWords(affected.original),
+    );
+    await expect(displayed.nth(1)).toContainText(
+      answerWords(affected.corrected),
+    );
+    await tasks.getByRole("tab", { name: "Normal Task" }).click();
+    const protectedTask = tasks.getByRole("region", { name: "Normal task" });
     await expect(protectedTask).toContainText(normal.task);
-    await expect(protectedTask.getByRole("definition")).toHaveText(
-      normal.original === normal.corrected
-        ? [normal.original]
-        : [normal.original, normal.corrected],
+    const normalAnswers = protectedTask.getByRole("definition");
+    await expect(normalAnswers).toHaveCount(
+      normal.original === normal.corrected ? 1 : 2,
+    );
+    await expect(normalAnswers.first()).toContainText(
+      answerWords(normal.original),
+    );
+    await expect(normalAnswers.last()).toContainText(
+      answerWords(normal.corrected),
     );
   }
   await answers
-    .getByText("Independent checks", { exact: true })
+    .getByRole("tab", { name: "Independent Checks", exact: true })
     .first()
     .click();
   await expect(
-    answers.getByRole("table", { name: "Independent checks" }).first(),
+    answers.getByRole("group", { name: "Independent Checks" }).first(),
   ).toBeVisible();
 
   const application = page.getByRole("region", { name: "Repair application" });
@@ -280,6 +286,18 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   }
 });
 
+// Compare visible answer wording without depending on the presentation of Markdown delimiters.
+function answerWords(text: string) {
+  return (
+    text
+      .trimStart()
+      .replace(/^(?:>\s*|[-*+]\s+|#+\s+|\d+\.\s+)/, "")
+      .replace(/[*_`]/g, "")
+      .split("\n")[0]
+      ?.slice(0, 60) ?? ""
+  );
+}
+
 test("keeps approval and fresh results with their own comparison when edits match", async ({
   page,
 }) => {
@@ -308,7 +326,20 @@ test("keeps approval and fresh results with their own comparison when edits matc
     replacement_memory: "The user considered a ticket.",
     affected: {
       task: "Did they have a booking?",
-      original: "Yes",
+      original: [
+        "**Yes**",
+        "",
+        "- Ticket booked",
+        "- Destination set",
+        "",
+        "| Field | Value |",
+        "| --- | --- |",
+        "| Arrival | `Lyon` |",
+        "",
+        "[Invalid link](javascript:alert%281%29)",
+        "![Remote receipt](https://example.invalid/receipt.png)",
+        '<img src="https://example.invalid/hidden.png">',
+      ].join("\n"),
       corrected: "No",
     },
     normal: {
@@ -397,6 +428,20 @@ test("keeps approval and fresh results with their own comparison when edits matc
     "id",
     `comparison-${current.reference.id}-1`,
   );
+  const answer = reports
+    .getByRole("region", { name: "Affected task", exact: true })
+    .getByRole("definition")
+    .first();
+  await expect(answer.locator("strong")).toHaveText("Yes");
+  await expect(answer.getByRole("listitem")).toHaveText([
+    "Ticket booked",
+    "Destination set",
+  ]);
+  await expect(
+    answer.getByRole("cell", { name: "Lyon" }).locator("code"),
+  ).toHaveText("Lyon");
+  await expect(answer.getByText("Image: Remote receipt")).toBeVisible();
+  await expect(answer.locator("img, a")).toHaveCount(0);
   const checks = page.getByRole("region", { name: "Post-application checks" });
   await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
   await expect(reports).toContainText("Repair verified on the target");

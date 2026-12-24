@@ -33,9 +33,10 @@ def inspect_write(
             "status": "already_read",
             "citations": [1],
         }
+        assert isolated["date"]["text"] == "2026-05-10"
         assert request(proposal, token=READ_TOKEN) is None
         print(
-            "App Server bridge verified four prepared MCP tools, bounded reads and citation denial."
+            "App Server bridge verified preloaded evidence, three tools, and citation denial."
         )
     with investigation(finding) as peer:
         tools = peer.send("tools/list", {})["result"]["tools"]
@@ -103,6 +104,31 @@ def inspect_write(
             "read_linked_evidence", question | {"kind": "model_use"}
         )
         assert current["passage"] == {"status": "unavailable"}
+        date = peer.call(
+            "read_linked_evidence",
+            {
+                "question": "What date did the extractor receive?",
+                "kind": "extraction_date",
+            },
+        )["passage"]
+        assert date["text"] == "2026-05-10"
+        direct_input = peer.call(
+            "read_linked_evidence",
+            question | {"kind": "extraction_conversation"},
+        )["passage"]
+        assert source in direct_input["text"]
+        assert original["text"] != direct_input["text"]
+        assert "I like trains." not in direct_input["text"]
+        recent = peer.call(
+            "read_linked_evidence",
+            {
+                "question": "What earlier message did it see?",
+                "kind": "extraction_recent_messages",
+            },
+        )["passage"]
+        assert (
+            "I like trains." in recent["text"] and source not in recent["text"]
+        )
         review = peer.call(
             "read_published_result", question | {"result": {"kind": "review"}}
         )
@@ -110,7 +136,7 @@ def inspect_write(
             "status": "already_read",
             "citations": [published["citation"]],
         }
-        refs = [memory["citation"], original["citation"]]
+        refs = [memory["citation"], original["citation"], date["citation"]]
         candidate["citations"] = refs
         peer.call(
             submit,
@@ -134,8 +160,8 @@ def inspect_write(
         }
         for location, passage, field in zip(
             saved["citations"],
-            (memory, original),
-            ("stored_memory", "source_message"),
+            (memory, original, date),
+            ("stored_memory", "source_message", "extraction_date"),
             strict=True,
         ):
             assert location["origin"]["field"] == field
@@ -143,6 +169,11 @@ def inspect_write(
             assert location["start"] == 0
             assert location["end"] == len(passage["text"].encode())
         assert saved["citations"][1]["origin"]["slot"] == 4
+        assert saved["citations"][2]["origin"]["slot"] == 5
+        assert (
+            saved["citations"][2]["origin"]["event"]
+            == saved["citations"][1]["origin"]["event"]
+        )
         for field in ("affected_task", "normal_task", "replacement"):
             assert saved[field] == candidate[field]
         assert (

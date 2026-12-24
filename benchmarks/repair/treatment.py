@@ -41,6 +41,29 @@ def freeze(plan: Plan, intake: Path) -> Row:
         )
         if path.is_file()
     ]
+    if plan.task_result is not None:
+        result = next(
+            (
+                observation
+                for row in map(record, events)
+                if row["source_id"] == plan.task_result["source_id"]
+                and (observation := record(row["observation"]))["event_id"]
+                == plan.task_result["event_id"]
+                and record(observation["payload"]).get("kind") == "task_result"
+            ),
+            None,
+        )
+        if result is None:
+            raise Stopped("The selected reply is outside this recording.")
+        receipts = [
+            (directory, receipt)
+            for directory, receipt in receipts
+            if receipt["run_id"] == result["run_id"]
+            and record(receipt["start"])["source_id"]
+            == plan.task_result["source_id"]
+        ]
+        if len(receipts) != 1:
+            raise Stopped("The selected reply lacks an exact replay receipt.")
     matching_question = [
         (directory, receipt)
         for directory, receipt in receipts
@@ -60,6 +83,10 @@ def freeze(plan: Plan, intake: Path) -> Row:
     original = None
     if matching_use:
         ((origin, original),) = matching_use
+    elif plan.task_result is not None:
+        raise Stopped(
+            "The proposed task does not replay the selected reply exactly."
+        )
     elif matching_question or (
         task is not None and task.question == plan.proposal["affected_task"]
     ):

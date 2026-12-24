@@ -51,8 +51,23 @@ unavailable. See the [evidence selection ADR](adr/0009-minimize-analyst-evidence
 
 The trusted worker opens one authorized MCP peer for the exact Finding.
 It negotiates the schema and tools using the same private MCP service
-available over stdio. The host passes only the admitted declarations to
-a fresh App Server Thread. The Analyst chooses which calls to make.
+available over stdio. The host reads `investigation_context` once through
+that peer and sends the approved result with the initial model request.
+Its citations are already available when the Analyst proposes an edit.
+The Analyst can use its first model response to submit a proposal or
+request missing evidence.
+An operator can prepare an investigation from a completed reply listed
+under the Finding's **Analyst evidence**. Core admits a reply only when its
+task actually received the independently reviewed memory version.
+The selected task's input, submitted memory fragment and answer enter
+the bounded handoff and must be cited. Reads stay within this frozen
+task and the original write's evidence. Task investigations can ask for
+one bounded passage from the exact submitted model request when the
+initial fragment leaves a question unresolved. A Trigger-prepared investigation
+continues to follow its first verified use.
+The Finding identity and Journal cutoff stay in the host. The model
+receives the applicable question, evidence, available citations and any
+continuation or coverage flags. [Memory debugging experiment](research/memory-debugging-experiment.md)
 The [bridge](../crates/memscope-server/src/transport/mcp/bridge.rs)
 checks Thread, Turn, tool and unique call ID before dispatch. It sends
 one structured result for each call. The guest receives no Journal
@@ -60,7 +75,7 @@ connection information.
 
 | Tool | Evidence or outcome |
 | --- | --- |
-| `investigation_context` | Approved question, requirement, initial passages, comparison references and remaining allowance |
+| `investigation_context` (host) | Approved question, requirement, initial passages, comparison references and remaining allowance |
 | `read_linked_evidence` | One field reachable through a verified relation |
 | `read_published_result` | An approved review or comparison field |
 | `submit_hypothesis` | A cited explanation, two proposed tasks, prediction and optional replacement |
@@ -68,9 +83,13 @@ connection information.
 #### Request only the missing passage
 
 Name the missing information and follow a verified relationship. The
-peer rechecks the grant and shares a read allowance across calls. A
-repeated passage resolves to a citation. Neither a matching phrase nor a
-reference to a sibling Finding expands the grant.
+peer rechecks the grant and shares a read allowance across calls. It can
+follow a write to one field of its actual extraction input, including the
+reference date supplied to the extractor. After a verified use, it can
+read that hit's original recall position or the same task's final text
+answer. Each field is limited to one 2 KiB passage per read. Continue
+only when the nearby bytes are needed. Repeated text resolves to a
+citation, and exact occurrence identities remain in the Journal.
 
 #### Inspect a suggestion
 
@@ -97,7 +116,7 @@ target still requires a [one-time approval](runner-isolation.md#approve-a-verifi
 
 The [launcher](../benchmarks/walkthrough/README.md) discovers the signed-in
 catalog using App Server. The local owner enrolls a specific continuous
-check. Separate Analyst and Reviewer settings in **Setup → Operations**
+check. Separate Analyst and Reviewer settings in **Settings → Operations**
 default to GPT-6.1 Terra Medium when available. The selected model must
 support the chosen effort. Provider substitution is disabled.
 
@@ -105,7 +124,8 @@ Each turn starts a new read-only App Server with temporary account state
 and no shared agent memory. The host delivers the login over private
 stdin after container inspection. Direct networking stays off. A private
 relay permits only a TLS tunnel to `chatgpt.com:443`. The Reviewer has no
-tools. The Analyst sees only the four negotiated declarations. The
+tools. The Analyst sees three negotiated declarations for follow-up
+reads and proposal submission. The
 [Thread policy](../crates/memscope-core/src/analyst/thread.rs) rejects
 unexpected tools, hidden environment access and incompatible settings.
 

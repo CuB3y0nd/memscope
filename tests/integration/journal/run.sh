@@ -440,7 +440,7 @@ run_smoke experiments.non_interference
 if [[ "${1:-}" == --browser ]]; then
     seed_model_catalog memscope
     PYTHONPATH="$repository/python/sdk/src" run_smoke workbench.setup connect
-    pnpm --dir web test:e2e
+    MEMSCOPE_TEST_TRACE_CAPTURE="$capture_file" pnpm --dir web test:e2e
 fi
 run_smoke tasks.coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
@@ -575,7 +575,7 @@ stop_server
 
 verify_write_review
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_CHECKS=1 pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check'
+    MEMSCOPE_TEST_CHECKS=1 MEMSCOPE_TEST_USAGE_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check|attributable Codex cost'
 fi
 stop_server
 
@@ -590,6 +590,6 @@ if [[ "${1:-}" == --browser ]]; then
     write_capture_config "$capture_file" contract-source task-source execution complete
     start_server sdk_setup
     PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke workbench.setup
-    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup after the SDK connects'
+    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Settings after the SDK connects'
     stop_server
 fi

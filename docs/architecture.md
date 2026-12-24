@@ -38,7 +38,7 @@ The Kernel is the group of evidence and investigation operations in the Rust Cor
 
 The `memscope-server` crate starts the HTTP listener and hosts separate executables for private worker requests and scoped investigation MCP. The browser has no channel to choose commands, database connections or files. The protocol crate defines transport-neutral evidence and requests. Core resolves approved checks and validates independent judgments. Python owns instrumentation, the benchmark application and the native Runner. A separate executor holds the one-use demo authorization. The Target receives none of the private expectations or approval credentials.
 
-The product supports observation on its own. Human-driven debugging adds approved checks and a qualified Runner. AI-assisted debugging adds the Analyst to the same investigation after its scope, isolation, effective subscription, and spending controls pass verification. The Setup view exposes the capabilities that can actually operate in each deployment.
+The product supports observation on its own. Human-driven debugging adds approved checks and a qualified Runner. AI-assisted debugging adds the Analyst to the same investigation after its scope, isolation, effective subscription, and spending controls pass verification. The Settings view exposes the capabilities that can actually operate in each deployment.
 
 ## Capture evidence during existing Target operations
 
@@ -181,10 +181,19 @@ in that execution. [Replay operation](../benchmarks/walkthrough/README.md#protec
 
 Recheck affected registered subjects when independent data, permissions, links, or coverage change. Never expand a Selected binding implicitly. Limit experiment sources to the root investigation's planned work. Use a bounded deterministic queue. Report a proven operation violation without waiting for task completion. Judge end-state obligations only at the proper checkpoint. Route unresolved semantic questions to independent evaluation. Analyst dispatch has its own operator-selected mode. Automatic dispatch requires a new actionable signal, qualified evidence, current grants, and an enforceable budget. Reuse applicable results and expose the reason when work has to wait. Measure early discovery against preregistered subsequent tasks and independent evidence. [Investigation scope and admission](adr/0009-minimize-analyst-evidence.md)
 
-Count local work and online attempts separately. Setup exposes reported tokens,
-incomplete receipts, deadlines, charges and estimates. The private worker
+Count local work and online attempts separately. Overview exposes reported
+tokens, incomplete estimates and reference cost. Settings controls models,
+deadlines and the spending policy. The private worker
 reserves each job or exact Finding once under the current budget lock.
 A missing receipt, inactive grant or exhausted budget blocks new dispatch.
+
+The local worker makes a sparse source-check batch eligible after three
+seconds. A ready batch still waits for the online slot. The batch is
+bounded by write count and by the actual encoded reviewer input. Evidence
+that cannot fit intact yields an inconclusive check. A single bounded batch
+can run between settled investigation turns, so a proposal, its independent
+review, and its optional revision need not finish before more writes are
+checked. The online slot remains serial.
 
 The [local exercise](../benchmarks/walkthrough/README.md) allows estimated
 subscription work for one explicitly selected conversation and enrolled
@@ -226,32 +235,74 @@ Operators choose which Memory IR evidence kinds an investigation starts with. Co
 
 ## Workbench
 
-The Workbench uses a shared navigation rail for **Overview**, **Findings**,
-**Traces**, **Trigger**, and **Setup**. Overview summarizes confirmed
-findings and recent tasks. A queue link appears when a check awaits review. Findings
+The Workbench uses a fixed sidebar on desktop and a floating menu on
+mobile for **Overview**, **Findings**, **Traces**, **Trigger**, and **Settings**.
+Overview shows exact counts of current public findings, actionable repair offers,
+and checks waiting for review. Its priority list surfaces verified model use and
+current investigation or repair status. The outcome chart groups recorded public
+checks into local calendar days. A selected day opens the exact check results.
+Recent tasks keep their recorded outcome and link to the task trace. Findings
 has a searchable inbox with states derived from recorded proposals, comparisons and
-repair outcomes. Traces gives agent tasks and memory activity separate sidebar
-entries. Memory activity lists operational events in Journal receipt order and
-provides memory search. Snapshots remain available through evidence links and state
-checks.
+repair outcomes. Traces separates task requests and their recorded outcomes from
+**Memory Activity**. The activity log shows the operation, its captured text,
+and the Journal receipt time. It sizes the first page to the viewport and uses
+the Journal cursor for older pages. Long previews wrap when the Inspector is
+open. Snapshots remain available through evidence links and state checks.
 
-An extraction shows the memories written by that operation. A write shows its own version, links to the extraction, and surfaces approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
+An extraction shows the memories written by that operation. A write shows its own version and links to the extraction. Its activity row links directly to approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
 
-Opening a Finding leads to **Summary**, which presents the confirmed result, any published review explanation, and the next action. For a memory write it places the published source and write excerpts side by side. Verified use links to the captured model request at a separate evidence cut. The approved condition is available on demand. **Evidence** links to the checked observation, recorded relationships, and check result. The timeline shows business reference time separately from physical observation and receipt. Use the shared Inspector to read exact versions, recall slots, model requests, tools, and task results. A task start presents the recorded question or request, with structured input available on demand. Authorized evidence links use ordinary browser URLs. **Verification** aligns the exact Patch and native diff, recorded outcomes, required checks, approval, and fresh observations. These three tabs stay within the selected Finding.
+Each Finding opens one investigation page. The opening explanation describes the
+confirmed discrepancy and links to the approved question and result. A memory
+write pairs the published source with the actual stored wording. The **Memory
+Trace** follows qualified observations at the check's boundary.
+Verified use points to the actual model request at its own evidence boundary.
+The Analyst hypothesis follows the explanation. Its proposal and citations are
+available on demand.
+If investigation stops at a task check, Workbench shows the recorded stop
+reason with the affected approved task from the public proposal. The private
+review notes and expectations retain their review scope.
 
-Setup opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Setup automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
+Overview groups recorded check outcomes and Codex usage by local calendar
+day. The usage chart compares estimated Credits and reference USD. Budget
+enforcement uses attributed receipts. Analyst turn duration describes provider
+work. The submitted request link is available for exact reviewed versions.
+The dashboard timeline compares a Finding decision with Journal receipt of
+that request. Live warning lead time requires the separate trusted timing
+protocol. [Timing and cost evaluation](research/memory-debugging-experiment.md#time-the-products-first-verified-warning)
 
-The first-run guide lets operators install the SDK, select a Python integration, and confirm the connection. Examples cover a supported Mem0 attachment, native OpenAI Python Chat Completions, Agents SDK task and model observation, and manual task and tool hooks. The optional reply protection example shows how to use a deployment-provided socket and handle a paused request. The examples remain available from Setup. Model and tool examples identify the actual application boundaries they observe.
+A published **Repair Experiment** shows the exact memory change and both
+answers to the same task where the owner shared them. Answers render Markdown
+without loading remote media. Tabs switch between the affected task, normal
+task, and independent checks. Each copy shows its recorded outcome. Fresh
+target observations are accessible on the same page. Only the separately
+authorized repair decision can apply the exact edit.
 
-Setup groups SDK activity and Diagnostics. SDK activity shows which sources have confirmed a connection, recent evidence, and capture coverage separately. A confirmed connection establishes successful contact at least once. Diagnostics reports storage reachability and available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
+The shared Inspector opens the memory's verified predecessor, supplying
+extraction, related writes from that extraction, and recorded model uses.
+Each hop is an authorized evidence link. It stops at unverified relationships.
+Open a write from Memory Activity to follow its version history. The timeline
+distinguishes business reference time, backend times, and Journal receipt.
 
-Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, shadcn/ui with Radix, TanStack Router, and TanStack Query. Keep local evidence graphs bounded, with labeled edges and an accessible list. Use SVG and CSS by default. Use a single graph path. Verify focus and keyboard access, primary investigation and approval flows, and a narrow and projector-readable layout with real browser tests.
+Settings opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Settings automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
 
-The same-origin Web session uses HttpOnly cookies with Secure under TLS and appropriate SameSite, Origin and cross-site request forgery (CSRF) checks for state changes. Treat SSE as a permission-checked invalidation signal and refetch durable state after changes or reconnect. Close subscriptions when their scope is revoked. Key in-memory query state by session, project, permission scope, evidence boundary, and resource. On logout, revocation, or deletion, cancel applicable in-flight reads and clear affected caches and selected evidence. Prevent late responses from repopulating them. Render untrusted content as text and keep sensitive bodies, queries, and credentials out of URLs, logs, and persistent browser caches. [Security policy](../SECURITY.md)
+The first-run guide separates installation, integration, and startup confirmation. It shows the current Workbench origin as an SDK configuration reference and accepts a manual connection recheck. Examples cover a supported Mem0 attachment, native OpenAI Python Chat Completions, Agents SDK task and model observation, and manual task and tool hooks. The optional reply protection example shows how to use a deployment-provided socket and handle a paused request. The examples remain available from Settings. Model and tool examples identify the actual application boundaries they observe.
+
+Settings groups model and budget settings, SDK connection, and Diagnostics.
+Each SDK source shows its connection confirmation. Capture reports are
+available under the source that recorded them. A confirmed connection
+establishes successful contact at least once. Diagnostics reports storage
+reachability and the deployment's permission for Workbench repair approval.
+The Web interface relies on Core for permitted actions and rejection reasons.
+
+Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, Radix Primitives and Colors, TanStack Router, and TanStack Query. Keep local evidence graphs bounded, with labeled edges and an accessible list. Use SVG and CSS by default. Use a single graph path. Verify focus and keyboard access, primary investigation and approval flows, and a narrow and projector-readable layout with real browser tests.
+
+The same-origin Web session uses HttpOnly cookies with Secure under TLS and appropriate SameSite, Origin and cross-site request forgery (CSRF) checks for state changes. Treat SSE as a permission-checked invalidation signal and refetch durable state after changes or reconnect. Close subscriptions when their scope is revoked. Key in-memory query state by session, project, permission scope, evidence boundary, and resource. On logout, revocation, or deletion, cancel applicable in-flight reads and clear affected caches and selected evidence. Prevent late responses from repopulating them. Render untrusted content as text or sanitized Markdown. Keep sensitive bodies, queries, and credentials out of URLs, logs, and persistent browser caches. [Security policy](../SECURITY.md)
 
 ### Trigger
 
 The Trigger page lists active check settings and their triggers. Operators can start from a preset and edit the question. Analyst preparation has its own trigger and starting evidence selections on the approved revision. The Finding previews the selected evidence and gaps before any model dispatch. The local Workbench session authorizes public check settings. Held evaluation uses the owner entry point. SDK capture, Analyst investigation, and native repair each use their own constrained authority.
+Preset names seed new checks. Lists, filters and evidence views preserve the
+operator's approved name.
 
 | Action | Required behavior |
 | --- | --- |

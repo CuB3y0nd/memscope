@@ -70,7 +70,7 @@ export function RepairApplication({ approval }: { approval: RepairApproval }) {
             {(
               [
                 ["Stored memory", recheck.state],
-                ["Original task", recheck.behavior],
+                ["Affected task", recheck.behavior],
                 ["Normal task", recheck.regression],
               ] as const
             ).map(([name, outcome]) => (
