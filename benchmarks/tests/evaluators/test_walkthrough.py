@@ -141,7 +141,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
             assert client.get("/status").status_code == 403
             client.headers["Authorization"] = f"Bearer {secret}"
             request = {
-                "scenario": "returns",
+                "scenario": "dispatch",
                 "protect_replies": True,
             }
             assert client.post("/start", json=request).status_code == 403
@@ -151,6 +151,13 @@ def test_only_the_launch_page_can_start_one_installed_run(
                     "/start", json={**request, "choose_reply": True}
                 ).status_code
                 == 400
+            )
+            assert not desk.ready.is_set()
+            assert (
+                client.post(
+                    "/start", json={**request, "scenario": "returns"}
+                ).status_code
+                == 409
             )
             assert not desk.ready.is_set()
             assert client.post("/start", json=request).status_code == 202
@@ -171,7 +178,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
 def test_transcript_only_shares_application_turns(tmp_path: Path) -> None:
     """Never let a diagnostic, partial reply or repair masquerade as a user turn."""
     desk = Desk(tmp_path, "http://127.0.0.1:5700")
-    assert desk.select("returns", protect_replies=False)
+    assert desk.select("dispatch", protect_replies=False)
     (tmp_path / "conversation.jsonl").write_bytes(
         b'{"role":"user","text":"question","session":"private"}\n'
         b'{"role":"assistant","text":"**answer**"}\n{"role":'
