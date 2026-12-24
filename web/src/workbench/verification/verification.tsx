@@ -3,9 +3,9 @@ import { useLocation } from "@tanstack/react-router";
 import type { z } from "zod";
 import type { findingExperiments } from "../../journal/evidence/experiment";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { approvalState } from "./application";
 import { Comparison, outcomes } from "./comparison";
 import { Recovery } from "./recovery";
+import { repairStages } from "./repair-state";
 
 /** Open authorized sealed comparisons for the currently selected Finding. */
 export function Verification({
@@ -54,7 +54,7 @@ export function Verification({
                 <>
                   Earlier comparison ·{" "}
                   {repair_approval
-                    ? approvalState[repair_approval.state]
+                    ? repairStages[repair_approval.state].label
                     : outcomes[report.outcome]}
                   {recovery && (
                     <span className="mt-1 block text-ink wrap-anywhere">

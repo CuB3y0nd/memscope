@@ -42,8 +42,8 @@ export function RepairDecision({
         <h3>Apply this change?</h3>
         <p className="wrap-anywhere font-medium">{offer.target_label}</p>
         <p className="text-sm text-muted">
-          Applies once to this stopped instance and reruns both tasks. A changed
-          memory blocks the edit.
+          Applies once to the stopped instance if the memory still matches. Both
+          tasks run again after the edit.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

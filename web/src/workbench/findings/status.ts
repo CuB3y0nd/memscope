@@ -6,6 +6,7 @@ import type {
   InvestigationStop,
 } from "../../journal/evidence/finding";
 import { comparisonQuery } from "../verification/query";
+import { repairStages } from "../verification/repair-state";
 
 /** Filters group related but independently recorded workflow states. */
 export const statusGroups = {
@@ -22,23 +23,6 @@ type Stage = { label: string; group: StatusGroup };
 
 const flagged: Stage = { label: "Flagged", group: "flagged" };
 const comparisonReady: Stage = { label: "Comparison ready", group: "open" };
-
-const repairStages = {
-  approved: { label: "Approved", group: "open" },
-  applying: { label: "Applying patch", group: "open" },
-  committed: { label: "Awaiting recheck", group: "open" },
-  rechecking: { label: "Rechecking", group: "open" },
-  verified: { label: "Repair verified", group: "verified" },
-  expired: { label: "Approval expired", group: "attention" },
-  stale: { label: "Approval outdated", group: "attention" },
-  rejected: { label: "Apply rejected", group: "attention" },
-  partial: { label: "Partial application", group: "attention" },
-  unknown: { label: "Commit unconfirmed", group: "attention" },
-  failed: { label: "Recheck failed", group: "attention" },
-} satisfies Record<
-  NonNullable<ExperimentReport["repair_approval"]>["state"],
-  Stage
->;
 
 /** Present the comparison and target-repair states from their actual receipts. */
 export function comparisonStage(report: ExperimentReport | undefined): Stage {

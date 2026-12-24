@@ -263,7 +263,9 @@ reason with the affected approved task from the public proposal. The private
 review notes and expectations retain their review scope.
 
 Overview groups recorded check outcomes and Codex usage by local calendar
-day. The usage chart compares estimated Credits and reference USD. Budget
+day. Selecting a day opens its recorded checks inside the Outcome card. Each
+row opens the original decision in the Inspector. The usage chart compares
+estimated Credits and reference USD. Budget
 enforcement uses attributed receipts. Analyst turn duration describes provider
 work. The submitted request link is available for exact reviewed versions.
 The dashboard timeline compares a Finding decision with Journal receipt of
@@ -273,9 +275,10 @@ protocol. [Timing and cost evaluation](research/memory-debugging-experiment.md#t
 A published **Repair Experiment** shows the exact memory change and both
 answers to the same task where the owner shared them. Answers render Markdown
 without loading remote media. Tabs switch between the affected task, normal
-task, and independent checks. Each copy shows its recorded outcome. Fresh
-target observations are accessible on the same page. Only the separately
-authorized repair decision can apply the exact edit.
+task, and independent checks. Each copy shows its recorded outcome. Repair
+approval, a confirmed write, and independent checks of the edited state appear
+as separate states. Only the separately authorized repair decision can apply
+the exact edit.
 
 The shared Inspector opens the memory's verified predecessor, supplying
 extraction, related writes from that extraction, and recorded model uses.

@@ -214,6 +214,8 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   await columns.getByRole("button").first().focus();
   await page.keyboard.press("End");
   await expect(day).toBeFocused();
+  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  const usageBefore = await usage.boundingBox();
   const detailRead = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/v1/overview/checks",
   );
@@ -222,9 +224,14 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   const { checks } = dailyChecks.parse(await (await detailRead).json());
   const first = checks[0];
   if (!first) throw new Error("The recorded check day is empty");
-  const log = page.getByRole("region", { name: /^Checks on / });
+  const log = chart.getByRole("region", { name: /^Checks on / });
   const row = log.locator(`a[href*="id=${first.id}"]`);
   await expect(row).toBeVisible();
+  expect((await usage.boundingBox())?.height).toBe(usageBefore?.height);
+  await log.getByRole("button", { name: "Close daily checks" }).click();
+  await expect(log).toHaveCount(0);
+  await expect(day).toBeFocused();
+  await day.press("Enter");
   await page.setViewportSize({ width: 390, height: 820 });
   await expect(row).toBeVisible();
   await row.click();

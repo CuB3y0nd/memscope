@@ -245,22 +245,18 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   const approvedTarget = process.env["MEMSCOPE_TEST_APPROVED_TARGET"];
   const verified = process.env["MEMSCOPE_TEST_VERIFIED_TARGET"];
   if (verified) {
-    const matching = application.filter({ hasText: verified });
-    await expect(matching.first()).toContainText(
-      "Repair verified on the target",
-    );
+    const matching = application.filter({ hasText: "Repair verified" });
+    await expect(matching.first()).toBeVisible();
     const checks = matching
       .first()
       .getByRole("region", { name: "Post-application checks" });
     await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
-    await expect(checks).toContainText(
-      "Capture complete for the fresh checks.",
-    );
+    await expect(checks).not.toContainText("missing");
   } else if (approvedTarget) {
-    await expect(application.getByText(approvedTarget).first()).toBeVisible();
     await expect(
-      application.getByText("Approved, awaiting application").first(),
+      application.getByText("Approved to apply").first(),
     ).toBeVisible();
+    await expect(application.getByText(approvedTarget)).toHaveCount(0);
   } else {
     await expect(application).toHaveCount(0);
     await expect(
@@ -400,8 +396,14 @@ test("keeps approval and fresh results with their own comparison when edits matc
     expires_at: "1799000000",
     state: "partial",
   };
+  const approved = {
+    target_label: "Isolated target · finding 1 copy",
+    expires_at: "1799000000",
+    state: "approved",
+  };
   const current = experiment();
   const earlier = experiment();
+  const queued = experiment();
   const pending = experiment();
   await page.route(`**/v1/findings/${selection}/experiments`, (route) =>
     route.fulfill({
@@ -409,6 +411,7 @@ test("keeps approval and fresh results with their own comparison when edits matc
         experiments: [
           { ...current, repair_approval: verified },
           { ...earlier, repair_approval: partial },
+          { ...queued, repair_approval: approved },
           pending,
         ],
         truncated: false,
@@ -444,20 +447,24 @@ test("keeps approval and fresh results with their own comparison when edits matc
   await expect(answer.locator("img, a")).toHaveCount(0);
   const checks = page.getByRole("region", { name: "Post-application checks" });
   await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
-  await expect(reports).toContainText("Repair verified on the target");
+  await expect(reports).toContainText("Repair verified");
   const prior = page.getByText(/^Earlier comparison/);
-  await expect(prior).toHaveCount(2);
+  await expect(prior).toHaveCount(3);
   await prior.nth(0).click();
   await prior.nth(1).click();
-  await expect(reports).toHaveCount(3);
-  await expect(reports.nth(1)).toContainText("Second sandbox");
+  await prior.nth(2).click();
+  await expect(reports).toHaveCount(4);
+  await expect(reports.nth(1)).toContainText("Repair partially applied");
   await expect(reports.nth(1)).toContainText("Keep the target stopped");
+  await expect(reports.nth(2)).toContainText("Approved to apply");
+  await expect(reports.nth(2)).toContainText("Waiting for the repair worker");
+  await expect(reports.nth(2)).not.toContainText("finding 1 copy");
   await expect(
-    reports.nth(2).getByRole("region", { name: "Repair decision" }),
+    reports.nth(3).getByRole("region", { name: "Repair decision" }),
   ).toHaveCount(0);
   await expect(checks).toHaveCount(1);
   await expect(reports.nth(1)).not.toContainText("Travel sandbox");
-  await expect(reports.nth(2)).not.toContainText("sandbox");
+  await expect(reports.nth(3)).not.toContainText("sandbox");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);

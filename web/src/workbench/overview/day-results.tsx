@@ -32,20 +32,29 @@ export function DayResults({
   });
   const checks = result.data?.pages.flatMap((page) => page.checks) ?? [];
   return (
-    <section
-      className="surface dashboard-panel chart-checks"
-      aria-label={`Checks on ${dayLabel(day)}`}
-    >
+    <section className="chart-checks" aria-label={`Checks on ${dayLabel(day)}`}>
       <header className="section-head">
         <h3>Checks on {dayLabel(day, true)}</h3>
-        <button
-          type="button"
-          className="button quiet icon-button"
-          aria-label="Close daily checks"
-          onClick={close}
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-2">
+          {checks.length > 0 && (
+            <span className="text-xs text-muted tabular-nums">
+              {checks.length.toLocaleString()}{" "}
+              {result.hasNextPage
+                ? "loaded"
+                : checks.length === 1
+                  ? "result"
+                  : "results"}
+            </span>
+          )}
+          <button
+            type="button"
+            className="button quiet icon-button"
+            aria-label="Close daily checks"
+            onClick={close}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
       </header>
       {result.isPending && <Loading>Reading recorded checks…</Loading>}
       {result.isError && <ReadError error={result.error} />}
@@ -55,7 +64,7 @@ export function DayResults({
         </p>
       )}
       {checks.length > 0 && (
-        <ul className="chart-check-list">
+        <ul className="chart-check-list" aria-label="Recorded checks">
           {checks.map((check) => (
             <li key={check.id}>
               <EvidenceLink
