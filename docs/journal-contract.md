@@ -174,6 +174,21 @@ operation. [Review a write](checks.md#review-a-write-in-workbench)
 
 ### Read usage and set the review budget
 
+Use `GET /v1/overview?zone=Asia%2FShanghai&days=7` with the Workbench read grant
+to read current open Findings, repair offers, waiting checks, and a priority list
+of up to five Findings. The current counts include all applicable public Findings
+before the display limit. An offer requires a registered target and the server's
+existing repair-decision grant. The latest published comparison determines the
+current workflow state. Verified memory use is a link to the submitted version.
+
+The trend supports 7 or 30 calendar days in a named time zone. Counts are exact
+decimal strings. It groups each retained public check decision by its recorded
+decision time. It includes satisfied, violated and inconclusive decisions and
+omits pending and not-applicable checks. `GET /v1/overview/checks?zone=Asia%2FShanghai&day=2026-12-24`
+opens those results in descending decision order. Pass the returned `next` as
+`after` to continue that day. An empty calendar day counts as zero observed
+decisions. A reported capture gap is shown separately from the chart.
+
 Use `GET /v1/operations` with the Workbench read grant to retrieve `checks`,
 `usage`, `budget`, `online`, and `included_quota`. The check counts use
 the same active public population as `GET /v1/checks/pending`.

@@ -16,7 +16,10 @@ import type { EvidenceReference } from "../journal/evidence/references";
 import { useSettings } from "../journal/use-settings";
 import { Loading, ReadError } from "../ui/status";
 import { readWorkbenchSearch, traceView } from "./location";
-import { Overview } from "./overview";
+
+const Overview = lazy(async () => ({
+  default: (await import("./overview")).Overview,
+}));
 
 const FindingCase = lazy(async () => ({
   default: (await import("./findings/detail")).FindingCase,
@@ -59,7 +62,15 @@ export function Workbench({
           ? { kind, id, source, ...(through === undefined ? {} : { through }) }
           : undefined;
   const { capabilities, deployment } = useSettings();
-  const checks = deployment?.checks === "available";
+  const traces = destination === "traces" || view === "activity";
+  const tracePage = traceView({ trace, view, observation });
+  const inbox = destination === "findings" && !finding;
+  const focus =
+    observation && observationSource
+      ? { id: observation, source: observationSource }
+      : undefined;
+  const home = !traces && !inbox && !finding;
+  const checks = !home && deployment?.checks === "available";
   const queue = useReviewQueue(checks);
   const work = checks && queue.isSuccess ? queue.data : undefined;
   const findings = deployment?.findings;
@@ -95,14 +106,6 @@ export function Workbench({
     extraction.event_id === reference.id
       ? review.data?.conversation
       : undefined;
-  const traces = destination === "traces" || view === "activity";
-  const tracePage = traceView({ trace, view, observation });
-  const inbox = destination === "findings" && !finding;
-  const focus =
-    observation && observationSource
-      ? { id: observation, source: observationSource }
-      : undefined;
-  const home = !traces && !inbox && !finding;
   let title = traces ? "Traces" : inbox ? "Findings" : "Overview";
   if (finding) {
     title = detail.isSuccess
@@ -157,10 +160,9 @@ export function Workbench({
             </p>
           )}
           {home && (
-            <Overview
-              findingsAvailable={findings === "available"}
-              queue={work}
-            />
+            <Suspense fallback={null}>
+              <Overview />
+            </Suspense>
           )}
           {inbox && (
             <Suspense fallback={null}>

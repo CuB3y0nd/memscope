@@ -3,6 +3,7 @@
 @import "./layout.css";
 @import "../app/shell.css";
 @import "../workbench/styles.css";
+@import "../workbench/overview/styles.css";
 @import "../workbench/verification/styles.css";
 @import "../evidence/styles.css";
 @import "../evidence/markdown.css";

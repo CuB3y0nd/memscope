@@ -229,13 +229,7 @@ async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
           'charged_credits', CASE WHEN bool_and(final AND charged_credits IS NOT NULL) THEN trim_scale(sum(charged_credits))::text END)
          FROM measured_work GROUP BY purpose, provider, model ORDER BY purpose, provider, model",
     ).fetch_all(&mut *tx).await?.into_iter().map(|Json(row)|row).collect();
-    let Json(checks) = sqlx::query_scalar::<_, Json<CheckQueue>>(
-        "SELECT jsonb_build_object(
-           'pending', (count(*) FILTER (WHERE pending))::text,
-           'oldest_seconds', floor(extract(epoch FROM statement_timestamp() - (min(created_at) FILTER (WHERE pending))))::bigint::text,
-           'inconclusive', (count(*) FILTER (WHERE NOT pending))::text)
-         FROM public_check_work",
-    ).fetch_one(&mut *tx).await?;
+    let checks = check_queue(&mut *tx).await?;
     let Json(models) = sqlx::query_scalar::<_, Json<Vec<AccountModel>>>(
         "SELECT coalesce((SELECT models FROM codex_models WHERE singleton), '[]'::jsonb)",
     )
@@ -249,6 +243,18 @@ async fn summary(tx: &mut PgConnection) -> Result<Operations, Error> {
         usage,
         checks,
     })
+}
+
+/// Count the current authorized queue without reading usage or budget data.
+pub(crate) async fn check_queue(tx: &mut PgConnection) -> Result<CheckQueue, Error> {
+    let Json(checks) = sqlx::query_scalar::<_, Json<CheckQueue>>(
+        "SELECT jsonb_build_object(
+           'pending', (count(*) FILTER (WHERE pending))::text,
+           'oldest_seconds', floor(extract(epoch FROM statement_timestamp() - (min(created_at) FILTER (WHERE pending))))::bigint::text,
+           'inconclusive', (count(*) FILTER (WHERE NOT pending))::text)
+         FROM public_check_work",
+    ).fetch_one(tx).await?;
+    Ok(checks)
 }
 
 #[cfg(test)]

@@ -379,7 +379,7 @@ test("separates pending checks from gaps on the same event ID at another source"
   await signIn(page);
   await expect(
     page.getByRole("link", {
-      name: "Review queue",
+      name: /Checks Waiting/,
     }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Browse activity" }).click();

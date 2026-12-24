@@ -236,9 +236,11 @@ Operators choose which Memory IR evidence kinds an investigation starts with. Co
 
 The Workbench uses a fixed sidebar on desktop and a floating menu on
 mobile for **Overview**, **Findings**, **Traces**, **Trigger**, and **Settings**.
-Overview shows confirmed findings with their latest recorded investigation or
-repair status, and recent tasks with their recorded outcomes. A queue link
-appears when a check awaits review. Findings
+Overview shows exact counts of current public findings, actionable repair offers,
+and checks waiting for review. Its priority list surfaces verified model use and
+current investigation or repair status. The outcome chart groups recorded public
+checks into local calendar days. A selected day opens the exact check results.
+Recent tasks keep their recorded outcome and link to the task trace. Findings
 has a searchable inbox with states derived from recorded proposals, comparisons and
 repair outcomes. Traces separates task requests and their recorded outcomes from
 **Memory Activity**. The activity log shows the operation, its captured text,

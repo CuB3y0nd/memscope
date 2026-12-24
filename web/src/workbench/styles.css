@@ -125,46 +125,6 @@
     @apply flex min-w-0 flex-col gap-3;
   }
 
-  .overview-panels {
-    @apply grid items-start gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)];
-  }
-
-  .overview-panel {
-    @apply flex min-w-0 flex-col overflow-hidden;
-  }
-
-  .overview-panel .section-head {
-    @apply min-h-12 bg-subtle px-4 py-2;
-  }
-
-  .overview-panel .section-foot {
-    @apply mt-auto px-4 py-2;
-  }
-
-  .overview-records {
-    @apply divide-y divide-rule;
-  }
-
-  .overview-records a {
-    @apply grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 px-4 py-2.5 text-sm font-medium hover:bg-subtle hover:text-accent focus-visible:-outline-offset-2;
-  }
-
-  .overview-records time {
-    @apply text-xs font-normal text-muted tabular-nums;
-  }
-
-  .overview-record-status {
-    @apply flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs;
-  }
-
-  .overview-records a:has(.overview-record-status) {
-    @apply grid-cols-1 gap-1;
-  }
-
-  .overview-destination {
-    @apply inline-flex items-center gap-1 text-sm font-medium text-accent underline-offset-3 hover:underline;
-  }
-
   .findings-table {
     @apply min-w-0;
     container: findings / inline-size;

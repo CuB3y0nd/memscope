@@ -14,4 +14,5 @@ pub mod inspection;
 pub mod investigation;
 pub mod observation;
 pub mod operations;
+pub mod overview;
 pub mod sdk;

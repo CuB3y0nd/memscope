@@ -7,9 +7,11 @@ import {
   checkResult,
 } from "../../src/journal/evidence/check";
 import { runEvidence } from "../../src/journal/evidence/run";
+import { dailyChecks } from "../../src/journal/overview";
 import {
   chooseOption,
   completionDefinition,
+  credentials,
   eventFixture,
   execution,
   inspector,
@@ -185,6 +187,43 @@ test("reads a persisted check through the authorized browser session", async ({
   ).toBeVisible();
 });
 
+test("opens a persisted check from the Overview chart", async ({ page }) => {
+  if (!process.env["MEMSCOPE_TEST_CHECK"]) {
+    test.skip();
+    return;
+  }
+  await page.goto(credentials().baseUrl);
+  await signIn(page);
+  const chart = page.getByRole("region", { name: "Check Outcomes" });
+  const columns = chart.getByRole("group", { name: "Check outcomes by day" });
+  await expect(columns.getByRole("button")).toHaveCount(7);
+  await chooseOption(
+    chart.getByLabel("Check outcome date range"),
+    "Last 30 days",
+  );
+  await expect(columns.getByRole("button")).toHaveCount(30);
+  const day = columns.getByRole("button").last();
+  await columns.getByRole("button").first().focus();
+  await page.keyboard.press("End");
+  await expect(day).toBeFocused();
+  const detailRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/v1/overview/checks",
+  );
+  await page.keyboard.press("Enter");
+  await expect(day).toHaveAttribute("aria-expanded", "true");
+  const { checks } = dailyChecks.parse(await (await detailRead).json());
+  const first = checks[0];
+  if (!first) throw new Error("The recorded check day is empty");
+  await chart.locator(`a[href*="id=${first.id}"]`).click();
+  await expect(
+    inspector(page).getByRole("heading", { name: first.outcome, exact: false }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 820 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
 test("runs an approved reference from an observed task", async ({ page }) => {
   const event = process.env["MEMSCOPE_TEST_RUN_CHECK"];
   test.skip(!event);
@@ -236,7 +275,7 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole("button", { name: "Close Run check" }).click();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("link", { name: "Review queue" }).click();
+  await page.getByRole("link", { name: /Checks Waiting/ }).click();
   const queue = page.getByRole("list", { name: "Outstanding checks" });
   const current = queue
     .getByRole("listitem")
