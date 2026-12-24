@@ -160,8 +160,9 @@ test("shows attributable Codex cost and timing on Overview", async ({
       await page.request.get(`${baseUrl}/v1/overview?${query.toString()}`)
     ).json(),
   );
-  expect(usage.review.input_tokens).toBe("10000");
+  expect(usage.review.input_tokens).toBe("10002");
   expect(usage.analyst.timed_attempts).toBe("0");
+  expect(usage.reference_usd).toBe("0.0093");
   const point = panel.locator('[data-series="review"] .chart-point').last();
   const legend = panel.getByRole("list", { name: "Daily values" });
   await point.hover();
@@ -173,11 +174,8 @@ test("shows attributable Codex cost and timing on Overview", async ({
   await expect(legend.locator('li[data-dimmed="false"]')).toContainText(
     "Checks & verification",
   );
-  await panel.getByRole("button", { name: "Set USD rate" }).click();
-  const price = page.getByRole("dialog", { name: "Codex Credit Price" });
-  await price.getByLabel("Credits Purchased").fill("1000");
-  await price.getByLabel("Amount Paid (USD)").fill("40");
-  await price.getByRole("button", { name: "Save rate" }).click();
+  await expect(panel.getByText("Reference USD", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /USD rate/ })).toHaveCount(0);
   await expect(panel.getByText("≥$0.0093", { exact: true })).toBeVisible();
   await page.reload();
   await expect(panel.getByText("≥$0.0093", { exact: true })).toBeVisible();
@@ -190,7 +188,7 @@ test("shows attributable Codex cost and timing on Overview", async ({
   await panel.getByRole("button", { name: "Usage Details" }).click();
   const details = page.getByRole("dialog", { name: "Usage Details" });
   await expect(details.getByText("1 min", { exact: true })).toBeVisible();
-  await expect(details.getByText("≥10,000", { exact: true })).toBeVisible();
+  await expect(details.getByText("≥10,002", { exact: true })).toBeVisible();
   await expect(details.getByText("Local", { exact: false })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await panel.getByRole("link", { name: "Budget settings" }).click();

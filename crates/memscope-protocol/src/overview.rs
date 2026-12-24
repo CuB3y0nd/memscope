@@ -42,6 +42,10 @@ pub struct CodexUsage {
     pub review: UsageGroup,
     /// Exact sum of the available final Credit estimates.
     pub estimated_credits: String,
+    /// Known usage priced at the published reference rates, independent of charges.
+    pub reference_usd: Option<String>,
+    /// Attempts without sufficient pricing or final token evidence for the USD estimate.
+    pub unpriced_usd_attempts: String,
     /// Exact sum of independently attributable final purchased Credits.
     pub charged_credits: String,
 }
@@ -55,8 +59,14 @@ pub struct UsageDay {
     pub analyst_credits: String,
     /// Known final estimates for other diagnostic turns.
     pub review_credits: String,
+    /// Known USD estimate for dedicated Analyst turns. Null if none can be priced.
+    pub analyst_usd: Option<String>,
+    /// Known USD estimate for other diagnostic turns. Null if none can be priced.
+    pub review_usd: Option<String>,
     /// Attempts lacking a final estimate.
     pub unpriced_attempts: String,
+    /// Attempts lacking a final USD reference estimate.
+    pub unpriced_usd_attempts: String,
     /// Distinct attempts recorded for this day.
     pub attempts: String,
 }

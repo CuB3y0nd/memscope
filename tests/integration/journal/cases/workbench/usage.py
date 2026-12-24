@@ -40,7 +40,7 @@ def verify_usage(check_id: str) -> None:
         "attempt_id": str(uuid4()),
         "subject": {"kind": "review", "check_id": check_id},
         "provider": "codex",
-        "model": "test-model",
+        "model": "gpt-6.1-terra",
         "speed": "standard",
         "reasoning": "low",
         "outcome": "pending",
@@ -57,6 +57,8 @@ def verify_usage(check_id: str) -> None:
     assert pending["online"] == "pending_receipt"
     usage = request(path, token=READ_TOKEN)["usage"]
     assert usage["estimated_credits"] == "0"
+    assert usage["reference_usd"] is None
+    assert usage["unpriced_usd_attempts"] == "1"
     assert usage["review"]["unpriced_attempts"] == "1"
     assert usage["review"]["timed_attempts"] == "0"
     record(attempt | {"elapsed_ms": "50"}, accepted=False)
@@ -93,6 +95,11 @@ def verify_usage(check_id: str) -> None:
     assert usage["review"]["cached_input_tokens"] == "6000"
     assert usage["review"]["output_tokens"] == "1000"
     assert usage["estimated_credits"] == "0.2325"
+    assert usage["reference_usd"] == "0.0093"
+    assert usage["unpriced_usd_attempts"] == "0"
+    assert [day["review_usd"] for day in usage["days"]] == ["0"] * 6 + [
+        "0.0093"
+    ]
     assert usage["review"]["unconfirmed_charges"] == "1"
     assert [day["review_credits"] for day in usage["days"]] == ["0"] * 6 + [
         "0.2325"
@@ -103,6 +110,23 @@ def verify_usage(check_id: str) -> None:
     assert result["charged_credits"] == "0.12"
     assert result["review"]["unconfirmed_charges"] == "0"
     assert result["estimated_credits"] == "0.2325"
+    assert result["reference_usd"] == "0.0093"
+
+    for fields in ({"speed": "fast"}, {"model": "test-model"}):
+        record(
+            final
+            | {
+                "attempt_id": str(uuid4()),
+                "elapsed_ms": "0",
+                "tokens": {"input": "1", "cached_input": "0", "output": "0"},
+                "rates": None,
+                "charged_credits": "0",
+            }
+            | fields
+        )
+    partial = request(path, token=READ_TOKEN)["usage"]
+    assert partial["reference_usd"] == "0.0093"
+    assert partial["unpriced_usd_attempts"] == "2"
 
 
 def verify_dispatch(

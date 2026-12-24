@@ -25,7 +25,11 @@ const DAILY: &str = concat!(
     include_str!("day.sql")
 );
 /// Compare cost across the same visible period as the check outcomes.
-const USAGE: &str = concat!(include_str!("calendar.sql"), include_str!("usage.sql"));
+const USAGE: &str = concat!(
+    include_str!("calendar.sql"),
+    include_str!("usd_reference.sql"),
+    include_str!("usage.sql")
+);
 /// Read a small set of exact timings without loading request bodies.
 const TIMING: &str = concat!(include_str!("calendar.sql"), include_str!("timing.sql"));
 

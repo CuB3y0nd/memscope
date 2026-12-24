@@ -6,7 +6,7 @@ import { opaqueReference } from "./evidence/references";
 import { journalPosition } from "./evidence/schema";
 
 const count = z.string().regex(/^(0|[1-9][0-9]*)$/);
-const credits = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
+const decimal = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 
 const day = z.strictObject({
   date: z.iso.date(),
@@ -20,10 +20,13 @@ export type CheckDay = z.infer<typeof day>;
 
 const usageDay = z.strictObject({
   date: z.iso.date(),
-  analyst_credits: credits,
-  review_credits: credits,
+  analyst_credits: decimal,
+  review_credits: decimal,
+  analyst_usd: decimal.nullable(),
+  review_usd: decimal.nullable(),
   attempts: count,
   unpriced_attempts: count,
+  unpriced_usd_attempts: count,
 });
 
 const usageGroup = z.strictObject({
@@ -42,8 +45,10 @@ const usage = z.strictObject({
   days: z.array(usageDay).min(7).max(30),
   analyst: usageGroup,
   review: usageGroup,
-  estimated_credits: credits,
-  charged_credits: credits,
+  estimated_credits: decimal,
+  reference_usd: decimal.nullable(),
+  unpriced_usd_attempts: count,
+  charged_credits: decimal,
 });
 
 /** Online diagnostic usage for the selected Overview period. */

@@ -201,11 +201,15 @@ available final counters. Cached input is a subset of input. Median turn
 time uses final attempts with a measured positive elapsed duration. The
 independent owner reconciles cumulative receipts under the same attempt ID.
 
-Workbench can display an estimated USD equivalent alongside Codex Credits.
-It divides a user-entered purchase price in USD by the number of Credits
-purchased and saves that reference in the current browser. The estimate
-does not change dispatch limits or confirm a bill. Credit purchase prices
-can vary by plan or agreement. [Codex pricing](https://learn.chatgpt.com/docs/pricing#token-rates)
+Overview prices final Codex token buckets against a pinned reference table in
+USD. The table covers normal Standard-speed turns for supported models and
+uses the published Enterprise USD model rates for comparison. It prices
+uncached input, cached input, and output separately. Other recorded speeds,
+unknown models, and missing final token buckets leave that USD estimate
+unavailable. `reference_usd` sums available estimates, and
+`unpriced_usd_attempts` reports coverage for the window and each day.
+Purchased Credit charges come from separate receipts.
+[OpenAI USD rate card](https://help.openai.com/en/articles/20001415-chatgpt-rate-card-for-enterprise-usd-pricing#standard-rates-by-model)
 
 The `use_timing` list reports up to five recent, qualified model requests for
 currently reviewed, exact memory versions. Each entry links the public

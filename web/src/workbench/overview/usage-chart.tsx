@@ -3,11 +3,6 @@ import { useState } from "react";
 import type { CodexUsage } from "../../journal/overview";
 import { DetailDialog } from "../../ui/detail-dialog";
 import {
-  CreditPriceDialog,
-  estimatedUsd,
-  loadCreditPrice,
-} from "./credit-price";
-import {
   DailyPlot,
   DailyReadout,
   activeDay,
@@ -29,6 +24,18 @@ function credits(value: string) {
   return creditFormat.format(Number(value));
 }
 
+function usd(value: string) {
+  const amount = Number(value);
+  if (amount > 0 && amount < 0.000001) return "<$0.000001";
+  return amount.toLocaleString(undefined, {
+    style: "currency",
+    currency: "USD",
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: amount > 0 && amount < 0.01 ? 6 : 4,
+    roundingMode: "trunc",
+  });
+}
+
 function reported(group: CodexUsage["analyst"], value: string) {
   if (group.attempts === "0") return "—";
   if (group.incomplete_tokens === "0") return count(value);
@@ -40,7 +47,6 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
   const [selected, setSelected] = useState<string>();
   const [hovered, setHovered] =
     useState<PlotFocus<(typeof series)[number]["key"]>>();
-  const [price, setPrice] = useState(loadCreditPrice);
   const groups = [usage.analyst, usage.review];
   const attempts = groups.reduce(
     (total, group) => total + BigInt(group.attempts),
@@ -63,19 +69,14 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
         : `${count(day.unpriced_attempts)} without a final estimate`,
   }));
   const active = activeDay(plot, hovered?.date, selected);
+  const activeUsage = usage.days.find((day) => day.date === active?.date);
   const typicalAnalystTurn = usage.analyst.median_elapsed_ms;
   const estimated =
     unpriced === attempts
       ? "—"
       : `${unpriced > 0n ? "≥" : ""}${credits(usage.estimated_credits)}`;
   const dollars =
-    price && unpriced !== attempts
-      ? estimatedUsd(usage.estimated_credits, price)
-      : undefined;
-  const confirmedDollars =
-    price && unconfirmed !== attempts
-      ? estimatedUsd(usage.charged_credits, price)
-      : undefined;
+    usage.reference_usd === null ? undefined : usd(usage.reference_usd);
   return (
     <section
       className="surface dashboard-chart usage-chart"
@@ -87,7 +88,7 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
           Budget settings
         </Link>
       </header>
-      {attempts === 0n || !active ? (
+      {attempts === 0n || !active || !activeUsage ? (
         <p className="chart-empty">No usage recorded in this period.</p>
       ) : (
         <>
@@ -97,10 +98,10 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
               <dd>{estimated}</dd>
             </div>
             <div>
-              <dt>Estimated USD</dt>
+              <dt>Reference USD</dt>
               <dd>
                 {dollars
-                  ? `${unpriced > 0n && !dollars.startsWith("<") ? "≥" : ""}${dollars}`
+                  ? `${usage.unpriced_usd_attempts !== "0" && !dollars.startsWith("<") ? "≥" : ""}${dollars}`
                   : "—"}
               </dd>
             </div>
@@ -117,11 +118,12 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
             day={active}
             series={series}
             focusedSeries={hovered?.series}
-            format={(value) =>
-              price
-                ? `${credits(value)} cr · ${estimatedUsd(value, price)}`
-                : credits(value)
-            }
+            format={(value, role) => {
+              const reference = activeUsage[`${role}_usd`];
+              return reference === null
+                ? `${credits(value)} cr`
+                : `${credits(value)} cr · ${usd(reference)}`;
+            }}
           />
           <DailyPlot
             days={plot}
@@ -138,17 +140,18 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
             minScale={0.0001}
             style="lines"
           />
+          {activeUsage.unpriced_usd_attempts !== "0" && (
+            <p className="usage-coverage">
+              {count(activeUsage.unpriced_usd_attempts)} without a USD estimate
+            </p>
+          )}
           <footer className="usage-footer">
             <span>
               {unconfirmed === attempts
                 ? "Purchased charge unconfirmed"
                 : `${unconfirmed > 0n ? "≥" : ""}${credits(usage.charged_credits)} purchased Credits confirmed`}
-              {confirmedDollars && ` · ${confirmedDollars} at your rate`}
             </span>
-            <div className="usage-actions">
-              <CreditPriceDialog price={price} change={setPrice} />
-              <UsageDetails usage={usage} />
-            </div>
+            <UsageDetails usage={usage} />
           </footer>
         </>
       )}
@@ -161,9 +164,28 @@ function UsageDetails({ usage }: { usage: CodexUsage }) {
     <DetailDialog title="Usage Details">
       <div className="detail-stack text-sm">
         <p className="text-muted">
-          Estimates price recorded usage as Credits. Confirmed charges can
-          differ with your included quota. Turn time covers model requests.
+          Reference USD applies published Standard Codex token rates to recorded
+          usage. Purchased Credits are tracked separately.
         </p>
+        {usage.unpriced_usd_attempts !== "0" && (
+          <p className="text-muted">
+            {count(usage.unpriced_usd_attempts)} of{" "}
+            {count(
+              (
+                BigInt(usage.analyst.attempts) + BigInt(usage.review.attempts)
+              ).toString(),
+            )}{" "}
+            attempts lack a USD estimate for this period.
+          </p>
+        )}
+        <a
+          className="overview-link"
+          href="https://help.openai.com/en/articles/20001415-chatgpt-rate-card-for-enterprise-usd-pricing#standard-rates-by-model"
+          target="_blank"
+          rel="noreferrer"
+        >
+          OpenAI USD rate card
+        </a>
         {series.map(({ key, label }) => {
           const group = usage[key];
           return (
