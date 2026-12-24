@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { ArrowUpRight, X } from "lucide-react";
 import { EvidenceLink } from "../../evidence/links";
 import { readJournal } from "../../journal/client";
 import { dailyChecks } from "../../journal/overview";
@@ -6,7 +7,15 @@ import { Loading, ReadError } from "../../ui/status";
 import { dayLabel, outcomes } from "./format";
 
 /** Open original check results behind one selected column, latest decisions first. */
-export function DayResults({ day, zone }: { day: string; zone: string }) {
+export function DayResults({
+  day,
+  zone,
+  close,
+}: {
+  day: string;
+  zone: string;
+  close: () => void;
+}) {
   const result = useInfiniteQuery({
     queryKey: ["overview", "checks", zone, day],
     initialPageParam: "",
@@ -23,12 +32,25 @@ export function DayResults({ day, zone }: { day: string; zone: string }) {
   });
   const checks = result.data?.pages.flatMap((page) => page.checks) ?? [];
   return (
-    <section className="chart-checks" aria-label={`Checks on ${dayLabel(day)}`}>
-      <h3>{dayLabel(day, true)}</h3>
+    <section
+      className="surface dashboard-panel chart-checks"
+      aria-label={`Checks on ${dayLabel(day)}`}
+    >
+      <header className="section-head">
+        <h3>Checks on {dayLabel(day, true)}</h3>
+        <button
+          type="button"
+          className="button quiet icon-button"
+          aria-label="Close daily checks"
+          onClick={close}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </header>
       {result.isPending && <Loading>Reading recorded checks…</Loading>}
       {result.isError && <ReadError error={result.error} />}
       {result.isSuccess && checks.length === 0 && (
-        <p className="text-muted">
+        <p className="section-body text-sm text-muted">
           No check results were recorded on this day.
         </p>
       )}
@@ -39,36 +61,45 @@ export function DayResults({ day, zone }: { day: string; zone: string }) {
               <EvidenceLink
                 reference={{ kind: "check", id: check.id }}
                 row={{
-                  label: check.name,
-                  description: outcomes[check.outcome],
+                  label: check.preview ?? check.name,
+                  description: check.preview
+                    ? `${check.name}, ${outcomes[check.outcome]}`
+                    : outcomes[check.outcome],
                 }}
               >
                 <span className="chart-check-text">
                   {check.preview && (
-                    <span className="block truncate font-medium">
+                    <span className="line-clamp-2 font-medium wrap-anywhere">
                       {check.preview}
                     </span>
                   )}
                   <span
                     className={
                       check.preview
-                        ? "block truncate text-muted"
-                        : "block truncate font-medium"
+                        ? "block text-xs text-muted"
+                        : "block font-medium"
                     }
                   >
                     {check.name}
                   </span>
                 </span>
-                <time dateTime={check.checked_at}>
-                  {new Date(check.checked_at).toLocaleTimeString(undefined, {
-                    hour: "numeric",
-                    minute: "2-digit",
-                    timeZone: zone,
-                  })}
-                </time>
-                <span className="chart-outcome" data-outcome={check.outcome}>
-                  {outcomes[check.outcome]}
+                <span className="chart-check-meta">
+                  <time dateTime={check.checked_at}>
+                    {new Date(check.checked_at).toLocaleTimeString(undefined, {
+                      hour: "numeric",
+                      minute: "2-digit",
+                      timeZone: zone,
+                    })}
+                  </time>
+                  <span className="chart-outcome" data-series={check.outcome}>
+                    {outcomes[check.outcome]}
+                  </span>
                 </span>
+                <ArrowUpRight
+                  size={15}
+                  className="chart-check-arrow"
+                  aria-hidden="true"
+                />
               </EvidenceLink>
             </li>
           ))}
@@ -77,7 +108,7 @@ export function DayResults({ day, zone }: { day: string; zone: string }) {
       {result.hasNextPage && (
         <button
           type="button"
-          className="button self-start"
+          className="button quiet chart-more"
           disabled={result.isFetchingNextPage}
           onClick={() => {
             void result.fetchNextPage();

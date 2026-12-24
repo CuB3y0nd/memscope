@@ -261,6 +261,14 @@ If investigation stops at a task check, Workbench shows the recorded stop
 reason with the affected approved task from the public proposal. The private
 review notes and expectations retain their review scope.
 
+Overview groups recorded check outcomes and Codex usage by local calendar
+day. Codex estimates and separately attributable purchased charges use the
+same ledger as budget enforcement. Analyst turn duration describes provider
+work. The submitted request link is available for exact reviewed versions.
+The dashboard timeline compares a Finding decision with Journal receipt of
+that request. Live warning lead time requires the separate trusted timing
+protocol. [Timing and cost evaluation](research/memory-debugging-experiment.md#time-the-products-first-verified-warning)
+
 A published **Repair Experiment** shows the exact memory change and both
 answers to the same task where the owner shared them. Answers render Markdown
 without loading remote media. Tabs switch between the affected task, normal
@@ -278,7 +286,7 @@ Settings opens a dedicated guide until the Journal confirms contact from one reg
 
 The first-run guide lets operators install the SDK, select a Python integration, and confirm the connection. Examples cover a supported Mem0 attachment, native OpenAI Python Chat Completions, Agents SDK task and model observation, and manual task and tool hooks. The optional reply protection example shows how to use a deployment-provided socket and handle a paused request. The examples remain available from Settings. Model and tool examples identify the actual application boundaries they observe.
 
-Settings groups SDK activity and Diagnostics. SDK activity shows which sources have confirmed a connection, recent evidence, and capture coverage separately. A confirmed connection establishes successful contact at least once. Diagnostics reports storage reachability and available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
+Settings groups SDK activity, model and budget settings, and Diagnostics. SDK activity shows which sources have confirmed a connection and the capture coverage of each source. A confirmed connection establishes successful contact at least once. Diagnostics reports storage reachability and available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
 
 Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, Radix Primitives and Colors, TanStack Router, and TanStack Query. Keep local evidence graphs bounded, with labeled edges and an accessible list. Use SVG and CSS by default. Use a single graph path. Verify focus and keyboard access, primary investigation and approval flows, and a narrow and projector-readable layout with real browser tests.
 

@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 const counter = z.string().regex(/^(0|[1-9][0-9]*)$/);
-const credits = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 
 const identifier = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
 const profile = z.strictObject({
@@ -41,31 +40,7 @@ export const budget = z
 /** Changes to an operator budget use the same shape as the saved budget. */
 export type Budget = z.infer<typeof budget>;
 
-const usage = z.strictObject({
-  purpose: z.enum([
-    "review",
-    "screening",
-    "probe_review",
-    "verification",
-    "investigation",
-    "control",
-    "treatment",
-    "recheck",
-  ]),
-  provider: z.enum(["local", "codex"]),
-  model: z.string(),
-  attempts: counter,
-  failed: counter,
-  incomplete: counter,
-  input_tokens: counter,
-  cached_input_tokens: counter,
-  output_tokens: counter,
-  elapsed_ms: counter,
-  estimated_credits: credits.nullable(),
-  charged_credits: credits.nullable(),
-});
-
-/** Aggregate operator activity only. Missing receipts have no known charge. */
+/** Current options and admission state for changing the budget. */
 export const operations = z.strictObject({
   budget,
   models: z.array(accountModel),
@@ -76,14 +51,7 @@ export const operations = z.strictObject({
     "pending_receipt",
     "limit_reached",
   ]),
-  included_quota: z.literal("unknown"),
-  usage: z.array(usage),
-  checks: z.strictObject({
-    pending: counter,
-    oldest_seconds: counter.nullable(),
-    inconclusive: counter,
-  }),
 });
 
-/** Server-reported usage by purpose, provider and model. */
+/** Deployment settings for model selection, spending and online admission. */
 export type Operations = z.infer<typeof operations>;

@@ -33,12 +33,8 @@ export function Checks() {
       <header className="workbench-header">
         <h1>Trigger</h1>
         <div className="flex flex-wrap items-center gap-3">
-          <Link
-            to="/settings"
-            hash="operations-title"
-            className="evidence-link"
-          >
-            Usage and limits
+          <Link to="/settings" hash="models-budget" className="evidence-link">
+            Budget settings
           </Link>
           <button
             type="button"

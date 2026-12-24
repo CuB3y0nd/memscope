@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, CircleAlert, Clock3, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRecentTasks } from "../../evidence/activity/tasks";
 import { findingHeadline } from "../../evidence/finding-title";
 import { taskInputPreview } from "../../evidence/task-input";
@@ -12,13 +12,19 @@ import { SelectField } from "../../ui/select-field";
 import { ReadError } from "../../ui/status";
 import { comparisonWorkflow, findingWorkflow } from "../findings/status";
 import { CheckChart } from "./check-chart";
-import { count } from "./format";
+import { DayResults } from "./day-results";
+import { count, duration } from "./format";
+import { UseTiming } from "./use-timing";
+import { UsageChart } from "./usage-chart";
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 /** Put actionable work and recorded check activity on the Workbench landing page. */
 export function Overview() {
   const [days, setDays] = useState("7");
+  const [selected, setSelected] = useState<string>();
+  const details = useId();
+  const checkChart = useRef<HTMLElement>(null);
   const data = useQuery({
     queryKey: ["overview", zone, days],
     queryFn: ({ signal }) => {
@@ -34,42 +40,78 @@ export function Overview() {
       {data.isSuccess && <Metrics data={data.data} />}
       <div className="dashboard-work">
         <Priority data={data.isSuccess ? data.data : undefined} />
-        <section
-          className="surface dashboard-chart"
-          aria-labelledby="check-outcomes"
-        >
-          <header className="section-head">
-            <h2 id="check-outcomes">Check Outcomes</h2>
-            <SelectField
-              label="Check outcome date range"
-              value={days}
-              onValueChange={setDays}
-              options={[
-                { value: "7", label: "Last 7 days" },
-                { value: "30", label: "Last 30 days" },
-              ]}
-            />
-          </header>
-          {data.isSuccess && (
-            <>
-              <CheckChart
-                key={data.data.days.length}
-                days={data.data.days}
-                zone={zone}
-              />
-              {data.data.capture_gaps_reported && (
-                <footer className="dashboard-coverage">
-                  <CircleAlert size={14} aria-hidden="true" />
-                  <Link to="/settings" className="overview-link">
-                    Capture gaps reported
-                  </Link>
-                </footer>
-              )}
-            </>
-          )}
-        </section>
         <RecentTasks />
       </div>
+      <section
+        className="dashboard-analytics"
+        aria-labelledby="recorded-activity"
+      >
+        <header className="analytics-head">
+          <h2 id="recorded-activity">Recorded Activity</h2>
+          <SelectField
+            label="Activity date range"
+            value={days}
+            onValueChange={(value) => {
+              setDays(value);
+              setSelected(undefined);
+            }}
+            options={[
+              { value: "7", label: "Last 7 days" },
+              { value: "30", label: "Last 30 days" },
+            ]}
+          />
+        </header>
+        {data.isSuccess && (
+          <>
+            <div className="analytics-charts">
+              <section
+                className="surface dashboard-chart check-chart"
+                aria-labelledby="check-outcomes"
+                ref={checkChart}
+              >
+                <header className="section-head">
+                  <h3 id="check-outcomes">Check Outcomes</h3>
+                </header>
+                <CheckChart
+                  key={data.data.days.length}
+                  days={data.data.days}
+                  selected={selected}
+                  details={details}
+                  select={(date) => {
+                    setSelected(date === selected ? undefined : date);
+                  }}
+                />
+                {data.data.capture_gaps_reported && (
+                  <footer className="dashboard-coverage">
+                    <CircleAlert size={14} aria-hidden="true" />
+                    <Link to="/settings" className="overview-link">
+                      Capture gaps reported
+                    </Link>
+                  </footer>
+                )}
+              </section>
+              <div id={details} className="analytics-day" hidden={!selected}>
+                {selected && (
+                  <DayResults
+                    day={selected}
+                    zone={zone}
+                    close={() => {
+                      checkChart.current
+                        ?.querySelector<HTMLButtonElement>(
+                          '[aria-expanded="true"]',
+                        )
+                        ?.focus();
+                      setSelected(undefined);
+                    }}
+                  />
+                )}
+              </div>
+              <UsageChart key={data.data.days.length} usage={data.data.usage} />
+            </div>
+            <UseTiming uses={data.data.use_timing} />
+          </>
+        )}
+      </section>
     </div>
   );
 }
@@ -136,19 +178,13 @@ function Metrics({ data }: { data: OverviewData }) {
         />
         <strong>{count(data.pending_checks)}</strong>
         {data.oldest_seconds !== null && (
-          <small>Oldest {waitingTime(data.oldest_seconds)}</small>
+          <small>
+            Oldest {duration((BigInt(data.oldest_seconds) * 1000n).toString())}
+          </small>
         )}
       </Link>
     </section>
   );
-}
-
-function waitingTime(seconds: string) {
-  const elapsed = BigInt(seconds);
-  if (elapsed < 60n) return `${elapsed.toLocaleString()} sec`;
-  if (elapsed < 3600n) return `${(elapsed / 60n).toLocaleString()} min`;
-  if (elapsed < 86400n) return `${(elapsed / 3600n).toLocaleString()} hr`;
-  return `${(elapsed / 86400n).toLocaleString()} days`;
 }
 
 function Priority({ data }: { data: OverviewData | undefined }) {

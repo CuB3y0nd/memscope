@@ -25,6 +25,78 @@ pub struct Overview {
     pub priority: Vec<PriorityFinding>,
     /// Calendar days in order, including days with zero recorded outcomes.
     pub days: Vec<CheckDay>,
+    /// Bounded online usage attributed to MemScope's diagnostic work.
+    pub usage: CodexUsage,
+    /// Recent, exact uses of currently reviewed versions with Journal timing.
+    pub use_timing: Vec<UseTiming>,
+}
+
+/// Estimates and confirmed charges are separate sums over the same period.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CodexUsage {
+    /// Calendar days matching the check chart's window.
+    pub days: Vec<UsageDay>,
+    /// Investigation turns and their observed usage.
+    pub analyst: UsageGroup,
+    /// Screening, review, verification and other diagnostic turns.
+    pub review: UsageGroup,
+    /// Exact sum of the available final Credit estimates.
+    pub estimated_credits: String,
+    /// Exact sum of independently attributable final purchased Credits.
+    pub charged_credits: String,
+}
+
+/// Recorded Codex attempts bucketed by launch or latest receipt day.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UsageDay {
+    /// Local calendar date.
+    pub date: String,
+    /// Known final estimates for dedicated Analyst turns.
+    pub analyst_credits: String,
+    /// Known final estimates for other diagnostic turns.
+    pub review_credits: String,
+    /// Attempts lacking a final estimate.
+    pub unpriced_attempts: String,
+    /// Distinct attempts recorded for this day.
+    pub attempts: String,
+}
+
+/// Exact observed counts and measured provider duration in one phase group.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UsageGroup {
+    /// Distinct attempts including pending, cancelled, and failed turns.
+    pub attempts: String,
+    /// Attempts lacking a final estimate.
+    pub unpriced_attempts: String,
+    /// Attempts lacking a final attributable purchased Credit charge.
+    pub unconfirmed_charges: String,
+    /// Attempts whose final input, cache, or output counts are unavailable.
+    pub incomplete_tokens: String,
+    /// Observed final input tokens, including the cached subset.
+    pub input_tokens: String,
+    /// Observed final cached input tokens.
+    pub cached_input_tokens: String,
+    /// Observed final output tokens.
+    pub output_tokens: String,
+    /// Attempts with a positive, terminal provider elapsed time.
+    pub timed_attempts: String,
+    /// Median elapsed milliseconds of the timed attempts.
+    pub median_elapsed_ms: Option<String>,
+}
+
+/// An independently recorded Finding and a qualified later or earlier use.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UseTiming {
+    /// Immutable public Finding revision.
+    pub finding: crate::finding::FindingRef,
+    /// Approved short heading, when one was published.
+    pub summary: Option<String>,
+    /// Related flagged write, for generic heading selection.
+    pub subject_kind: String,
+    /// Actual submitted model request with its historical read boundary.
+    pub evidence: crate::finding::FindingMemoryUse,
+    /// Journal receipt minus the decision time, rounded toward zero.
+    pub seconds: String,
 }
 
 /// One actionable or unresolved Finding and its verified signals.

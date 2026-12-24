@@ -39,25 +39,32 @@
     @apply hover:border-control-border hover:bg-subtle;
   }
 
-  .dashboard-work {
-    @apply grid min-w-0 items-start gap-4 min-[1080px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)];
+  .dashboard-work,
+  .analytics-charts {
+    @apply grid min-w-0 gap-4 min-[1020px]:grid-cols-2;
   }
 
-  @media (min-width: 1080px) {
-    .dashboard-work {
-      grid-template-areas: "priority chart" "tasks chart";
-      grid-template-rows: auto 1fr;
-    }
+  .dashboard-work {
+    @apply items-start;
+  }
 
-    .dashboard-priority {
-      grid-area: priority;
+  .dashboard-analytics {
+    @apply grid min-w-0 gap-3;
+  }
+
+  @media (min-width: 1020px) {
+    .analytics-day {
+      grid-row: 2;
+      grid-column: 1 / -1;
     }
-    .dashboard-chart {
-      grid-area: chart;
-    }
-    .dashboard-recent {
-      grid-area: tasks;
-    }
+  }
+
+  .analytics-head {
+    @apply flex items-center justify-between gap-3 pt-1;
+  }
+
+  .analytics-head h2 {
+    @apply text-base font-semibold;
   }
 
   .dashboard-panel .section-head,
@@ -101,20 +108,36 @@
     @apply grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-2.5;
   }
 
-  .dashboard-chart {
+  .dashboard-chart,
+  .chart-checks {
     container: check-chart / inline-size;
   }
 
-  .dashboard-chart [data-outcome="satisfied"] {
+  .dashboard-chart {
+    @apply min-w-0;
+  }
+
+  .dashboard-analytics [data-series="satisfied"],
+  .dashboard-analytics [data-series="analyst"] {
     --chart-color: var(--ms-accent-solid);
+    --chart-label: var(--ms-accent);
+    --chart-tint: var(--ms-accent-bg);
   }
 
-  .dashboard-chart [data-outcome="violated"] {
+  .dashboard-analytics [data-series="violated"] {
     --chart-color: var(--ms-danger);
+    --chart-label: var(--ms-danger-ink);
+    --chart-tint: var(--ms-danger-bg);
   }
 
-  .dashboard-chart [data-outcome="inconclusive"] {
+  .dashboard-analytics [data-series="inconclusive"] {
     --chart-color: var(--ms-warn);
+    --chart-label: var(--ms-warn);
+    --chart-tint: var(--ms-subtle);
+  }
+
+  .dashboard-analytics [data-series="review"] {
+    --chart-color: var(--ms-muted);
   }
 
   .chart-readout {
@@ -131,6 +154,10 @@
 
   .chart-readout li {
     @apply inline-flex items-center gap-1.5;
+  }
+
+  .chart-readout > p {
+    @apply basis-full text-muted;
   }
 
   .chart-readout strong {
@@ -162,76 +189,156 @@
     @apply block h-full w-full overflow-visible;
   }
 
-  .chart-focus {
-    fill: var(--ms-subtle);
-  }
-
   .chart-rule {
     stroke: var(--ms-rule);
   }
 
   .chart-bar {
     fill: var(--chart-color);
+    fill-opacity: 0.78;
   }
 
-  .chart-dates,
+  .chart-bar[data-highlight="true"] {
+    fill-opacity: 1;
+  }
+
+  .chart-grid {
+    @apply relative min-w-0 pb-7;
+  }
+
   .chart-targets {
-    @apply grid min-w-0;
+    @apply absolute inset-0 grid min-w-0;
     grid-template-columns: repeat(var(--chart-days), minmax(0, 1fr));
   }
 
-  .chart-targets {
-    @apply absolute inset-0;
-  }
-
   .chart-targets button {
-    @apply min-w-0 cursor-pointer rounded-sm focus-visible:-outline-offset-2;
+    @apply relative flex min-w-0 cursor-pointer items-end justify-center rounded-sm pb-0.5 focus-visible:-outline-offset-2;
   }
 
-  .chart-targets button[aria-expanded="true"] {
-    box-shadow: inset 0 -2px var(--ms-accent);
+  .chart-targets button[data-incomplete]::after {
+    content: "";
+    @apply absolute bottom-8 size-1.5 rounded-full border border-warn bg-surface;
   }
 
-  .chart-dates {
-    @apply my-2 text-center text-xs whitespace-nowrap text-muted;
+  .chart-date {
+    @apply rounded px-1.5 py-1 text-center text-xs leading-none whitespace-nowrap text-muted;
   }
 
-  .chart-dates span {
-    @apply flex justify-center;
+  .chart-date:empty {
+    @apply mb-1.5 size-1.5 p-0;
   }
 
-  .chart-checks {
-    @apply grid gap-2 border-t border-rule bg-subtle px-4 py-3.5;
+  .chart-targets button[data-highlight="true"] .chart-date {
+    @apply bg-subtle text-ink;
   }
 
-  .chart-checks h3 {
-    @apply text-sm;
+  .chart-targets button[data-selected="true"] .chart-date {
+    @apply bg-accent-bg font-medium text-accent;
+  }
+
+  .chart-targets button[data-selected="true"] .chart-date:empty {
+    @apply bg-accent-solid;
+  }
+
+  .chart-checks .section-head h3 {
+    @apply text-sm font-semibold;
   }
 
   .chart-check-list {
-    @apply max-h-64 divide-y divide-rule overflow-y-auto;
+    @apply divide-y divide-rule;
   }
 
-  .chart-check-list a {
-    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-2 rounded-sm px-1.5 text-xs;
+  .chart-check-list .evidence-row {
+    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 text-sm;
+  }
+
+  .chart-check-list .evidence-row[data-selected="true"] {
+    @apply bg-accent-bg shadow-none;
   }
 
   .chart-check-text {
-    @apply min-w-0 space-y-0.5;
+    @apply min-w-0 space-y-1;
+  }
+
+  .chart-check-meta {
+    @apply col-start-1 flex items-center gap-3 whitespace-nowrap;
   }
 
   .chart-check-list time {
-    @apply tabular-nums text-muted;
+    @apply text-xs text-muted tabular-nums;
+  }
+
+  .chart-check-arrow {
+    @apply col-start-2 row-start-1 text-muted;
   }
 
   .chart-outcome {
-    @apply inline-flex items-baseline gap-1 font-medium text-ink;
+    @apply inline-flex w-fit items-center rounded px-2 py-0.5 text-xs font-medium;
+    color: var(--chart-label);
+    background: var(--chart-tint);
   }
 
-  .chart-outcome::before {
-    content: "";
-    @apply size-1.5 shrink-0 rounded-full;
-    background: var(--chart-color);
+  .chart-more {
+    @apply mx-4 my-3;
+  }
+
+  .chart-headline {
+    @apply flex flex-wrap gap-x-7 gap-y-2 px-4 pt-3.5 pb-2;
+  }
+
+  .chart-headline dt,
+  .usage-details dt {
+    @apply text-xs text-muted;
+  }
+
+  .chart-headline dd {
+    @apply text-lg font-semibold tracking-tight tabular-nums;
+  }
+
+  .usage-footer {
+    @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-rule px-4 py-2 text-xs text-muted;
+  }
+
+  .usage-details {
+    @apply grid grid-cols-2 gap-x-5 gap-y-3 tabular-nums sm:grid-cols-3;
+  }
+
+  .usage-details dd {
+    @apply font-medium wrap-anywhere;
+  }
+
+  .chart-empty {
+    @apply px-4 py-5 text-sm text-muted;
+  }
+
+  .use-timing-note {
+    @apply px-4 py-3 text-xs text-muted;
+  }
+
+  .use-timing ul {
+    @apply divide-y divide-rule px-4;
+  }
+
+  .use-timing li {
+    @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm;
+  }
+
+  .use-timing li p {
+    @apply mt-1 tabular-nums;
+  }
+
+  @container check-chart (min-width: 32rem) {
+    .chart-check-list .evidence-row {
+      @apply grid-cols-[minmax(0,1fr)_auto_auto] gap-x-6;
+    }
+
+    .chart-check-meta {
+      @apply col-start-2 grid grid-cols-[4.75rem_6.5rem] gap-x-4;
+    }
+
+    .chart-check-arrow {
+      @apply col-start-3;
+    }
   }
 
   .dashboard-coverage {
@@ -249,8 +356,8 @@
   }
 
   @container check-chart (max-width: 23rem) {
-    .chart-dates {
-      @apply text-[0.625rem];
+    .chart-date {
+      @apply px-0.5 text-[0.625rem];
     }
   }
 

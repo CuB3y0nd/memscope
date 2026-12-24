@@ -136,7 +136,7 @@ function show(data) {
   byId("start").hidden = !idle;
   if (idle) {
     byId("budget-workbench").href = new URL(
-      "/settings#operations-title",
+      "/settings#models-budget",
       data.workbench,
     ).href;
     showChoices(data.sources);

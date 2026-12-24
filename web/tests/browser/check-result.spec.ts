@@ -197,10 +197,7 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   const chart = page.getByRole("region", { name: "Check Outcomes" });
   const columns = chart.getByRole("group", { name: "Check outcomes by day" });
   await expect(columns.getByRole("button")).toHaveCount(7);
-  await chooseOption(
-    chart.getByLabel("Check outcome date range"),
-    "Last 30 days",
-  );
+  await chooseOption(page.getByLabel("Activity date range"), "Last 30 days");
   await expect(columns.getByRole("button")).toHaveCount(30);
   const day = columns.getByRole("button").last();
   await columns.getByRole("button").first().focus();
@@ -214,7 +211,12 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   const { checks } = dailyChecks.parse(await (await detailRead).json());
   const first = checks[0];
   if (!first) throw new Error("The recorded check day is empty");
-  await chart.locator(`a[href*="id=${first.id}"]`).click();
+  const log = page.getByRole("region", { name: /^Checks on / });
+  const row = log.locator(`a[href*="id=${first.id}"]`);
+  await expect(row).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 820 });
+  await expect(row).toBeVisible();
+  await row.click();
   await expect(
     inspector(page).getByRole("heading", { name: first.outcome, exact: false }),
   ).toBeVisible();

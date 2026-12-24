@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+import { overview } from "../../src/journal/overview";
 import { operations } from "../../src/journal/operations";
 import {
   chooseOption,
@@ -16,10 +19,11 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   expect((await request.get(url)).status()).toBe(401);
   await page.goto(`${path}/settings`);
   await signIn(page);
-  const panel = page.getByRole("region", { name: "Operations" });
+  const panel = page.getByRole("region", { name: "Models and Budget" });
   const status = panel.getByRole("status");
   await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
-  await expect(panel).toContainText("No usage recorded yet.");
+  await expect(panel.getByText("Pending checks")).toHaveCount(0);
+  await expect(page.getByText("Latest Journal entry")).toHaveCount(0);
   const initial = operations.parse(await (await page.request.get(url)).json());
   expect(initial.budget.allow_credits).toBe(false);
   expect(initial.budget.credit_limit).toBe("0");
@@ -89,9 +93,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await expect(status).toHaveText("Credit spending off · Deadline 180 seconds");
 });
 
-test("keeps estimates, receipts and incomplete usage distinct and detects stale budgets", async ({
-  page,
-}) => {
+test("detects stale budgets", async ({ page }) => {
   const { baseUrl } = credentials();
   const data = {
     budget: {
@@ -103,25 +105,7 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
       allow_credits: false,
     },
     online: "pending_receipt",
-    included_quota: "unknown",
     models: [],
-    checks: { pending: "3", oldest_seconds: "8", inconclusive: "2" },
-    usage: [
-      {
-        purpose: "review",
-        provider: "codex",
-        model: "Recorded model",
-        attempts: "8",
-        failed: "2",
-        incomplete: "1",
-        input_tokens: "9007199254740993",
-        cached_input_tokens: "0",
-        output_tokens: "56",
-        elapsed_ms: "11347",
-        estimated_credits: "2.12345678",
-        charged_credits: null,
-      },
-    ],
   };
   await enableChangeNotice(page);
   await page.route("**/v1/operations", (route) =>
@@ -129,27 +113,8 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
   );
   await page.goto(`${baseUrl}/settings`);
   await signIn(page);
-  const panel = page.getByRole("region", { name: "Operations" });
+  const panel = page.getByRole("region", { name: "Models and Budget" });
   await expect(panel).toContainText("Waiting for a receipt");
-  await expect(panel).toContainText("Oldest pending check · 8 seconds");
-  await expect(panel).toContainText(
-    "0 local · 8 Codex · 2 failed or cancelled",
-  );
-  await panel
-    .getByRole("button", { name: "Usage by Model and Purpose" })
-    .click();
-  const usage = page.getByRole("dialog", {
-    name: "Usage by Model and Purpose",
-  });
-  await expect(usage.getByText("At least 9,007,199,254,740,993")).toBeVisible();
-  await expect(usage.getByText("11.347 s", { exact: true })).toBeVisible();
-  await expect(usage.getByText("Unconfirmed", { exact: true })).toBeVisible();
-  await expect(usage).toContainText("Reported totals are lower bounds.");
-  await expect(usage.getByText("2.12345678")).toBeVisible();
-  await expect(usage.getByText("Unknown", { exact: true })).toBeVisible();
-  await usage
-    .getByRole("button", { name: "Close Usage by Model and Purpose" })
-    .click();
   await panel.getByRole("button", { name: "Edit budget" }).click();
   await panel.getByLabel("Deadline in seconds").fill("30");
   data.budget.revision = "2";
@@ -161,4 +126,57 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
   ).toBeDisabled();
   await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(panel).toContainText("Deadline 120 seconds");
+});
+
+test("shows attributable Codex cost and timing on Overview", async ({
+  page,
+  request,
+}) => {
+  const capture = process.env["MEMSCOPE_TEST_USAGE_CAPTURE"];
+  test.skip(!capture);
+  if (!capture) return;
+  const { baseUrl } = credentials();
+  const { sdk } = z
+    .object({ sdk: z.object({ token: z.string() }) })
+    .parse(JSON.parse(await readFile(capture, "utf8")));
+  const connection = await request.post(`${baseUrl}/v1/sdk/connect`, {
+    headers: { Authorization: `Bearer ${sdk.token}` },
+  });
+  expect(connection.status()).toBe(200);
+  await page.goto(baseUrl);
+  await signIn(page);
+  const panel = page.getByRole("region", { name: "Codex Usage" });
+  await expect(
+    panel.getByText("Estimated Credits", { exact: true }),
+  ).toBeVisible();
+  const query = new URLSearchParams({
+    zone: await page.evaluate(
+      () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ),
+    days: "7",
+  });
+  const { usage } = overview.parse(
+    await (
+      await page.request.get(`${baseUrl}/v1/overview?${query.toString()}`)
+    ).json(),
+  );
+  expect(usage.review.input_tokens).toBe("10000");
+  expect(usage.analyst.timed_attempts).toBe("0");
+  const chart = panel.getByRole("group", { name: "Estimated credits by day" });
+  await chart.getByRole("button").last().click();
+  await expect(chart.getByRole("button").last()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await panel.getByRole("button", { name: "Usage Details" }).click();
+  const details = page.getByRole("dialog", { name: "Usage Details" });
+  await expect(details.getByText("1 min", { exact: true })).toBeVisible();
+  await expect(details.getByText("≥10,000", { exact: true })).toBeVisible();
+  await expect(details.getByText("Local", { exact: false })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await panel.getByRole("link", { name: "Budget settings" }).click();
+  await expect(page).toHaveURL(`${baseUrl}/settings#models-budget`);
+  await expect(
+    page.getByRole("region", { name: "Models and Budget" }),
+  ).toBeVisible();
 });

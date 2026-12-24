@@ -189,19 +189,28 @@ opens those results in descending decision order. Pass the returned `next` as
 `after` to continue that day. An empty calendar day counts as zero observed
 decisions. A reported capture gap is shown separately from the chart.
 
-Use `GET /v1/operations` with the Workbench read grant to retrieve `checks`,
-`usage`, `budget`, `online`, and `included_quota`. The check counts use
-the same active public population as `GET /v1/checks/pending`.
-Usage groups receipts by purpose, provider and model. A batched
-`screening` receipt covers its submitted jobs once. Other purposes include
-`review`, `investigation`, `probe_review`, `verification`, `control`, `treatment` and
-`recheck`. Original and
-corrected copies bind to a published comparison. Fresh checks bind to the
-separately claimed application with an admitted recheck. Counts include
-failed and cancelled attempts. Missing estimates and charges remain null.
-The independent owner uses the private worker to reconcile cumulative
-receipts for the same attempt. A receipt can acquire a later charge without
-counting the attempt twice.
+Overview's `usage` groups MemScope Codex attempts by local day and by role.
+`analyst` covers investigations. `review` includes screening, independent
+review, verification and related diagnostic turns. A batched attempt counts
+once. Attempts with known dispatch time use that time. Imported and manually
+reported work uses the date of its latest receipt. Local Target and other
+local inference receipts are excluded. Failed and cancelled attempts count.
+The aggregate separates final estimated Credits, attributable purchased
+Credits, and the counts of attempts missing each. Token totals include
+available final counters. Cached input is a subset of input. Median turn
+time uses final attempts with a measured positive elapsed duration. The
+independent owner reconciles cumulative receipts under the same attempt ID.
+
+The `use_timing` list reports up to five recent, qualified model requests for
+currently reviewed, exact memory versions. Each entry links the public
+Finding and the original model request at its authorized cut. Signed
+`seconds` subtracts the Finding's decision time from the request's Journal
+receipt. Capture and delivery delays can affect the interval. Live warning
+lead time requires a qualified observation clock at actual submission.
+
+`GET /v1/operations` returns the saved `budget`, authorized model choices
+and current `online` admission state. The review queue is available at
+`GET /v1/checks/pending`.
 
 To change the local budget, send the current `revision`, `allow_credits`,
 `credit_limit`, and `deadline_seconds` to `POST /v1/operations/budget`.
@@ -211,7 +220,7 @@ integer from 1 to 900 for the deadline in seconds. A stale revision conflicts.
 The response returns the updated operations summary.
 
 A new deployment starts with spending off and a 180-second deadline.
-**Setup** suggests 5 Credits after opt-in. No deployment can send data
+**Settings** suggests 5 Credits after opt-in. No deployment can send data
 solely because an operator edits a budget.
 
 | Online state | Meaning |
@@ -222,7 +231,7 @@ solely because an operator edits a budget.
 | `pending_receipt` | An online attempt lacks a final price or charge. New attempts wait for reconciliation. |
 | `limit_reached` | The sum of known charges and estimates for other attempts reached the current limit. |
 
-The Journal reports the included quota as `unknown`. A budget change keeps
+The Journal treats the included quota as unknown. A budget change keeps
 prior usage. Only the deployment owner can enroll an exact continuous public
 source check with automatic investigation preparation. Replacement or
 revocation invalidates that enrollment. Screening reservations must name

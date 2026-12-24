@@ -2,14 +2,9 @@ import { useSettings } from "../journal/use-settings";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, Gauge } from "lucide-react";
 import { readJournal } from "../journal/client";
-import { eventPage } from "../journal/evidence/event";
-import { capturedEvent } from "../journal/evidence/references";
 import { health } from "../journal/settings";
-import { ReceiptTime } from "../evidence/activity/receipt-time";
-import { EvidenceLink } from "../evidence/links";
-import { eventTitle } from "../evidence/activity/event-title";
-import { Loading, ReadError, Unknown } from "../ui/status";
-import { OperationsPanel } from "./operations/panel";
+import { Loading, ReadError } from "../ui/status";
+import { ModelsAndBudget } from "./operations/models-and-budget";
 import { CaptureCoverage } from "./capture-coverage";
 import { SdkExamplesPanel } from "./integration/examples-panel";
 
@@ -40,13 +35,7 @@ export function SettingsPage() {
     queryKey: ["health"],
     queryFn: ({ signal }) => readJournal("health", health, signal),
   });
-  const recent = useQuery({
-    queryKey: ["settings-latest-event"],
-    queryFn: ({ signal }) =>
-      readJournal("events?include_runs=true&limit=1", eventPage, signal),
-  });
   const { capabilities, deployment } = useSettings();
-  const latest = recent.data?.events[0];
   const registered = deployment?.capture_sources;
   const profile = registered?.backend_profile;
 
@@ -101,29 +90,6 @@ export function SettingsPage() {
                 </div>
               </dl>
             )}
-            {recent.isPending && (
-              <Loading>Checking for captured evidence…</Loading>
-            )}
-            {recent.isError && <ReadError error={recent.error} />}
-            {latest && (
-              <div>
-                <p className="text-muted">Latest Journal entry</p>
-                <EvidenceLink
-                  reference={capturedEvent(
-                    latest.source_id,
-                    latest.observation.event_id,
-                  )}
-                >
-                  {eventTitle(latest.observation.payload)}
-                </EvidenceLink>
-                <p>
-                  <ReceiptTime value={latest.received_at} />
-                </p>
-              </div>
-            )}
-            {recent.isSuccess && !latest && (
-              <Unknown>No observations recorded yet.</Unknown>
-            )}
             {registered && (
               <>
                 <CaptureCoverage
@@ -139,7 +105,7 @@ export function SettingsPage() {
             <SdkExamplesPanel />
           </div>
         </section>
-        <OperationsPanel />
+        <ModelsAndBudget />
         <section
           className="surface settings-section settings-diagnostics"
           aria-labelledby="diagnostics-title"

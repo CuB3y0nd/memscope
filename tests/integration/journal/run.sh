@@ -575,7 +575,7 @@ stop_server
 
 verify_write_review
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_CHECKS=1 pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check'
+    MEMSCOPE_TEST_CHECKS=1 MEMSCOPE_TEST_USAGE_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check|attributable Codex cost'
 fi
 stop_server
 

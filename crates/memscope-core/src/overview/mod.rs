@@ -3,19 +3,31 @@
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use memscope_protocol::overview::{
-    CheckDay, ComparisonProgress, DailyCheck, DailyChecks, Overview, PriorityFinding,
+    CheckDay, CodexUsage, ComparisonProgress, DailyCheck, DailyChecks, Overview, PriorityFinding,
+    UseTiming,
 };
 use serde::Deserialize;
 use sqlx::{FromRow, PgConnection, QueryBuilder, types::Json};
 
 use crate::findings::{FINDING_QUERY, FindingRow};
-use crate::operations::check_queue;
 use crate::{Error, Journal};
 
 /// Group the authorized check window by local calendar day.
-const TREND: &str = concat!(include_str!("checks.sql"), include_str!("trend.sql"));
+const TREND: &str = concat!(
+    include_str!("calendar.sql"),
+    include_str!("checks.sql"),
+    include_str!("trend.sql")
+);
 /// Page the same check population for one selected day.
-const DAILY: &str = concat!(include_str!("checks.sql"), include_str!("day.sql"));
+const DAILY: &str = concat!(
+    include_str!("calendar.sql"),
+    include_str!("checks.sql"),
+    include_str!("day.sql")
+);
+/// Compare cost across the same visible period as the check outcomes.
+const USAGE: &str = concat!(include_str!("calendar.sql"), include_str!("usage.sql"));
+/// Read a small set of exact timings without loading request bodies.
+const TIMING: &str = concat!(include_str!("calendar.sql"), include_str!("timing.sql"));
 
 /// Maximum number of exact check references returned for one calendar day.
 const PAGE_SIZE: u16 = 24;
@@ -59,26 +71,50 @@ impl Journal {
             .fetch_one(&mut *tx)
             .await?;
         let priority = prioritized(&mut tx, attention.priority.0).await?;
-        let queue = check_queue(&mut tx).await?;
+        let (pending_checks, oldest_seconds) = sqlx::query_as(
+            "SELECT count(*)::text,
+                floor(extract(epoch FROM statement_timestamp() - min(created_at)))::bigint::text
+             FROM public_check_work WHERE pending",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let window = i32::from(days);
         let days = sqlx::query_scalar::<_, Json<CheckDay>>(TREND)
             .bind(zone)
-            .bind(i32::from(days))
+            .bind(window)
             .bind(Option::<String>::None)
             .fetch_all(&mut *tx)
             .await?
             .into_iter()
             .map(|Json(day)| day)
             .collect();
+        let Json(usage) = sqlx::query_scalar::<_, Json<CodexUsage>>(USAGE)
+            .bind(zone)
+            .bind(window)
+            .bind(Option::<String>::None)
+            .fetch_one(&mut *tx)
+            .await?;
+        let use_timing = sqlx::query_scalar::<_, Json<UseTiming>>(TIMING)
+            .bind(zone)
+            .bind(window)
+            .bind(Option::<String>::None)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(|Json(row)| row)
+            .collect();
         tx.commit().await?;
         Ok(Overview {
             open_findings: attention.open_findings,
             used_findings: attention.used_findings,
             awaiting_approval: attention.awaiting_approval,
-            pending_checks: queue.pending,
-            oldest_seconds: queue.oldest_seconds,
+            pending_checks,
+            oldest_seconds,
             capture_gaps_reported: attention.capture_gaps_reported,
             priority,
             days,
+            usage,
+            use_timing,
         })
     }
 

@@ -19,3 +19,16 @@ export function dayLabel(date: string, weekday = false) {
     timeZone: "UTC",
   });
 }
+
+/** Format a measured duration without rounding a short turn to zero. */
+export function duration(milliseconds: string) {
+  const value = Number(milliseconds);
+  if (value < 1000) return `${count(milliseconds)} ms`;
+  if (value < 60_000)
+    return `${(value / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`;
+  if (value < 3_600_000)
+    return `${count(String(Math.floor(value / 60_000)))} min`;
+  if (value < 86_400_000)
+    return `${count(String(Math.floor(value / 3_600_000)))} hr`;
+  return `${count(String(Math.floor(value / 86_400_000)))} days`;
+}

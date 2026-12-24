@@ -683,6 +683,21 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         .unwrap();
     assert_eq!(witnessed.context.event_id, expected[0].0);
     assert!(witnessed.through.get() > finding.through.get());
+    sqlx::query(
+        "UPDATE journal_events SET received_at = received_at - interval '90 seconds'
+         WHERE source_id = $1 AND event_id = $2",
+    )
+    .bind(&witnessed.context.source_id)
+    .bind(&witnessed.context.event_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let dashboard = journal.overview(READ, "Asia/Shanghai", 7).await.unwrap();
+    assert_eq!(dashboard.use_timing.len(), 1);
+    let timing = &dashboard.use_timing[0];
+    assert_eq!(timing.finding.revision, finding.revision);
+    assert_eq!(timing.evidence, witnessed);
+    assert!(timing.seconds.parse::<i64>().unwrap() < 0);
     let read = |kind| ReadLinkedEvidence {
         kind,
         question: "Was that version included in a model request?".into(),

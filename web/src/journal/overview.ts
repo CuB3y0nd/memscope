@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { findingInbox } from "./evidence/finding";
 import { repairState, verificationOutcome } from "./evidence/experiment";
+import { findingMemoryUse } from "./evidence/finding";
 import { opaqueReference } from "./evidence/references";
+import { journalPosition } from "./evidence/schema";
 
 const count = z.string().regex(/^(0|[1-9][0-9]*)$/);
+const credits = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 
 const day = z.strictObject({
   date: z.iso.date(),
@@ -14,6 +17,37 @@ const day = z.strictObject({
 
 /** A calendar-day bucket of recorded public check outcomes. */
 export type CheckDay = z.infer<typeof day>;
+
+const usageDay = z.strictObject({
+  date: z.iso.date(),
+  analyst_credits: credits,
+  review_credits: credits,
+  attempts: count,
+  unpriced_attempts: count,
+});
+
+const usageGroup = z.strictObject({
+  attempts: count,
+  unpriced_attempts: count,
+  unconfirmed_charges: count,
+  incomplete_tokens: count,
+  input_tokens: count,
+  cached_input_tokens: count,
+  output_tokens: count,
+  timed_attempts: count,
+  median_elapsed_ms: count.nullable(),
+});
+
+const usage = z.strictObject({
+  days: z.array(usageDay).min(7).max(30),
+  analyst: usageGroup,
+  review: usageGroup,
+  estimated_credits: credits,
+  charged_credits: credits,
+});
+
+/** Online diagnostic usage for the selected Overview period. */
+export type CodexUsage = z.infer<typeof usage>;
 
 /** Current work and recorded outcomes within the same authorized snapshot. */
 export const overview = z.strictObject({
@@ -40,6 +74,21 @@ export const overview = z.strictObject({
     )
     .max(5),
   days: z.array(day).min(7).max(30),
+  usage,
+  use_timing: z
+    .array(
+      z.strictObject({
+        finding: z.strictObject({
+          id: opaqueReference,
+          revision: journalPosition,
+        }),
+        summary: z.string().nullable(),
+        subject_kind: z.string(),
+        evidence: findingMemoryUse.unwrap(),
+        seconds: z.string().regex(/^(0|-?[1-9][0-9]*)$/),
+      }),
+    )
+    .max(5),
 });
 
 /** Validate the public dashboard before updating counts or evidence links. */

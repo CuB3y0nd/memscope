@@ -128,6 +128,9 @@ export const findingSelection = z
   .regex(/^[a-zA-Z0-9-]{1,128}\/[1-9][0-9]{0,18}$/);
 
 /** Keep the revision paired with its ID when selecting or reopening a Finding. */
-export function findingPath({ id, revision }: z.infer<typeof finding>) {
+export function findingPath({
+  id,
+  revision,
+}: Pick<z.infer<typeof finding>, "id" | "revision">) {
   return `${encodeURIComponent(id)}/${revision}`;
 }

@@ -39,17 +39,6 @@ impl ModelProfile {
     }
 }
 
-/// Latest visible review states for active public approvals.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct CheckQueue {
-    /// Pending independent judgments, including work awaiting a reviewer.
-    pub pending: String,
-    /// Seconds since the oldest open item, absent for an empty queue.
-    pub oldest_seconds: Option<String>,
-    /// Active checks whose latest decision cannot yet establish a result.
-    pub inconclusive: String,
-}
-
 /// A text model exposed by the connected Codex account.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct AccountModel {
@@ -93,36 +82,6 @@ fn setting(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
-/// A grouping of attempts in the same phase, on the same provider and model.
-/// Counters include failed attempts. Missing observations are reported explicitly.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct UsageSummary {
-    /// Review, investigation, unmodified control, treatment or fresh recheck.
-    pub purpose: String,
-    /// Local inference or an authenticated Codex subscription.
-    pub provider: String,
-    /// Actual model named by the executor.
-    pub model: String,
-    /// Distinct attributable invocations, including retries.
-    pub attempts: String,
-    /// Failed and cancelled invocations.
-    pub failed: String,
-    /// Invocations without complete attributable token counts.
-    pub incomplete: String,
-    /// Observed total input, including cached tokens.
-    pub input_tokens: String,
-    /// Observed cached subset of the input.
-    pub cached_input_tokens: String,
-    /// Observed billed output bucket.
-    pub output_tokens: String,
-    /// Total observed elapsed milliseconds across attempts.
-    pub elapsed_ms: String,
-    /// Decimal estimate only when all applicable prices and tokens are known.
-    pub estimated_credits: Option<String>,
-    /// Attributable provider charge, absent when any charge is unconfirmed.
-    pub charged_credits: Option<String>,
-}
-
 /// Eligibility for the next authorized subscription request. An
 /// interrupt does not impose a provider-side spending ceiling.
 #[derive(Debug, Deserialize, Serialize)]
@@ -140,14 +99,6 @@ pub enum OnlineReview {
     LimitReached,
 }
 
-/// Account-level availability cannot be inferred from individual turns.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IncludedQuota {
-    /// No independently confirmed, current account window is available.
-    Unknown,
-}
-
 /// Administrative summary with no raw content, private results or credentials.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Operations {
@@ -157,12 +108,6 @@ pub struct Operations {
     pub models: Vec<AccountModel>,
     /// Current constraint on online work.
     pub online: OnlineReview,
-    /// Status of the subscription allowance for this deployment.
-    pub included_quota: IncludedQuota,
-    /// Recorded usage grouped by workload and actual model.
-    pub usage: Vec<UsageSummary>,
-    /// Work visible under the current operator grant.
-    pub checks: CheckQueue,
 }
 
 /// A direct link to the subject and precise check requiring attention.

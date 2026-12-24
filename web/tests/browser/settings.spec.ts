@@ -270,7 +270,7 @@ test("opens Settings after the SDK connects without submitting a task", async ({
   await protection.click();
   await expect(copyProtection).toBeVisible();
   await examples.getByRole("button", { name: "Close SDK Examples" }).click();
-  await expect(page.getByText("Task started", { exact: true })).toBeVisible();
+  await expect(page.getByText("Latest Journal entry")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),
   ).toHaveCount(0);
@@ -285,13 +285,14 @@ test("opens Settings after the SDK connects without submitting a task", async ({
   await page.getByRole("link", { name: "Traces", exact: true }).click();
   const tasks = page.getByRole("region", { name: "Recorded tasks" });
   await expect(tasks).toBeVisible();
+  const start = permitted[0];
+  if (!start) throw new Error("Fixture is missing an allowed task start");
+  await expect(tasks.locator(`a[href*="${start.run_id}"]`)).toBeVisible();
   const runId = randomUUID();
   const newTask = tasks.getByRole("listitem").filter({
     has: page.locator(`a[href*="${runId}"]`),
   });
   await expect(newTask).toHaveCount(0);
-  const start = permitted[0];
-  if (!start) throw new Error("Fixture is missing an allowed task start");
   const appended = await request.post(eventsUrl, {
     headers: ingest,
     data: {
