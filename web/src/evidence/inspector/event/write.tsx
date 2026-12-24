@@ -1,14 +1,13 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
-import { readJournal } from "../../../journal/client";
 import {
-  findingInbox,
   findingPath,
   type FindingDetail,
 } from "../../../journal/evidence/finding";
 import { ReadError, Unknown } from "../../../ui/status";
 import { findingHeadline } from "../../finding-title";
+import { writeFindingsQuery } from "../../finding-inbox";
 
 /** Show the exact stored write and link to its public Findings. */
 export function WriteDetail({
@@ -27,15 +26,8 @@ export function WriteDetail({
   checkedFinding: FindingDetail | undefined;
 }) {
   const findings = useQuery({
-    queryKey: ["write-findings", source, write],
-    queryFn: historical
-      ? skipToken
-      : ({ signal }) =>
-          readJournal(
-            `findings?${new URLSearchParams({ source_id: source, event_id: write })}`,
-            findingInbox,
-            signal,
-          ),
+    ...writeFindingsQuery(source, write),
+    enabled: !historical,
   });
   const current =
     !historical && findings.isSuccess ? findings.data.findings : [];

@@ -22,12 +22,15 @@ export function EvidenceTrail({
     <ol className="evidence-trail" aria-label={label} role="list">
       {steps.map(({ label, reference, detail, state }) => (
         <li key={label} data-state={state}>
-          {reference ? (
-            <EvidenceLink reference={reference}>{label}</EvidenceLink>
-          ) : (
-            <span className="font-medium">{label}</span>
-          )}
-          {detail && <div className="min-w-0 text-muted">{detail}</div>}
+          <span className="trail-node" aria-hidden="true" />
+          <div className="trail-label">
+            {reference ? (
+              <EvidenceLink reference={reference}>{label}</EvidenceLink>
+            ) : (
+              <span className="font-medium">{label}</span>
+            )}
+          </div>
+          {detail && <div className="trail-detail">{detail}</div>}
         </li>
       ))}
     </ol>

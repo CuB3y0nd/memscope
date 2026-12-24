@@ -236,29 +236,31 @@ Operators choose which Memory IR evidence kinds an investigation starts with. Co
 
 The Workbench uses a fixed sidebar on desktop and a floating menu on
 mobile for **Overview**, **Findings**, **Traces**, **Trigger**, and **Settings**.
-Overview summarizes confirmed findings and recent tasks. A queue link appears
-when a check awaits review. Findings
+Overview shows confirmed findings with their latest recorded investigation or
+repair status, and recent tasks with their recorded outcomes. A queue link
+appears when a check awaits review. Findings
 has a searchable inbox with states derived from recorded proposals, comparisons and
 repair outcomes. Traces provides separate views for agent tasks and memory
 activity. Memory activity lists operational events in Journal receipt order and
 provides memory search. Snapshots remain available through evidence links and state
 checks.
 
-An extraction shows the memories written by that operation. A write shows its own version, links to the extraction, and surfaces approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
+An extraction shows the memories written by that operation. A write shows its own version and links to the extraction. Its activity row links directly to approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
 
 Each Finding opens one investigation page. The opening explanation describes the
-confirmed discrepancy. A memory write pairs the published source with the
-actual stored wording. The **Memory trace** follows qualified observations
-at the check's boundary and gives access to the approved question and result.
+confirmed discrepancy and links to the approved question and result. A memory
+write pairs the published source with the actual stored wording. The **Memory
+Trace** follows qualified observations at the check's boundary.
 Verified use points to the actual model request at its own evidence boundary.
-An Analyst hypothesis and experimental plan remain distinct from the finding
-and the observed impact.
+The Analyst hypothesis follows the explanation. Its proposal and citations are
+available on demand.
 
-A published **Repair experiment** shows the outcome first, then the exact
-memory change and both answers to the same task where the owner shared them.
-It keeps the normal task, independent checks, and fresh target observations
-accessible on the same page. Only the separately authorized repair
-decision can apply the exact edit.
+A published **Repair Experiment** shows the exact memory change and both
+answers to the same task where the owner shared them. Answers render Markdown
+without loading remote media. Each copy shows its recorded outcome. The normal
+task, independent checks, and fresh target observations are accessible on the
+same page. Only the separately authorized repair decision can apply the exact
+edit.
 
 The shared Inspector opens the memory's verified predecessor, supplying
 extraction, related writes from that extraction, and recorded model uses.
@@ -274,7 +276,7 @@ Settings groups SDK activity and Diagnostics. SDK activity shows which sources h
 
 Use React, strict TypeScript, Vite, pnpm, Tailwind CSS, Radix Primitives and Colors, TanStack Router, and TanStack Query. Keep local evidence graphs bounded, with labeled edges and an accessible list. Use SVG and CSS by default. Use a single graph path. Verify focus and keyboard access, primary investigation and approval flows, and a narrow and projector-readable layout with real browser tests.
 
-The same-origin Web session uses HttpOnly cookies with Secure under TLS and appropriate SameSite, Origin and cross-site request forgery (CSRF) checks for state changes. Treat SSE as a permission-checked invalidation signal and refetch durable state after changes or reconnect. Close subscriptions when their scope is revoked. Key in-memory query state by session, project, permission scope, evidence boundary, and resource. On logout, revocation, or deletion, cancel applicable in-flight reads and clear affected caches and selected evidence. Prevent late responses from repopulating them. Render untrusted content as text and keep sensitive bodies, queries, and credentials out of URLs, logs, and persistent browser caches. [Security policy](../SECURITY.md)
+The same-origin Web session uses HttpOnly cookies with Secure under TLS and appropriate SameSite, Origin and cross-site request forgery (CSRF) checks for state changes. Treat SSE as a permission-checked invalidation signal and refetch durable state after changes or reconnect. Close subscriptions when their scope is revoked. Key in-memory query state by session, project, permission scope, evidence boundary, and resource. On logout, revocation, or deletion, cancel applicable in-flight reads and clear affected caches and selected evidence. Prevent late responses from repopulating them. Render untrusted content as text or sanitized Markdown. Keep sensitive bodies, queries, and credentials out of URLs, logs, and persistent browser caches. [Security policy](../SECURITY.md)
 
 ### Trigger
 

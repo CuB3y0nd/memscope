@@ -59,31 +59,13 @@ function CaptureLimits({
 }
 
 /** Compare the same checks and scope across independently restored copies. */
-export function Comparison({
-  report,
-  writeRecovery,
-}: {
-  report: ExperimentReport;
-  writeRecovery: boolean;
-}) {
+export function Comparison({ report }: { report: ExperimentReport }) {
   const { control, treatment } = report;
   const verification = `comparison-${report.reference.id}-${report.reference.revision}`;
-  const recovered =
-    writeRecovery && report.goal === "recovery" && report.outcome === "passed";
   return (
     <article className="comparison" id={verification}>
       <header className="experiment-result" data-outcome={report.outcome}>
-        <h3>
-          {recovered
-            ? "The edit fixed the tested discrepancy"
-            : outcomes[report.outcome]}
-        </h3>
-        {recovered && (
-          <p>
-            The normal task passed in both copies. Only the independent checks
-            were shared.
-          </p>
-        )}
+        <h3>{outcomes[report.outcome]}</h3>
       </header>
       <ComparisonChecks report={report} />
       <CaptureLimits control={control} treatment={treatment} />

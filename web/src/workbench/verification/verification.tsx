@@ -11,11 +11,9 @@ import { Recovery } from "./recovery";
 export function Verification({
   result,
   error,
-  subject,
 }: {
   result: z.infer<typeof findingExperiments> | undefined;
   error: Error | null;
-  subject: string;
 }) {
   const selected = useLocation({ select: (location) => location.hash });
   return (
@@ -24,7 +22,7 @@ export function Verification({
       id="repair-tests"
       aria-label="Experiment verification"
     >
-      <h2>Repair experiment</h2>
+      <h2>Repair Experiment</h2>
       {!result && !error && <Loading>Reading comparisons…</Loading>}
       {error && <ReadError error={error} />}
       {!error && result?.experiments.length === 0 && (
@@ -37,11 +35,7 @@ export function Verification({
           const comparison = recovery ? (
             <Recovery key={key} report={report} evidence={recovery} />
           ) : (
-            <Comparison
-              key={key}
-              report={report}
-              writeRecovery={subject === "mutation"}
-            />
+            <Comparison key={key} report={report} />
           );
           const anchor = "comparison-" + reference.id;
           if (index === 0)

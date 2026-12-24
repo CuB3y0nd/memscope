@@ -22,7 +22,7 @@ export function FindingInvestigation({ selection }: { selection: string }) {
     <Disclosure
       className="content-field"
       onOpenChange={setOpen}
-      label="Analyst evidence"
+      label="Prepare Investigation"
     >
       {open && <EvidencePreview selection={selection} />}
     </Disclosure>

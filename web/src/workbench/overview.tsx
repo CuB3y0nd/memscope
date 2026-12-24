@@ -4,8 +4,9 @@ import type { ReviewPage } from "../checks/pending/queue";
 import { useRecentTasks } from "../evidence/activity/tasks";
 import { taskInputPreview } from "../evidence/task-input";
 import { findingPath } from "../journal/evidence/finding";
-import { useFindingInbox } from "./findings/inbox";
+import { useFindingInbox } from "../evidence/finding-inbox";
 import { findingHeadline } from "../evidence/finding-title";
+import { useFindingStages } from "./findings/status";
 
 /** Summarize findings and tasks, with a review link when a check is waiting. */
 export function Overview({
@@ -16,12 +17,13 @@ export function Overview({
   queue: ReviewPage | undefined;
 }) {
   const findings = useFindingInbox(findingsAvailable).data;
+  const recentFindings = useFindingStages(findings?.findings.slice(0, 3) ?? []);
   const tasks = useRecentTasks().data;
   const reviewWaiting = queue?.items.some((item) => item.check_id === null);
 
   return (
-    <div className="surface overview-panels">
-      <section className="overview-panel" aria-label="Findings">
+    <div className="overview-panels">
+      <section className="surface overview-panel" aria-label="Findings">
         <header className="section-head">
           <h2>Findings</h2>
           <Link className="overview-destination" to="/findings" search={{}}>
@@ -33,15 +35,20 @@ export function Overview({
         )}
         {!!findings?.findings.length && (
           <ul className="overview-records">
-            {findings.findings.slice(0, 3).map((finding) => (
+            {recentFindings.map(({ item: finding, stage }) => (
               <li key={findingPath(finding)}>
                 <Link to="/findings" search={{ finding: findingPath(finding) }}>
                   <span className="line-clamp-2">
                     {findingHeadline(finding.subject_kind, finding.summary)}
                   </span>
-                  <time dateTime={finding.checked_at}>
-                    {new Date(finding.checked_at).toLocaleDateString()}
-                  </time>
+                  <span className="overview-record-status">
+                    <span className="finding-stage" data-stage={stage.group}>
+                      {stage.label}
+                    </span>
+                    <time dateTime={finding.checked_at}>
+                      {new Date(finding.checked_at).toLocaleDateString()}
+                    </time>
+                  </span>
                 </Link>
               </li>
             ))}
@@ -59,9 +66,9 @@ export function Overview({
           </footer>
         )}
       </section>
-      <section className="overview-panel" aria-label="Recent tasks">
+      <section className="surface overview-panel" aria-label="Recent tasks">
         <header className="section-head">
-          <h2>Recent tasks</h2>
+          <h2>Recent Tasks</h2>
           <Link
             className="overview-destination"
             to="/traces"
@@ -89,7 +96,16 @@ export function Overview({
                   <span className="line-clamp-2">
                     {taskInputPreview(task.input) ?? "Captured task"}
                   </span>
-                  <span className="text-xs text-muted capitalize">
+                  <span
+                    className="finding-stage text-xs capitalize"
+                    data-stage={
+                      task.outcome === "completed"
+                        ? "open"
+                        : task.outcome === "failed"
+                          ? "attention"
+                          : undefined
+                    }
+                  >
                     {task.outcome ?? "No recorded result"}
                   </span>
                 </Link>

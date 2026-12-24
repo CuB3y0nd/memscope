@@ -1,0 +1,68 @@
+@layer components {
+  .recorded-markdown {
+    @apply min-w-0 max-w-[72ch] text-[0.9375rem] leading-relaxed wrap-anywhere;
+  }
+
+  .recorded-markdown
+    :is(p, ul, ol, blockquote, pre, .markdown-table, h1, h2, h3, h4, h5, h6, hr)
+    + * {
+    @apply mt-2.5;
+  }
+
+  .recorded-markdown :is(h1, h2, h3, h4, h5, h6) {
+    @apply text-base font-semibold leading-snug tracking-normal;
+  }
+
+  .recorded-markdown ul {
+    @apply list-disc ps-5;
+  }
+
+  .recorded-markdown ol {
+    @apply list-decimal ps-5;
+  }
+
+  .recorded-markdown li > :is(ul, ol) {
+    @apply mt-1;
+  }
+
+  .recorded-markdown .task-list-item {
+    @apply list-none;
+  }
+
+  .recorded-markdown .task-list-item input {
+    @apply me-1 accent-accent;
+  }
+
+  .recorded-markdown blockquote {
+    @apply border-s-2 border-rule ps-3 text-muted;
+  }
+
+  .recorded-markdown pre {
+    @apply overflow-x-auto rounded-md border border-rule bg-surface p-3 text-[0.82rem];
+    overflow-wrap: normal;
+  }
+
+  .recorded-markdown .markdown-table {
+    @apply overflow-x-auto;
+  }
+
+  .recorded-markdown table {
+    @apply w-max min-w-full border-collapse text-sm;
+  }
+
+  .recorded-markdown :is(td, th) {
+    @apply border border-rule px-2.5 py-1.5 text-start;
+  }
+
+  .recorded-markdown th {
+    @apply bg-subtle font-semibold;
+  }
+
+  .recorded-markdown a {
+    @apply text-accent underline decoration-accent-border underline-offset-2 hover:decoration-accent;
+  }
+
+  .recorded-markdown hr {
+    @apply border-rule;
+  }
+}

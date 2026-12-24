@@ -7,7 +7,7 @@ import { ReviewLink } from "../../checks/pending/link";
 import type { ReviewPage } from "../../checks/pending/queue";
 import { findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
-import { useFindingInbox } from "./inbox";
+import { useFindingInbox } from "../../evidence/finding-inbox";
 import { statusGroups, useFindingStages } from "./status";
 import { findingHeadline } from "../../evidence/finding-title";
 

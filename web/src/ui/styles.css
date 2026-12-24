@@ -5,6 +5,7 @@
 @import "../workbench/styles.css";
 @import "../workbench/verification/styles.css";
 @import "../evidence/styles.css";
+@import "../evidence/markdown.css";
 @import "../checks/styles.css";
 @import "../settings/styles.css";
 

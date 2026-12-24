@@ -50,6 +50,31 @@
     @apply flex flex-wrap items-center justify-between gap-2 text-sm text-muted;
   }
 
+  .finding-meta-source {
+    @apply flex flex-wrap items-baseline gap-x-4 gap-y-1;
+  }
+
+  .finding-reason,
+  .finding-source {
+    @apply grid gap-1.5;
+  }
+
+  .finding-source h3 {
+    @apply text-sm font-semibold;
+  }
+
+  .finding-hypothesis {
+    @apply grid min-w-0 gap-2 rounded-md border border-rule bg-subtle p-3.5 sm:px-4;
+  }
+
+  .finding-hypothesis > h2 {
+    @apply text-[0.9375rem];
+  }
+
+  .proposal-details {
+    @apply grid gap-3 border-t border-rule pt-3;
+  }
+
   .finding-rationale {
     @apply max-w-[72ch] text-base leading-relaxed wrap-anywhere whitespace-pre-line;
   }
@@ -93,15 +118,11 @@
   }
 
   .overview-panels {
-    @apply grid md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)];
+    @apply grid items-start gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)];
   }
 
   .overview-panel {
-    @apply flex min-w-0 flex-col;
-  }
-
-  .overview-panel + .overview-panel {
-    @apply border-t border-rule md:border-s md:border-t-0;
+    @apply flex min-w-0 flex-col overflow-hidden;
   }
 
   .overview-panel .section-head {
@@ -122,6 +143,14 @@
 
   .overview-records time {
     @apply text-xs font-normal text-muted tabular-nums;
+  }
+
+  .overview-record-status {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs;
+  }
+
+  .overview-records a:has(.overview-record-status) {
+    @apply grid-cols-1 gap-1;
   }
 
   .overview-destination {

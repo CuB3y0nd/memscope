@@ -1,6 +1,6 @@
 @layer components {
   .comparison {
-    @apply grid w-full min-w-0 gap-4;
+    @apply grid w-full min-w-0 gap-5;
     container: experiment / inline-size;
   }
 
@@ -21,15 +21,15 @@
   }
 
   .comparison-tasks {
-    @apply min-w-0 space-y-3;
+    @apply min-w-0 space-y-2.5;
   }
 
   .comparison-task {
-    @apply min-w-0 space-y-3 rounded-md border border-rule bg-subtle p-3 sm:p-4;
+    @apply min-w-0 space-y-3 rounded-md border border-rule p-3 sm:p-4;
   }
 
   .comparison-task h4 {
-    @apply text-base leading-snug wrap-anywhere;
+    @apply border-b border-rule pb-3 text-base leading-snug wrap-anywhere;
   }
 
   .comparison-answers {
@@ -37,15 +37,19 @@
   }
 
   .comparison-answers dt {
-    @apply mb-1 text-sm font-medium text-muted;
+    @apply mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-semibold text-ink;
   }
 
   .comparison-answers dd {
-    @apply max-w-[72ch] text-base leading-relaxed whitespace-pre-wrap wrap-anywhere;
+    @apply min-w-0;
   }
 
   .comparison-details {
-    @apply border-t border-rule py-2;
+    @apply border-t border-rule py-2.5;
+  }
+
+  .normal-task-result {
+    @apply ms-2 text-xs font-medium text-accent;
   }
 
   @container experiment (min-width: 36rem) {
@@ -60,23 +64,44 @@
   }
 
   .comparison-checks {
-    @apply w-full table-fixed text-start text-sm;
+    @apply grid divide-y divide-rule overflow-hidden rounded-md border border-rule text-sm;
   }
 
-  .comparison-checks th,
-  .comparison-checks td {
-    @apply border-b border-rule px-2 py-2 text-start align-top wrap-anywhere sm:px-3;
+  .check-comparison {
+    @apply grid min-w-0 items-start gap-2.5 px-3 py-3 sm:px-4;
   }
 
-  .comparison-checks th:first-child {
-    @apply w-[46%];
+  .check-arms {
+    @apply grid min-w-0 grid-cols-[repeat(2,minmax(0,1fr))] gap-3;
   }
 
-  .comparison-checks thead th {
-    @apply font-medium text-muted;
+  .check-arm dt {
+    @apply mb-1 text-xs font-medium text-muted;
   }
 
-  .comparison-checks tbody th {
-    @apply font-normal;
+  .check-arm dd {
+    @apply grid justify-items-start gap-1;
+  }
+
+  .check-outcome {
+    @apply inline-block w-fit rounded-sm bg-subtle px-1.5 py-0.5 text-xs font-semibold text-muted;
+  }
+
+  .check-outcome[data-outcome="satisfied"] {
+    @apply bg-accent-bg text-accent-ink;
+  }
+
+  .check-outcome[data-outcome="violated"] {
+    @apply bg-danger-bg text-danger-ink;
+  }
+
+  .check-outcome[data-outcome="inconclusive"] {
+    @apply bg-highlight/55 text-warn;
+  }
+
+  @container experiment (min-width: 43rem) {
+    .check-comparison {
+      @apply grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-x-5;
+    }
   }
 }

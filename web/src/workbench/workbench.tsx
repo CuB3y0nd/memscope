@@ -170,7 +170,12 @@ export function Workbench({
           )}
           {traces && (
             <Suspense fallback={null}>
-              <Traces view={tracePage} queue={work} focus={focus} />
+              <Traces
+                view={tracePage}
+                queue={work}
+                focus={focus}
+                findingsAvailable={findings === "available"}
+              />
             </Suspense>
           )}
           {finding && (

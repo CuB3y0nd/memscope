@@ -72,24 +72,32 @@
   }
 
   .evidence-trail > li {
-    @apply relative grid justify-items-start gap-1 pb-4 ps-6 last:pb-0;
+    @apply relative grid grid-cols-[1.125rem_minmax(0,1fr)] gap-x-2 gap-y-1 pb-3.5 last:pb-0;
   }
 
-  .evidence-trail > li::before {
-    content: "";
-    @apply absolute start-0 top-1.5 z-1 size-2.5 rounded-full border-2 border-accent bg-surface;
+  .trail-node {
+    @apply z-1 col-start-1 row-start-1 mt-1.75 size-2.5 justify-self-center rounded-full border-2 border-accent bg-surface;
+  }
+
+  .trail-label {
+    @apply col-start-2 row-start-1 min-w-0 leading-6 wrap-anywhere;
+  }
+
+  .trail-detail {
+    @apply col-start-2 min-w-0 text-muted;
   }
 
   .evidence-trail > li:not(:last-child)::after {
     content: "";
-    @apply absolute inset-y-0 start-1 mt-2.5 -mb-2.5 border-s-2 border-rule;
+    @apply absolute top-3 -bottom-3 border-s-2 border-rule;
+    inset-inline-start: calc(0.5625rem - 1px);
   }
 
-  .evidence-trail > li[data-state="selected"]::before {
+  .evidence-trail > li[data-state="selected"] > .trail-node {
     @apply bg-accent;
   }
 
-  .evidence-trail > li[data-state="gap"]::before {
+  .evidence-trail > li[data-state="gap"] > .trail-node {
     @apply border-dashed border-muted;
   }
 
@@ -134,6 +142,18 @@
 
   .activity-actions .evidence-link {
     @apply text-xs;
+  }
+
+  .activity-finding {
+    @apply inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-sm border border-warn/25 bg-highlight/35 px-2 py-0.5 text-xs text-ink hover:bg-highlight;
+  }
+
+  .activity-finding svg {
+    @apply shrink-0 text-warn;
+  }
+
+  .activity-finding-title {
+    @apply min-w-0 truncate border-s border-warn/20 ps-1.5;
   }
 
   .lineage-branch {

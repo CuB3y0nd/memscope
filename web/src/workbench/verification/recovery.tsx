@@ -2,53 +2,52 @@ import { Disclosure } from "../../ui/disclosure";
 import type {
   ComparedAnswers,
   ExperimentReport,
+  ExperimentCheck,
 } from "../../journal/evidence/experiment";
 import { RepairDecision } from "./decision";
 import { RepairApplication } from "./application";
-import { ComparisonChecks } from "./checks";
+import { CheckOutcome, ComparisonChecks } from "./checks";
+import { RecordedMarkdown } from "../../evidence/markdown";
 import { MemoryChange } from "../../evidence/memory-change";
 
 type VerifiedRecovery = NonNullable<ExperimentReport["recovery"]>;
 
-/** Render a model's paired emphasis as text. Keep the exact original
- * punctuation in the DOM for evidence checks. Never interpret links or HTML.
- */
-function Answer({ text }: { text: string }) {
-  return (
-    <dd>
-      {text.split(/(\*\*[^*\r\n]+\*\*)/u).map((part, index) =>
-        index % 2 === 0 ? (
-          part
-        ) : (
-          <strong key={index}>
-            <span hidden>**</span>
-            {part.slice(2, -2)}
-            <span hidden>**</span>
-          </strong>
-        ),
-      )}
-    </dd>
-  );
-}
-
-function Answers({ evidence }: { evidence: ComparedAnswers }) {
+function Answers({
+  evidence,
+  before,
+  after,
+}: {
+  evidence: ComparedAnswers;
+  before: ExperimentCheck | null | undefined;
+  after: ExperimentCheck | null | undefined;
+}) {
   const sameAnswer = evidence.original === evidence.corrected;
   return (
     <dl className="comparison-answers" data-paired={!sameAnswer}>
       {sameAnswer ? (
         <div>
-          <dt>Answer in both copies</dt>
-          <Answer text={evidence.original} />
+          <dt>Answer in Both Copies</dt>
+          <dd>
+            <RecordedMarkdown text={evidence.original} />
+          </dd>
         </div>
       ) : (
         <>
           <div>
-            <dt>With the original memory</dt>
-            <Answer text={evidence.original} />
+            <dt>
+              Original Copy <CheckOutcome check={before} original />
+            </dt>
+            <dd>
+              <RecordedMarkdown text={evidence.original} />
+            </dd>
           </div>
           <div>
-            <dt>With the replacement</dt>
-            <Answer text={evidence.corrected} />
+            <dt>
+              With the Edit <CheckOutcome check={after} />
+            </dt>
+            <dd>
+              <RecordedMarkdown text={evidence.corrected} />
+            </dd>
           </div>
         </>
       )}
@@ -77,13 +76,9 @@ export function Recovery({
       aria-label="Verified memory replacement"
       id={verification}
     >
-      <header className="experiment-result">
-        <h3>The edit fixed the tested discrepancy</h3>
-        <p>Both copies passed the normal task.</p>
-      </header>
       <section className="min-w-0 space-y-3" aria-label="Memory change">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3>Tested memory change</h3>
+          <h3>Tested Memory Change</h3>
           {offer?.declined ? (
             <span className="text-muted">Change declined</span>
           ) : offer ? (
@@ -103,20 +98,39 @@ export function Recovery({
         </p>
       </section>
       <section className="comparison-tasks" aria-label="Affected tasks">
-        <h3>Answers to the same question</h3>
+        <h3>Answers to the Same Question</h3>
         <section className="comparison-task" aria-label="Affected task">
           <h4>{affected.task}</h4>
-          <Answers evidence={affected} />
+          <Answers
+            evidence={affected}
+            before={report.control?.behavior}
+            after={report.treatment?.behavior}
+          />
         </section>
         <Disclosure
           role="group"
+          aria-label="Normal Task"
           className="comparison-details"
-          label="Normal task passed in both copies"
+          label={
+            <>
+              Normal Task
+              {report.control?.regression?.actual === "satisfied" &&
+                report.treatment?.regression?.actual === "satisfied" && (
+                  <span className="normal-task-result">
+                    Passed in Both Copies
+                  </span>
+                )}
+            </>
+          }
         >
           <p className="mt-3 font-medium wrap-anywhere">{normal.task}</p>
-          <Answers evidence={normal} />
+          <Answers
+            evidence={normal}
+            before={report.control?.regression}
+            after={report.treatment?.regression}
+          />
         </Disclosure>
-        <Disclosure className="comparison-details" label="Independent checks">
+        <Disclosure className="comparison-details" label="Independent Checks">
           <ComparisonChecks report={report} />
         </Disclosure>
       </section>

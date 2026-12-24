@@ -1,6 +1,4 @@
-import { ApprovedCheck } from "../../checks/explanation";
 import { eventPreview } from "../../evidence/activity/event-title";
-import { EvidenceLink } from "../../evidence/links";
 import { useObservation } from "../../evidence/observation";
 import { EvidenceTrail, type TrailStep } from "../../evidence/trail";
 import type { Event } from "../../journal/evidence/event";
@@ -9,7 +7,6 @@ import {
   type FindingDetail,
 } from "../../journal/evidence/finding";
 import { capturedEvent, capturedRun } from "../../journal/evidence/references";
-import { Disclosure } from "../../ui/disclosure";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { FindingMemoryUse } from "./memory-use";
 
@@ -23,9 +20,9 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
     <section
       className="finding-section"
       id="memory-trace"
-      aria-label="Finding evidence"
+      aria-labelledby="memory-trace-heading"
     >
-      <h2>Memory trace</h2>
+      <h2 id="memory-trace-heading">Memory Trace</h2>
       <div className="finding-trace-grid" data-usage={showUsage}>
         {observed.isPending && (
           <Loading>Reading the checked observation…</Loading>
@@ -39,14 +36,6 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
         )}
         {showUsage && <FindingMemoryUse selection={findingPath(finding)} />}
       </div>
-      <Disclosure className="content-field" label="What was checked">
-        <div className="content-part detail-stack">
-          <ApprovedCheck check={finding.check} />
-          <EvidenceLink reference={{ kind: "check", id: finding.check_id }}>
-            Open check result
-          </EvidenceLink>
-        </div>
-      </Disclosure>
     </section>
   );
 }
@@ -87,7 +76,7 @@ function ObservationTrace({
       BigInt(origin.data.position) <= BigInt(through)
     ) {
       steps.push({
-        label: "Open source extraction",
+        label: "View Conversation",
         reference: capturedEvent(source, extraction, through),
         detail: "Recorded input to the extraction that supplied this write.",
       });

@@ -115,6 +115,18 @@ test("browses activity and literal memory search from the Overview", async ({
   const findings = page.getByRole("region", { name: "Findings" });
   await expect(title).toHaveText("Overview");
   await expect(findings).toBeVisible();
+  const recent = page.getByRole("region", { name: "Recent tasks" });
+  await expect(
+    recent
+      .getByText(/^(completed|failed|cancelled|no recorded result)$/i)
+      .first(),
+  ).toBeVisible();
+  const left = await findings.boundingBox();
+  const right = await recent.boundingBox();
+  if (!left || !right) throw new Error("Overview widgets are missing");
+  expect(
+    Math.max(right.x - left.x - left.width, right.y - left.y - left.height),
+  ).toBeGreaterThan(0);
   await expect(page.getByRole("form", { name: "Memory search" })).toHaveCount(
     0,
   );

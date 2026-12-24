@@ -1,115 +1,126 @@
-import { Disclosure } from "../../ui/disclosure";
 import type {
   ExperimentCheck,
   ExperimentReport,
 } from "../../journal/evidence/experiment";
-import { checkLabel } from "../../checks/approval";
 import { CheckQuestion } from "../../checks/explanation";
-
-type CheckRow = {
-  label: string;
-  before: ExperimentCheck | undefined;
-  after: ExperimentCheck | undefined;
-};
 
 /** Human-readable independent outcomes in a comparison or a fresh recheck. */
 export const results = {
   satisfied: "Passed",
   violated: "Failed",
-  inconclusive: "Could not verify",
-  not_applicable: "Check did not apply",
+  inconclusive: "Could Not Verify",
+  not_applicable: "Did Not Apply",
 } as const;
 
-function Decision({
+/** Display a recorded decision with the role of a reproduced failure in the baseline. */
+export function CheckOutcome({
   check,
-  original,
+  original = false,
 }: {
-  check: ExperimentCheck | undefined;
-  original: boolean;
+  check: ExperimentCheck | null | undefined;
+  original?: boolean;
 }) {
-  if (!check) return <span className="text-muted">No result</span>;
   const reproduced =
-    original && check.expected === "violated" && check.actual === "violated";
+    original && check?.expected === "violated" && check.actual === "violated";
   return (
-    <span
-      className={
-        reproduced || check.actual !== check.expected
-          ? "font-medium text-warn"
-          : "font-medium"
-      }
-    >
-      {reproduced ? "Problem reproduced" : results[check.actual]}
+    <span className="check-outcome" data-outcome={check?.actual ?? "missing"}>
+      {reproduced
+        ? "Problem Reproduced"
+        : check
+          ? results[check.actual]
+          : "No Result"}
     </span>
   );
 }
 
-function CheckDetails({ row }: { row: CheckRow }) {
-  const check = row.before ?? row.after;
-  if (!check) return row.label;
-  const gaps = [row.before, row.after].flatMap((check) => check?.gaps ?? []);
+function CheckArm({
+  check,
+  original,
+  showQuestion,
+}: {
+  check: ExperimentCheck | null | undefined;
+  original: boolean;
+  showQuestion: boolean;
+}) {
   return (
-    <Disclosure label={row.label}>
-      <div className="space-y-2 pt-2 text-muted">
-        <p className="font-medium">{checkLabel(check.check_name)}</p>
-        <CheckQuestion explanation={check.explanation} />
-        {gaps.length > 0 && (
-          <ul className="list-disc space-y-1 ps-4 text-warn">
-            {Array.from(new Set(gaps), (gap) => (
+    <div className="check-arm">
+      <dt>{original ? "Original Copy" : "With the Edit"}</dt>
+      <dd>
+        <CheckOutcome check={check} original={original} />
+        {check && check.actual !== check.expected && (
+          <p className="text-sm text-muted">
+            Expected: {results[check.expected]}
+          </p>
+        )}
+        {check && showQuestion && (
+          <CheckQuestion explanation={check.explanation} />
+        )}
+        {!!check?.gaps.length && (
+          <ul className="list-disc space-y-1 ps-4 text-sm text-muted">
+            {[...new Set(check.gaps)].map((gap) => (
               <li key={gap}>{gap}</li>
             ))}
           </ul>
         )}
-      </div>
-    </Disclosure>
+      </dd>
+    </div>
   );
 }
 
-/** Align the independent decisions for each check with both experiment arms. */
+function CheckComparison({
+  label,
+  before,
+  after,
+}: {
+  label: string;
+  before: ExperimentCheck | null | undefined;
+  after: ExperimentCheck | null | undefined;
+}) {
+  const condition = before?.explanation ?? after?.explanation;
+  const separate =
+    before &&
+    after &&
+    before.explanation.statement !== after.explanation.statement;
+  return (
+    <section className="check-comparison" aria-label={label}>
+      <div className="min-w-0 space-y-1">
+        <h4>{label}</h4>
+        {condition && !separate && <CheckQuestion explanation={condition} />}
+      </div>
+      <dl className="check-arms">
+        <CheckArm check={before} original showQuestion={!!separate} />
+        <CheckArm check={after} original={false} showQuestion={!!separate} />
+      </dl>
+    </section>
+  );
+}
+
+/** Show the condition and each observed result together, including gaps and mismatches. */
 export function ComparisonChecks({ report }: { report: ExperimentReport }) {
   const { control, treatment, goal } = report;
-  const rows: CheckRow[] = [
-    {
-      label: "Stored memory",
-      before: control?.state,
-      after: treatment?.state,
-    },
-    {
-      label: "Affected task",
-      before: control?.behavior,
-      after: treatment?.behavior,
-    },
-  ];
-  if (goal === "recovery") {
-    rows.push({
-      label: "Normal task",
-      before: control?.regression ?? undefined,
-      after: treatment?.regression ?? undefined,
-    });
-  }
   return (
-    <table className="comparison-checks" aria-label="Independent checks">
-      <thead>
-        <tr>
-          <th scope="col">Check</th>
-          <th scope="col">Original</th>
-          <th scope="col">With change</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.label}>
-            <th scope="row" aria-label={row.label}>
-              <CheckDetails row={row} />
-            </th>
-            <td>
-              <Decision check={row.before} original />
-            </td>
-            <td>
-              <Decision check={row.after} original={false} />
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div
+      className="comparison-checks"
+      role="group"
+      aria-label="Independent Checks"
+    >
+      <CheckComparison
+        label="Stored Memory"
+        before={control?.state}
+        after={treatment?.state}
+      />
+      <CheckComparison
+        label="Affected Task"
+        before={control?.behavior}
+        after={treatment?.behavior}
+      />
+      {goal === "recovery" && (
+        <CheckComparison
+          label="Normal Task"
+          before={control?.regression}
+          after={treatment?.regression}
+        />
+      )}
+    </div>
   );
 }

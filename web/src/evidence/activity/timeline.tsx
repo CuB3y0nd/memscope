@@ -17,14 +17,17 @@ import { Loading, ReadError, Unknown } from "../../ui/status";
 import { eventPreview, eventTitle } from "./event-title";
 import { ReceiptTime } from "./receipt-time";
 import { EvidenceLink } from "../links";
+import { ActivityFindingLinks, useActivityFindings } from "./findings";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
 export function Activity({
   queue,
   focus,
+  findingsAvailable,
 }: {
   queue: ReviewPage | undefined;
   focus: { source: string; id: string } | undefined;
+  findingsAvailable: boolean;
 }) {
   const [pages, setPages] = useState<string[]>([]);
   const cursor = pages.at(-1);
@@ -68,6 +71,7 @@ export function Activity({
   }, [selectedPosition]);
   const observed = page.data?.events ?? [];
   const visible = pinned ? [pinned, ...observed] : observed;
+  const findingsFor = useActivityFindings(visible, findingsAvailable);
   const move = (target: string | null) => {
     setPages((history) =>
       target === null ? history.slice(0, -1) : [...history, target],
@@ -134,6 +138,9 @@ export function Activity({
                       )}
                     </EvidenceLink>
                     <div className="activity-actions">
+                      <ActivityFindingLinks
+                        findings={findingsFor(event.source_id, id)}
+                      />
                       {payload.kind === "mutation" &&
                         payload.change === "write" &&
                         event.observed_version_id && (

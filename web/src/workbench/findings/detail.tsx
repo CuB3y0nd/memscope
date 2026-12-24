@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { checkLabel } from "../../checks/approval";
+import { EvidenceLink } from "../../evidence/links";
 import {
   findingPath,
   type FindingDetail,
 } from "../../journal/evidence/finding";
-import { Disclosure } from "../../ui/disclosure";
 import { comparisonQuery } from "../verification/query";
 import { Verification } from "../verification/verification";
 import { FindingEvidence } from "./evidence";
@@ -18,6 +18,7 @@ import { comparisonStage, investigationStage, reasonText } from "./status";
 /** Show the evidence, investigation and repair decision together for an exact Finding. */
 export function FindingCase({ detail }: { detail: FindingDetail }) {
   const { finding, current } = detail;
+  const name = checkLabel(finding.check_name);
   const selection = findingPath(finding);
   const comparisons = useQuery({
     ...comparisonQuery(selection),
@@ -25,6 +26,7 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
   });
   const progress =
     current && !finding.has_comparison ? finding.investigation : null;
+  const preparation = finding.investigation?.stage;
   const stage = finding.has_comparison
     ? comparisonStage(comparisons.data?.experiments[0])
     : progress && investigationStage(progress);
@@ -46,14 +48,17 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
         aria-label="Finding summary"
       >
         <div className="finding-meta">
-          <p>
-            {checkLabel(finding.check_name)}
-            {" · "}
+          <div className="finding-meta-source">
+            <EvidenceLink reference={{ kind: "check", id: finding.check_id }}>
+              {name.toLowerCase() === "memory integrity"
+                ? "Memory Integrity"
+                : name}
+            </EvidenceLink>
             <time dateTime={finding.checked_at}>
               {new Date(finding.checked_at).toLocaleString()}
             </time>
-            {!current && " · Historical result"}
-          </p>
+            {!current && <span>Historical Result</span>}
+          </div>
           {stage && (
             <span
               className="finding-stage"
@@ -65,6 +70,7 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
           )}
         </div>
         <FindingExplanation detail={detail} />
+        {current && <FindingProposal selection={selection} />}
         {finding.has_comparison && (
           <a className="button self-start" href="#repair-tests">
             View comparison
@@ -72,39 +78,23 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
         )}
       </section>
       <FindingEvidence detail={detail} />
-      {finding.has_comparison && (
-        <Verification
-          result={comparisons.data}
-          error={comparisons.error}
-          subject={finding.subject_kind}
-        />
-      )}
-      {current && (
-        <section className="finding-section" aria-label="Investigation">
-          {progress?.stage === "stopped" && (
-            <section className="detail-stack" aria-label="Why work stopped">
-              <h2>Why work stopped</h2>
-              <ul className="grid gap-1 text-sm">
-                {progress.reasons.map((reason) => (
-                  <li key={reason}>{reasonText(reason)}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {finding.has_comparison ? (
-            <Disclosure
-              className="content-field"
-              label="Analyst hypothesis and test plan"
-            >
-              <div className="content-part">
-                <FindingProposal selection={selection} />
-              </div>
-            </Disclosure>
-          ) : (
-            <FindingProposal selection={selection} />
-          )}
-          <FindingInvestigation key={selection} selection={selection} />
+      {current && progress?.stage === "stopped" && (
+        <section className="finding-section" aria-labelledby="finding-stopped">
+          <h2 id="finding-stopped">Why Work Stopped</h2>
+          <ul className="grid gap-1 text-sm">
+            {progress.reasons.map((reason) => (
+              <li key={reason}>{reasonText(reason)}</li>
+            ))}
+          </ul>
         </section>
+      )}
+      {current && (preparation === undefined || preparation === "prepared") && (
+        <div className="finding-section">
+          <FindingInvestigation key={selection} selection={selection} />
+        </div>
+      )}
+      {finding.has_comparison && (
+        <Verification result={comparisons.data} error={comparisons.error} />
       )}
     </article>
   );
