@@ -80,7 +80,6 @@ function UsageContent({ usage }: { usage: CodexUsage }) {
   }));
   const active = activeDay(plot, hovered?.date, selected);
   const activeUsage = usage.days.find((day) => day.date === active?.date);
-  const typicalAnalystTurn = usage.analyst.median_elapsed_ms;
   const estimated =
     unpriced === attempts
       ? "—"
@@ -102,12 +101,6 @@ function UsageContent({ usage }: { usage: CodexUsage }) {
             {dollars
               ? `${usage.unpriced_usd_attempts !== "0" && !dollars.startsWith("<") ? "≥" : ""}${dollars}`
               : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt>Median Analyst Turn</dt>
-          <dd>
-            {typicalAnalystTurn === null ? "—" : duration(typicalAnalystTurn)}
           </dd>
         </div>
       </dl>

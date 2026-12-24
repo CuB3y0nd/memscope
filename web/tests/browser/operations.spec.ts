@@ -168,6 +168,7 @@ test("shows attributable Codex cost and timing on Overview", async ({
   await expect(
     panel.getByText("Estimated Codex Credits", { exact: true }),
   ).toBeVisible();
+  await expect(panel.getByText("Median Analyst Turn")).toHaveCount(0);
   await expect(panel).toHaveAttribute("aria-busy", "false");
   const query = new URLSearchParams({
     zone: await page.evaluate(
@@ -218,6 +219,9 @@ test("shows attributable Codex cost and timing on Overview", async ({
   );
   await panel.getByRole("button", { name: "Usage Details" }).click();
   const details = page.getByRole("dialog", { name: "Usage Details" });
+  await expect(details.getByText("Median Turn", { exact: true })).toHaveCount(
+    2,
+  );
   await expect(details.getByText("1 min", { exact: true })).toBeVisible();
   await expect(details.getByText("≥10,002", { exact: true })).toBeVisible();
   await expect(details.getByText("Local", { exact: false })).toHaveCount(0);
