@@ -1,4 +1,3 @@
-import { ZoomIn } from "lucide-react";
 import { createContext, useContext } from "react";
 
 /** Exact authorized references that can open a deeper lineage graph. */
@@ -26,7 +25,7 @@ export const OpenLineageBranch = createContext<OpenBranch | undefined>(
   undefined,
 );
 
-/** Open the same subgraph by click, keyboard, or a wheel gesture on its node. */
+/** Open an evidence subgraph through its explicit navigation control. */
 export function LineageBranch({
   target,
   label,
@@ -40,14 +39,11 @@ export function LineageBranch({
     <button
       type="button"
       className="button quiet lineage-branch-button"
-      data-lineage-enter=""
       aria-label={label}
-      title="Scroll up or click to explore"
       onClick={(event) => {
         open(target, event.currentTarget);
       }}
     >
-      <ZoomIn size={14} aria-hidden="true" />
       Explore
     </button>
   );

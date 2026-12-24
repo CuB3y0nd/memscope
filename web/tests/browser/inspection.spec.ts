@@ -612,11 +612,24 @@ test("follows a cross-session memory fault directly from its write", async ({
       graph.locator(`.lineage-wires > path[data-relation="${relation}"]`),
     ).toHaveCount(2);
   }
-  const extraction = revisions.getByRole("link", {
-    name: "Open source extraction",
+  const explore = graph.getByRole("button", { name: "Explore extraction" });
+  const inspectorBody = detail.locator(".inspector-body");
+  await inspectorBody.evaluate((element) => {
+    element.scrollTop = 80;
   });
-  await extraction.hover();
+  await explore.hover();
+  const scrollBefore = await inspectorBody.evaluate(
+    (element) => element.scrollTop,
+  );
+  expect(scrollBefore).toBeGreaterThan(0);
   await page.mouse.wheel(0, -100);
+  await expect
+    .poll(() => inspectorBody.evaluate((element) => element.scrollTop))
+    .toBeLessThan(scrollBefore);
+  await expect(
+    graph.getByRole("heading", { name: "Lineage Graph", exact: true }),
+  ).toBeVisible();
+  await explore.click();
   await expect(
     graph.getByRole("heading", { name: "Extraction", exact: true }),
   ).toBeVisible();
@@ -628,14 +641,17 @@ test("follows a cross-session memory fault directly from its write", async ({
   await expect(
     confirmedWrites.getByText("Selected write", { exact: true }),
   ).toBeVisible();
-  await confirmedWrites.getByText("Selected write", { exact: true }).hover();
-  await page.mouse.wheel(0, 100);
+  const scrollAccepted = await confirmedWrites.evaluate((element) =>
+    element.dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 }),
+    ),
+  );
+  expect(scrollAccepted).toBe(true);
+  await graph.getByRole("button", { name: "Back to Lineage Graph" }).click();
   await expect(
     graph.getByRole("heading", { name: "Lineage Graph", exact: true }),
   ).toBeVisible();
-  await expect(
-    graph.getByRole("button", { name: "Explore extraction" }),
-  ).toBeFocused();
+  await expect(explore).toBeFocused();
   await graph.getByRole("button", { name: "Compare wording" }).click();
   await expect(graph.locator(".lineage-comparison")).toBeFocused();
   await revisions.getByRole("link", { name: "Open source extraction" }).focus();
@@ -672,8 +688,7 @@ test("follows a cross-session memory fault directly from its write", async ({
   ).toBeVisible();
   await graph
     .getByRole("button", { name: "Explore recalled candidates" })
-    .hover();
-  await page.mouse.wheel(0, -100);
+    .click();
   const candidates = graph.getByRole("list", { name: "Returned candidates" });
   await expect(candidates.getByRole("listitem")).toHaveCount(2);
   await expect(

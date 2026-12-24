@@ -200,7 +200,6 @@ function RequestGraph({
             <div
               key={JSON.stringify([recall.source, recall.event])}
               className="lineage-fragment"
-              data-lineage-branch=""
             >
               <EvidenceLink
                 reference={capturedEvent(recall.source, recall.event)}

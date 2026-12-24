@@ -107,7 +107,6 @@ export function RecordedUses({ id }: { id: string }) {
                 data-kind="use"
                 data-node={requests[0]?.context_event_id}
                 data-from-use="selected"
-                data-lineage-branch={requests.length === 1 ? "" : undefined}
               >
                 <div className="lineage-label">
                   <BrainCircuit size={14} aria-hidden="true" /> Model use
@@ -118,11 +117,7 @@ export function RecordedUses({ id }: { id: string }) {
                   {session ?? "Session not recorded"}
                 </p>
                 {requests.map((use, requestIndex) => (
-                  <div
-                    key={use.context_event_id}
-                    className="lineage-use"
-                    data-lineage-branch=""
-                  >
+                  <div key={use.context_event_id} className="lineage-use">
                     {requestIndex === 0 && (
                       <UsedByTask use={use} version={id} />
                     )}

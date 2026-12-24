@@ -184,10 +184,7 @@
     @apply border-rule bg-surface text-accent-ink;
   }
 
-  .lineage-node[data-lineage-branch]:is(:hover, :focus-within)
-    .lineage-branch-button,
-  .lineage-fragment[data-lineage-branch]:is(:hover, :focus-within)
-    .lineage-branch-button {
+  .lineage-node .lineage-branch-button:is(:hover, :focus-visible) {
     @apply border-accent-border bg-accent-bg;
   }
 

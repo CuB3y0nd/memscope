@@ -190,7 +190,6 @@ export function MemoryLineage({
               className="lineage-node revision-extraction"
               data-node="extraction"
               data-kind="extraction"
-              data-lineage-branch=""
             >
               <div className="lineage-label">
                 <FileText size={14} aria-hidden="true" /> Extraction
