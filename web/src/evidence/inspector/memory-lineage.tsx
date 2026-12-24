@@ -1,10 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
+import { linkVertical } from "d3-shape";
+import {
+  ArrowDown,
+  ArrowUpRight,
+  FileOutput,
+  GitCommitHorizontal,
+  Layers2,
+} from "lucide-react";
 import { useState } from "react";
 import { readJournal } from "../../journal/client";
 import { version, type Version } from "../../journal/evidence/memory";
 import {
   capturedEvent,
   capturedMemory,
+  type EvidenceReference,
 } from "../../journal/evidence/references";
 import { Disclosure } from "../../ui/disclosure";
 import { ReadError, Unknown } from "../../ui/status";
@@ -12,8 +21,38 @@ import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
 import { MemoryChange } from "../memory-change";
 import { useObservation } from "../observation";
-import { EvidenceTrail, type TrailStep } from "../trail";
 import { VersionLinks } from "./event/versions";
+import { RecordedUses } from "./memory-uses";
+
+const join = linkVertical();
+
+function TraceNode({
+  title,
+  relation,
+  reference,
+  icon: Icon,
+}: {
+  title: string;
+  relation: string;
+  reference: EvidenceReference;
+  icon: typeof Layers2;
+}) {
+  return (
+    <div className="lineage-card">
+      <EvidenceLink
+        reference={reference}
+        row={{ label: title, description: relation }}
+      >
+        <Icon size={16} aria-hidden="true" />
+        <span>
+          <strong>{title}</strong>
+          <small>{relation}</small>
+        </span>
+        <ArrowUpRight className="lineage-open" size={13} aria-hidden="true" />
+      </EvidenceLink>
+    </div>
+  );
+}
 
 /** Show one proved version transition and the capture the selected version came from. */
 export function MemoryLineage({ memory }: { memory: Version }) {
@@ -36,33 +75,84 @@ export function MemoryLineage({ memory }: { memory: Version }) {
   const related =
     writes?.writes.filter((item) => item.version_id !== memory.version_id) ??
     [];
-  const steps: TrailStep[] = [];
-  if (prior) {
-    steps.push({ label: "Previous version", reference: capturedMemory(prior) });
-  }
-  steps.push({
-    label: "This version",
-    state: "selected",
-    detail: (
-      <>
-        {capture.data && <ReceiptTime value={capture.data.received_at} />}
-        <div className="lineage-branch">
-          <EvidenceLink reference={capturedEvent(source, captureId)}>
-            Open capture event
-          </EvidenceLink>
-          {extractionId && (
-            <EvidenceLink reference={capturedEvent(source, extractionId)}>
-              Open source extraction
-            </EvidenceLink>
-          )}
-        </div>
-      </>
-    ),
-  });
+  const captured = capture.data?.observation.payload;
+  const unlinkedWrite =
+    captured?.kind === "mutation" &&
+    captured.change === "write" &&
+    !extractionId;
   return (
     <section className="detail-stack" aria-label="Memory history">
       <h4>Memory history</h4>
-      <EvidenceTrail label="Verified version history" steps={steps} />
+      <div className="lineage-map">
+        <ol
+          className="lineage-flow"
+          aria-label="Verified version history"
+          role="list"
+        >
+          <li className="lineage-inputs" data-branch={prior !== undefined}>
+            <div className="lineage-origin">
+              {extractionId && (
+                <>
+                  <TraceNode
+                    title="Open source extraction"
+                    relation="Supplied the write"
+                    reference={capturedEvent(source, extractionId)}
+                    icon={FileOutput}
+                  />
+                  <ArrowDown
+                    className="lineage-direction"
+                    size={14}
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+              {unlinkedWrite && (
+                <p className="lineage-gap">Extraction not verified</p>
+              )}
+              <TraceNode
+                title="Open capture event"
+                relation="Recorded this version"
+                reference={capturedEvent(source, captureId)}
+                icon={GitCommitHorizontal}
+              />
+            </div>
+            {prior && (
+              <TraceNode
+                title="Previous version"
+                relation="Verified predecessor"
+                reference={capturedMemory(prior)}
+                icon={Layers2}
+              />
+            )}
+          </li>
+          <li>
+            <svg
+              className="lineage-join"
+              viewBox="0 0 100 24"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              {(prior ? [25, 75] : [50]).map((x) => (
+                <path
+                  key={x}
+                  d={join({ source: [x, 0], target: [50, 24] }) ?? undefined}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+            </svg>
+            <div className="lineage-current" aria-current="true">
+              <Layers2 size={16} aria-hidden="true" />
+              <div>
+                <strong>This version</strong>
+                {capture.data && (
+                  <ReceiptTime value={capture.data.received_at} />
+                )}
+              </div>
+            </div>
+          </li>
+        </ol>
+        <RecordedUses id={memory.version_id} />
+      </div>
       {!prior && (
         <p className="text-sm text-muted">No earlier version is linked.</p>
       )}

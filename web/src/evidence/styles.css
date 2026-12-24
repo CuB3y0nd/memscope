@@ -163,8 +163,113 @@
     @apply min-w-0 truncate border-s border-warn/20 ps-1.5;
   }
 
-  .lineage-branch {
-    @apply mt-1 flex flex-wrap gap-x-4 gap-y-1 border-s-2 border-rule ps-3;
+  .lineage-map {
+    @apply min-w-0 rounded-lg border border-rule bg-subtle p-3;
+    background-image: radial-gradient(var(--ms-rule) 0.7px, transparent 0.7px);
+    background-size: 0.625rem 0.625rem;
+  }
+
+  .lineage-inputs {
+    @apply grid min-w-0 items-end gap-2;
+  }
+
+  .lineage-inputs[data-branch="true"] {
+    @apply grid-cols-2 gap-3;
+  }
+
+  .lineage-origin {
+    @apply grid min-w-0 gap-1;
+  }
+
+  .lineage-card {
+    @apply min-w-0 overflow-hidden rounded-md border border-rule bg-surface;
+  }
+
+  .lineage-card .evidence-row,
+  .lineage-current {
+    @apply flex min-w-0 items-center gap-2 px-2.5 py-2 text-sm wrap-anywhere;
+  }
+
+  .lineage-card strong,
+  .lineage-card small,
+  .lineage-current time {
+    @apply block;
+  }
+
+  .lineage-card small,
+  .lineage-current time {
+    @apply text-xs text-muted;
+  }
+
+  .lineage-card svg,
+  .lineage-current svg {
+    @apply shrink-0 text-accent;
+  }
+
+  .lineage-card svg.lineage-open {
+    @apply ms-auto self-start text-muted;
+  }
+
+  .lineage-direction {
+    @apply mx-auto text-accent;
+  }
+
+  .lineage-gap {
+    @apply rounded border border-dashed border-rule bg-canvas px-2 py-1 text-center text-xs text-muted;
+  }
+
+  .lineage-join {
+    @apply block h-6 w-full fill-none stroke-accent;
+    stroke-width: 1.25px;
+  }
+
+  .lineage-flow:has(.lineage-origin a:is(:hover, :focus-visible))
+    .lineage-join
+    path:first-child,
+  .lineage-flow:has(
+      .lineage-inputs > .lineage-card a:is(:hover, :focus-visible)
+    )
+    .lineage-join
+    path:last-child {
+    @apply stroke-accent-solid;
+    stroke-width: 2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .lineage-join path {
+      transition:
+        stroke-width 140ms ease,
+        stroke 140ms ease;
+    }
+  }
+
+  .lineage-current {
+    @apply justify-center rounded-md border border-accent-border bg-accent-bg text-accent-ink;
+  }
+
+  .lineage-uses {
+    @apply mt-3 grid gap-2 rounded-md border border-rule bg-surface p-2.5;
+  }
+
+  .lineage-uses[data-linked="true"] {
+    @apply relative mt-5;
+  }
+
+  .lineage-uses[data-linked="true"]::before {
+    content: "";
+    @apply absolute bottom-full left-1/2 h-5 border-s border-accent;
+  }
+
+  .lineage-uses h5 {
+    @apply text-xs font-semibold;
+  }
+
+  .lineage-use-list {
+    @apply divide-y divide-rule;
+  }
+
+  .lineage-use-list > li {
+    @apply py-2 first:pt-0 last:pb-0;
   }
 
   .memory-wording {

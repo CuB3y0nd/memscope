@@ -11,6 +11,24 @@
     @apply grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 px-4 py-3.5 text-sm text-muted;
   }
 
+  .dashboard-metric-loading {
+    @apply flex h-21 flex-col items-start gap-2 px-4 py-3.5;
+  }
+
+  .dashboard-metric-loading::before,
+  .dashboard-metric-loading::after {
+    content: "";
+    @apply rounded bg-subtle;
+  }
+
+  .dashboard-metric-loading::before {
+    @apply h-3 w-24 max-w-full;
+  }
+
+  .dashboard-metric-loading::after {
+    @apply h-6 w-12;
+  }
+
   .dashboard-metric > svg:first-child {
     @apply row-start-1 text-accent;
   }
@@ -184,6 +202,31 @@
     @apply grid flex-1 grid-cols-[2.125rem_minmax(0,1fr)] px-3 pt-2 pb-3 sm:pe-4;
   }
 
+  .chart-loading {
+    @apply grid min-h-[23rem] content-start gap-7 p-4;
+  }
+
+  .chart-loading-metrics {
+    @apply flex gap-5;
+  }
+
+  .chart-loading-metrics span {
+    @apply h-9 w-20 rounded bg-subtle;
+  }
+
+  .chart-loading-plot {
+    @apply min-h-44 rounded border-b border-rule;
+    background: repeating-linear-gradient(
+      to bottom,
+      var(--ms-rule) 0 1px,
+      transparent 1px 25%
+    );
+  }
+
+  .chart-loading[data-kind="usage"] .chart-loading-plot {
+    @apply mt-8;
+  }
+
   .chart-axis {
     @apply relative mb-7 text-xs text-muted tabular-nums;
   }
@@ -197,7 +240,7 @@
   }
 
   .chart-plot svg {
-    @apply absolute inset-0 h-full w-full overflow-visible;
+    @apply absolute inset-0 h-full w-full overflow-hidden;
   }
 
   .chart-rule {
@@ -250,7 +293,7 @@
   }
 
   .chart-grid {
-    @apply relative flex min-w-0 flex-col pb-7;
+    @apply relative isolate flex min-w-0 flex-col pb-7;
   }
 
   .chart-targets {

@@ -233,6 +233,10 @@ test("follows extraction through a confirmed write and back to the operation", a
   await expect(
     detail.getByText("The notebook is in the east locker.", { exact: true }),
   ).toBeVisible();
+  const history = detail.getByRole("region", { name: "Memory history" });
+  await expect(
+    history.getByRole("link", { name: "Open source extraction" }),
+  ).toHaveAttribute("aria-description", "Supplied the write");
   await detail.getByRole("link", { name: "Open capture event" }).click();
   const preparation = page.waitForRequest((request) =>
     request.url().endsWith("/v1/checks/prepare"),
@@ -354,6 +358,7 @@ test("traces ordered duplicate recall and submitted context to the exact version
   ).toBeVisible();
   await expect(
     detail
+      .getByRole("region", { name: "Memory history" })
       .getByRole("region", { name: "Recorded uses" })
       .getByRole("link", { name: "Open submitted context" })
       .first(),
@@ -570,6 +575,7 @@ test("opens a verified previous version from the updated record", async ({
   await expect(
     history.getByRole("list", { name: "Verified version history" }),
   ).toBeVisible();
+  await expect(history.locator(".lineage-join path")).toHaveCount(2);
   await history
     .getByRole("button", { name: "Compare version wording" })
     .click();

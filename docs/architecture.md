@@ -280,10 +280,11 @@ approval, a confirmed write, and independent checks of the edited state appear
 as separate states. Only the separately authorized repair decision can apply
 the exact edit.
 
-The shared Inspector opens the memory's verified predecessor, supplying
-extraction, related writes from that extraction, and recorded model uses.
-Each hop is an authorized evidence link. It stops at unverified relationships.
-Open a write from Memory Activity to follow its version history. The timeline
+Open a write from Memory Activity, then its observed version, to see the
+provenance graph in the Inspector. The source extraction leads to the capture
+event, and the verified predecessor joins as a separate branch. The selected
+version connects to recorded model uses where the Journal has verified the
+relationship. Each recorded node links to authorized evidence. The timeline
 distinguishes business reference time, backend times, and Journal receipt.
 
 Settings opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Settings automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.

@@ -1,15 +1,9 @@
 import { Disclosure } from "../../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { readJournal } from "../../journal/client";
-import {
-  memoryHead,
-  memoryUses,
-  type Version,
-} from "../../journal/evidence/memory";
-import { capturedEvent, capturedRun } from "../../journal/evidence/references";
+import { memoryHead, type Version } from "../../journal/evidence/memory";
+import { capturedEvent } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
 import { MemoryLineage } from "./memory-lineage";
 
@@ -102,74 +96,6 @@ export function MemoryDetail({ version }: { version: Version }) {
           </>
         )}
       </section>
-      <RecordedUses id={version.version_id} />
     </div>
-  );
-}
-
-function RecordedUses({ id }: { id: string }) {
-  const [cursor, setCursor] = useState<string>();
-  const uses = useQuery({
-    queryKey: ["uses", id, cursor],
-    queryFn: ({ signal }) => {
-      const args = new URLSearchParams({ limit: "8" });
-      if (cursor !== undefined) args.set("after", cursor);
-      return readJournal(
-        `memory-versions/${encodeURIComponent(id)}/uses?${args.toString()}`,
-        memoryUses,
-        signal,
-      );
-    },
-  });
-
-  return (
-    <section aria-label="Recorded uses">
-      <h4>Recorded uses</h4>
-      {uses.isPending && <Loading>Loading recorded uses…</Loading>}
-      {uses.isError && <ReadError error={uses.error} />}
-      {uses.isSuccess && (
-        <>
-          {uses.data.uses.length === 0 && (
-            <p className="text-muted">
-              No verified uses are linked to this version.
-            </p>
-          )}
-          <ul className="reference-list">
-            {uses.data.uses.map((use) => (
-              <li key={`${use.source_id}/${use.context_event_id}`}>
-                <p className="text-muted">
-                  <ReceiptTime value={use.received_at} />
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  <EvidenceLink
-                    reference={capturedRun(use.source_id, use.run_id)}
-                  >
-                    Open run
-                  </EvidenceLink>
-                  <EvidenceLink
-                    reference={capturedEvent(
-                      use.source_id,
-                      use.context_event_id,
-                    )}
-                  >
-                    Open submitted context
-                  </EvidenceLink>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {uses.data.next_cursor && (
-            <button
-              className="button"
-              onClick={() => {
-                setCursor(uses.data.next_cursor ?? undefined);
-              }}
-            >
-              Older uses
-            </button>
-          )}
-        </>
-      )}
-    </section>
   );
 }
