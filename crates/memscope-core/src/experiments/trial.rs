@@ -74,7 +74,7 @@ impl Judgment {
             .iter()
             .any(|value| value.trim().is_empty())
         {
-            reasons.push(Stop::Inconclusive);
+            reasons.push(Stop::TaskReviewInconclusive);
         }
         reasons
     }

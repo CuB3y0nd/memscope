@@ -18,14 +18,16 @@ _REVIEW = (
     "Verify the cited discrepancy in the finding against the source and stored memory. "
     "The affected task must test that discrepancy. Other differences do not qualify. "
     "When the source leaves the disputed fact unknown, a supported answer can say so. "
-    "The normal task must name the subject and ask for one useful fact already supported "
-    "by both the source and the same stored memory. Quote that fact from each. "
+    "The normal task must identify the subject using an anchor that both the source "
+    "and the stored memory support. A shared anchor is allowed when it leaves the "
+    "answer open. Ask for a separate retained fact and quote it from both texts. "
     "The expected normal answer must be correct before any edit. Reject a normal task "
     "if it also tests or assumes any disputed fact, or if it can pass without the retained fact. "
     "Reject either task if it hints at the answer, supplies a disputed value, invites the "
     "error, mentions the test or requires facts missing from the source. "
     "Set revisable only when the same evidence can support a better task pair. "
     "In at most 512 UTF-8 bytes, state the rejection reason or what to fix. "
+    "Check any suggested wording against the same requirements before returning it. "
     "Reject uncertain pairs. On rejection leave all three "
     "criteria empty. Otherwise specify brief independent pass criteria from the "
     "source alone. The state criterion must cover the corrected fact and the "
@@ -36,12 +38,11 @@ _REVIEW = (
     "Allow faithful paraphrases."
 )
 _FLAGS = ("neutral", "independent_control", "supported")
-_CRITERIA = (
-    "basis",
-    "state_reference",
+_ANSWER_CRITERIA = (
     "affected_expectation",
     "normal_expectation",
 )
+_CRITERIA = ("basis", "state_reference", *_ANSWER_CRITERIA)
 _SCHEMA = object_schema(
     {
         **{key: {"type": "boolean"} for key in _FLAGS},
@@ -73,7 +74,7 @@ def finding_for_write(
 
 
 def _qualify_review(review: Row, source: str, memory: str) -> Row:
-    """Check the private control citations before admitting the existing review."""
+    """Check the control citations and freeze the context for answer grading."""
     decision = {key: review[key] for key in (*_FLAGS, *_CRITERIA, "revisable")}
     approved = all(decision[key] is True for key in _FLAGS)
     evidence = review.get("normal_evidence")
@@ -92,6 +93,16 @@ def _qualify_review(review: Row, source: str, memory: str) -> Row:
                 decision["basis"] = (
                     "The normal task lacks a verifiable retained fact in both "
                     "the source and the original stored memory."
+                )
+    if approved and decision["independent_control"] is True:
+        # Keep the required answer narrow while giving the blind reviewer the
+        # same source for evaluating any other claims the answer makes.
+        for field in _ANSWER_CRITERIA:
+            expectation = text(decision[field])
+            if expectation.strip():
+                decision[field] = (
+                    f"Required answer:\n{expectation}\n\n"
+                    f"Verified source for additional claims:\n{source}"
                 )
     return decision
 

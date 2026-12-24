@@ -9,8 +9,9 @@ import { readJournal } from "../../journal/client";
 import { findingPath } from "../../journal/evidence/finding";
 import { overview, type OverviewData } from "../../journal/overview";
 import { SelectField } from "../../ui/select-field";
-import { ReadError } from "../../ui/status";
+import { Loading, ReadError } from "../../ui/status";
 import { comparisonWorkflow, findingWorkflow } from "../findings/status";
+import { ChartLoading } from "./chart-loading";
 import { CheckChart } from "./check-chart";
 import { DayResults } from "./day-results";
 import { count, duration } from "./format";
@@ -33,11 +34,19 @@ export function Overview() {
     },
     placeholderData: keepPreviousData,
   });
+  const activity = data.isSuccess ? data.data : undefined;
 
   return (
     <div className="dashboard">
       {data.isError && <ReadError error={data.error} />}
-      {data.isSuccess && <Metrics data={data.data} />}
+      {activity && <Metrics data={activity} />}
+      {data.isPending && (
+        <div className="dashboard-metrics" aria-hidden="true">
+          {Array.from({ length: 3 }, (_, index) => (
+            <div className="surface dashboard-metric-loading" key={index} />
+          ))}
+        </div>
+      )}
       <section
         className="dashboard-analytics"
         aria-labelledby="recorded-activity"
@@ -57,27 +66,33 @@ export function Overview() {
             ]}
           />
         </header>
-        {data.isSuccess && (
+        {data.isPending && <Loading>Reading recorded activity…</Loading>}
+        {!data.isError && (
           <>
             <div className="analytics-charts">
               <section
                 className="surface dashboard-chart check-chart"
                 aria-labelledby="outcome-title"
+                aria-busy={!activity}
                 ref={checkChart}
               >
                 <header className="section-head">
                   <h3 id="outcome-title">Outcome</h3>
                 </header>
-                <CheckChart
-                  key={data.data.days.length}
-                  days={data.data.days}
-                  selected={selected}
-                  details={details}
-                  select={(date) => {
-                    setSelected(date === selected ? undefined : date);
-                  }}
-                />
-                {data.data.capture_gaps_reported && (
+                {activity ? (
+                  <CheckChart
+                    key={activity.days.length}
+                    days={activity.days}
+                    selected={selected}
+                    details={details}
+                    select={(date) => {
+                      setSelected(date === selected ? undefined : date);
+                    }}
+                  />
+                ) : (
+                  <ChartLoading kind="outcome" />
+                )}
+                {activity?.capture_gaps_reported && (
                   <footer className="dashboard-coverage">
                     <CircleAlert size={14} aria-hidden="true" />
                     <Link
@@ -90,9 +105,10 @@ export function Overview() {
                   </footer>
                 )}
               </section>
-              <div id={details} className="analytics-day" hidden={!selected}>
+              <div id={details} className="analytics-detail" hidden={!selected}>
                 {selected && (
                   <DayResults
+                    key={selected}
                     day={selected}
                     zone={zone}
                     close={() => {
@@ -106,14 +122,14 @@ export function Overview() {
                   />
                 )}
               </div>
-              <UsageChart key={data.data.days.length} usage={data.data.usage} />
+              <UsageChart key={activity?.days.length} usage={activity?.usage} />
             </div>
-            <UseTiming uses={data.data.use_timing} />
+            {activity && <UseTiming uses={activity.use_timing} />}
           </>
         )}
       </section>
       <div className="dashboard-work">
-        <Priority data={data.isSuccess ? data.data : undefined} />
+        <Priority data={activity} />
         <RecentTasks />
       </div>
     </div>

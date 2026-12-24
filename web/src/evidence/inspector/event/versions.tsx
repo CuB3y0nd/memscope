@@ -25,7 +25,7 @@ export function VersionLinks({
               {version.text ?? "Content is unavailable."}
             </p>
             <EvidenceLink reference={capturedMemory(version.version_id)}>
-              Open observed version
+              Lineage Graph
             </EvidenceLink>
           </li>
         ))}

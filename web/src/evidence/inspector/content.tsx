@@ -7,6 +7,7 @@ import {
 } from "../../journal/evidence/content";
 import type { CapturedText } from "../../journal/evidence/schema";
 import { Loading, ReadError, Unknown } from "../../ui/status";
+import { RecordViewer } from "./record-viewer";
 
 /** Keep a routing alias distinct from the identity of the serving model. */
 export function RequestedModel({ name }: { name: string | null | undefined }) {
@@ -23,10 +24,25 @@ export function RecordedText({ text }: { text: string | undefined | null }) {
   if (text === null) return <Unknown>Content is unavailable.</Unknown>;
   if (text === undefined) return <Unknown>Content was not observed.</Unknown>;
   if (!text) return <p className="text-muted">Empty.</p>;
+  let value: unknown;
+  if (/^\s*[[{]/u.test(text)) {
+    try {
+      value = JSON.parse(text);
+    } catch {
+      // A captured preview or one content part can end inside a value.
+    }
+  }
+  if (value && typeof value === "object")
+    return <RecordViewer value={value} original={text} />;
   return (
-    <pre className="recorded-text" aria-label="Recorded content" tabIndex={0}>
-      <code>{text}</code>
-    </pre>
+    <div
+      className="recorded-prose"
+      aria-label="Recorded content"
+      role="region"
+      tabIndex={0}
+    >
+      {text}
+    </div>
   );
 }
 

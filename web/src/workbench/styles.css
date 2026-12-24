@@ -87,12 +87,16 @@
     @apply max-w-[72ch] text-base leading-relaxed wrap-anywhere whitespace-pre-line;
   }
 
-  .finding-trace-grid {
-    @apply grid min-w-0 items-start gap-4;
+  .finding-write-trace {
+    @apply grid min-w-0 gap-6;
   }
 
-  .finding-trace-grid > section {
-    @apply border-t border-rule pt-3;
+  .finding-write-trace .lineage-node {
+    @apply content-start gap-1.5 p-3 text-sm;
+  }
+
+  .finding-write-trace .lineage-node[data-kind="gap"] {
+    @apply border-dashed bg-subtle;
   }
 
   .finding-case .evidence-quotes[data-layout="columns"] {
@@ -104,12 +108,9 @@
   }
 
   @container finding (min-width: 38rem) {
-    .finding-trace-grid[data-usage="true"] {
-      @apply grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)];
-    }
-
-    .finding-trace-grid > section {
-      @apply border-s border-t-0 ps-5 pt-0;
+    .finding-write-trace {
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
     }
 
     .finding-case .evidence-quotes[data-layout="columns"] {

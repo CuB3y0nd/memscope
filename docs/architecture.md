@@ -263,9 +263,11 @@ reason with the affected approved task from the public proposal. The private
 review notes and expectations retain their review scope.
 
 Overview groups recorded check outcomes and Codex usage by local calendar
-day. The usage chart compares estimated Credits and reference USD. Budget
-enforcement uses attributed receipts. Analyst turn duration describes provider
-work. The submitted request link is available for exact reviewed versions.
+day. Selecting a day opens a compact list of recorded checks below the chart
+area. Each row opens the original decision in the Inspector. The usage chart
+compares estimated Credits and reference USD. Budget enforcement uses
+attributed receipts. Analyst turn duration describes provider work. The
+submitted request link is available for exact reviewed versions.
 The dashboard timeline compares a Finding decision with Journal receipt of
 that request. Live warning lead time requires the separate trusted timing
 protocol. [Timing and cost evaluation](research/memory-debugging-experiment.md#time-the-products-first-verified-warning)
@@ -273,15 +275,36 @@ protocol. [Timing and cost evaluation](research/memory-debugging-experiment.md#t
 A published **Repair Experiment** shows the exact memory change and both
 answers to the same task where the owner shared them. Answers render Markdown
 without loading remote media. Tabs switch between the affected task, normal
-task, and independent checks. Each copy shows its recorded outcome. Fresh
-target observations are accessible on the same page. Only the separately
-authorized repair decision can apply the exact edit.
+task, and independent checks. Each copy shows its recorded outcome. Repair
+approval, a confirmed write, and independent checks of the edited state appear
+as separate states. Only the separately authorized repair decision can apply
+the exact edit.
 
-The shared Inspector opens the memory's verified predecessor, supplying
-extraction, related writes from that extraction, and recorded model uses.
-Each hop is an authorized evidence link. It stops at unverified relationships.
-Open a write from Memory Activity to follow its version history. The timeline
-distinguishes business reference time, backend times, and Journal receipt.
+The Inspector opens a lineage graph with a current write in Memory Activity.
+Separate connectors represent verified version changes, extraction outputs,
+and model use. A dashed connection leads to snapshot or deletion evidence for
+the same native record. This connection leaves native version order unknown.
+The graph pages verified model requests and groups each page by session. Task
+previews show the recorded question and answer when available. Use evidence
+establishes model input. Demonstrating an effect on the answer requires
+independent verification.
+
+A write Finding shows the checked source and memory in a compact lineage
+graph. Source links preserve the Finding's saved evidence boundary. The graph
+links to a model request when that Finding has verified use evidence.
+Current Findings can also open the full graph for the exact written version.
+
+Select **Explore** to open a node's subgraph.
+Extraction expands into recorded inputs and linked writes. Model use expands
+into exact recall positions, submitted memory, and the recorded task result.
+A recall can open its ordered candidates. Use the back control to return to
+the parent graph. Each step keeps the same Inspector selection.
+
+Event Data shows structured fields and raw payload for the selected timeline
+event. A memory version opens its exact capture event. Run and check summaries
+link to their underlying observations. Captured prose uses a readable text
+view. The timeline distinguishes business reference time, backend times, and
+Journal receipt.
 
 Settings opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Settings automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
 

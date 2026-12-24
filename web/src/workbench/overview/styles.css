@@ -11,6 +11,24 @@
     @apply grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 px-4 py-3.5 text-sm text-muted;
   }
 
+  .dashboard-metric-loading {
+    @apply flex h-21 flex-col items-start gap-2 px-4 py-3.5;
+  }
+
+  .dashboard-metric-loading::before,
+  .dashboard-metric-loading::after {
+    content: "";
+    @apply rounded bg-subtle;
+  }
+
+  .dashboard-metric-loading::before {
+    @apply h-3 w-24 max-w-full;
+  }
+
+  .dashboard-metric-loading::after {
+    @apply h-6 w-12;
+  }
+
   .dashboard-metric > svg:first-child {
     @apply row-start-1 text-accent;
   }
@@ -41,11 +59,7 @@
 
   .dashboard-work,
   .analytics-charts {
-    @apply grid min-w-0 gap-4 min-[1020px]:grid-cols-2;
-  }
-
-  .dashboard-work {
-    @apply items-start;
+    @apply grid min-w-0 items-start gap-4 min-[1020px]:grid-cols-2;
   }
 
   .dashboard-analytics {
@@ -53,9 +67,16 @@
   }
 
   @media (min-width: 1020px) {
-    .analytics-day {
-      grid-row: 2;
-      grid-column: 1 / -1;
+    .analytics-charts > .usage-chart {
+      @apply col-start-2 row-start-1;
+    }
+
+    .analytics-charts:has(.usage-chart .chart-area) > .dashboard-chart {
+      @apply flex flex-col self-stretch;
+    }
+
+    .analytics-detail {
+      @apply col-span-full row-start-2;
     }
   }
 
@@ -108,8 +129,7 @@
     @apply grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-2.5;
   }
 
-  .dashboard-chart,
-  .chart-checks {
+  .dashboard-chart {
     container: check-chart / inline-size;
   }
 
@@ -179,11 +199,36 @@
   }
 
   .chart-area {
-    @apply grid grid-cols-[2.125rem_minmax(0,1fr)] px-3 pt-2 pb-3 sm:pe-4;
+    @apply grid flex-1 grid-cols-[2.125rem_minmax(0,1fr)] px-3 pt-2 pb-3 sm:pe-4;
+  }
+
+  .chart-loading {
+    @apply grid min-h-[23rem] content-start gap-7 p-4;
+  }
+
+  .chart-loading-metrics {
+    @apply flex gap-5;
+  }
+
+  .chart-loading-metrics span {
+    @apply h-9 w-20 rounded bg-subtle;
+  }
+
+  .chart-loading-plot {
+    @apply min-h-44 rounded border-b border-rule;
+    background: repeating-linear-gradient(
+      to bottom,
+      var(--ms-rule) 0 1px,
+      transparent 1px 25%
+    );
+  }
+
+  .chart-loading[data-kind="usage"] .chart-loading-plot {
+    @apply mt-8;
   }
 
   .chart-axis {
-    @apply relative h-[10.625rem] text-xs text-muted tabular-nums;
+    @apply relative mb-7 text-xs text-muted tabular-nums;
   }
 
   .chart-axis span {
@@ -191,11 +236,11 @@
   }
 
   .chart-plot {
-    @apply pointer-events-none relative z-1 h-[10.625rem];
+    @apply pointer-events-none relative z-1 min-h-[10.625rem] flex-1;
   }
 
   .chart-plot svg {
-    @apply block h-full w-full overflow-visible;
+    @apply absolute inset-0 h-full w-full overflow-hidden;
   }
 
   .chart-rule {
@@ -248,7 +293,7 @@
   }
 
   .chart-grid {
-    @apply relative min-w-0 pb-7;
+    @apply relative isolate flex min-w-0 flex-col pb-7;
   }
 
   .chart-targets {
@@ -285,16 +330,25 @@
     @apply bg-accent-solid;
   }
 
+  .chart-checks {
+    container: check-list / inline-size;
+  }
+
+  .chart-checks .section-head {
+    @apply min-h-0 bg-subtle py-1.5;
+  }
+
   .chart-checks .section-head h3 {
     @apply text-sm font-semibold;
   }
 
   .chart-check-list {
-    @apply divide-y divide-rule;
+    @apply max-h-48 divide-y divide-rule overflow-y-auto;
+    scrollbar-width: none;
   }
 
   .chart-check-list .evidence-row {
-    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 text-sm;
+    @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-sm;
   }
 
   .chart-check-list .evidence-row[data-selected="true"] {
@@ -324,7 +378,7 @@
   }
 
   .chart-more {
-    @apply mx-4 my-3;
+    @apply mx-4 my-2;
   }
 
   .chart-headline {
@@ -412,7 +466,7 @@
     @apply mt-1 tabular-nums;
   }
 
-  @container check-chart (min-width: 32rem) {
+  @container check-list (min-width: 32rem) {
     .chart-check-list .evidence-row {
       @apply grid-cols-[minmax(0,1fr)_auto_auto] gap-x-6;
     }
@@ -444,7 +498,7 @@
     }
 
     .usage-chart .chart-headline {
-      @apply grid grid-cols-3 items-end gap-x-3;
+      @apply grid grid-cols-2 items-end gap-x-3;
     }
   }
 

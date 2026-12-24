@@ -192,10 +192,7 @@ test("browses activity and literal memory search from the Overview", async ({
   expect(page.url()).not.toContain("WEST");
   const matches = page.getByRole("region", { name: "Memory search results" });
   await expect(matches.locator("mark").first()).toHaveText("west");
-  await matches
-    .getByRole("link", { name: "Open observed version" })
-    .first()
-    .click();
+  await matches.getByRole("link", { name: "Lineage Graph" }).first().click();
   await expect(
     inspector(page).getByRole("heading", { name: "Observed version" }),
   ).toBeVisible();

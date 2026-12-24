@@ -26,7 +26,7 @@ _ASSETS = {
     "/desk.js": ("desk.js", "text/javascript"),
     "/desk.css": ("desk.css", "text/css"),
 }
-_EXERCISES = ("returns", "disclosure", "dispatch")
+_EXERCISES = ("disclosure", "dispatch")
 
 
 @lru_cache(maxsize=128)

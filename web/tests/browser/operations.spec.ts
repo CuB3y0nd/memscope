@@ -143,12 +143,33 @@ test("shows attributable Codex cost and timing on Overview", async ({
     headers: { Authorization: `Bearer ${sdk.token}` },
   });
   expect(connection.status()).toBe(200);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    /\/v1\/overview\?/,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await page.goto(baseUrl);
   await signIn(page);
   const panel = page.getByRole("region", { name: "Usage", exact: true });
+  try {
+    await expect(panel).toHaveAttribute("aria-busy", "true");
+    await expect(panel.locator(".chart-loading-plot")).toBeVisible();
+    await expect(panel.locator(".chart-plot svg")).toHaveCount(0);
+  } finally {
+    release();
+  }
   await expect(
     panel.getByText("Estimated Codex Credits", { exact: true }),
   ).toBeVisible();
+  await expect(panel.getByText("Median Analyst Turn")).toHaveCount(0);
+  await expect(panel).toHaveAttribute("aria-busy", "false");
   const query = new URLSearchParams({
     zone: await page.evaluate(
       () => Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -198,6 +219,9 @@ test("shows attributable Codex cost and timing on Overview", async ({
   );
   await panel.getByRole("button", { name: "Usage Details" }).click();
   const details = page.getByRole("dialog", { name: "Usage Details" });
+  await expect(details.getByText("Median Turn", { exact: true })).toHaveCount(
+    2,
+  );
   await expect(details.getByText("1 min", { exact: true })).toBeVisible();
   await expect(details.getByText("≥10,002", { exact: true })).toBeVisible();
   await expect(details.getByText("Local", { exact: false })).toHaveCount(0);

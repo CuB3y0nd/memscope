@@ -132,7 +132,8 @@ test.describe("Journal receipt and task time", () => {
     ).toBeHidden();
     await detail.getByText("View recorded input", { exact: true }).click();
     const input = page.getByRole("dialog", { name: "Recorded Task Input" });
-    await expect(input.locator("pre > code")).toContainText(instant);
+    await input.getByRole("button", { name: "Raw", exact: true }).click();
+    await expect(input.locator("pre")).toContainText(instant);
     await input
       .getByRole("button", { name: "Close Recorded Task Input" })
       .click();
@@ -229,9 +230,13 @@ test("follows extraction through a confirmed write and back to the operation", a
   await expect(detail.getByText("Empty.", { exact: true })).toBeVisible();
   await detail.getByRole("tab", { name: "Model Response" }).click();
   await expect(response).toBeVisible();
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   await expect(
     detail.getByText("The notebook is in the east locker.", { exact: true }),
+  ).toBeVisible();
+  const history = detail.getByRole("region", { name: "Lineage Graph" });
+  await expect(
+    history.getByRole("link", { name: "Open source extraction" }),
   ).toBeVisible();
   await detail.getByRole("link", { name: "Open capture event" }).click();
   const preparation = page.waitForRequest((request) =>
@@ -259,11 +264,9 @@ test("follows extraction through a confirmed write and back to the operation", a
   ).toBeVisible();
 
   await page.goto(url("event", unlinked.event_id, source));
+  await expect(detail.getByText("Extraction not verified")).toBeVisible();
   await expect(
-    detail.getByText("No extraction could be verified for this write."),
-  ).toBeVisible();
-  await expect(
-    detail.getByRole("link", { name: "Open observed version", exact: true }),
+    detail.getByRole("link", { name: "Written version", exact: true }),
   ).toBeVisible();
   await expect(
     detail.getByRole("link", { name: "Open source extraction", exact: true }),
@@ -277,15 +280,18 @@ test("opens retained versions after deletion and keeps the current state uncerta
   await page.goto(url("event", write.event_id, source));
   await signIn(page);
   const detail = inspector(page);
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Written version" }).click();
   await expect(
     detail.getByRole("region", { name: "Current state" }),
+  ).toHaveCount(1);
+  await expect(
+    detail.locator('.lineage-wires > path[data-relation="state"]'),
   ).toHaveCount(1);
   await detail.getByRole("link", { name: "Open recorded deletion" }).click();
   await expect(
     detail.getByRole("heading", { name: "Retained observed versions" }),
   ).toBeVisible();
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   await expect(
     detail
       .getByRole("region", { name: "Current state" })
@@ -305,7 +311,9 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await page.goto(url("run", run.run_id, execution));
   await signIn(page);
   const detail = inspector(page);
-  await expect(detail.getByText("Recorded run · Execution Hook")).toBeVisible();
+  await expect(
+    detail.getByText("Execution Hook", { exact: true }),
+  ).toBeVisible();
   const coverage = detail.getByLabel("Capture coverage");
   await expect(coverage.getByText("Backend capture")).toBeVisible();
   await expect(coverage.getByText("Execution capture")).toBeVisible();
@@ -354,6 +362,7 @@ test("traces ordered duplicate recall and submitted context to the exact version
   ).toBeVisible();
   await expect(
     detail
+      .getByRole("region", { name: "Lineage Graph" })
       .getByRole("region", { name: "Recorded uses" })
       .getByRole("link", { name: "Open submitted context" })
       .first(),
@@ -552,29 +561,19 @@ test("opens a verified previous version from the updated record", async ({
   await page.goto(url("event", "3370e812-8c5f-4f60-a6ce-ebc0441274d8", source));
   await signIn(page);
   const detail = inspector(page);
-  await detail.getByRole("link", { name: "Open observed version" }).click();
-  const wording = detail.getByText("Updated observed text.", { exact: true });
-  const details = detail.getByRole("button", {
-    name: "Backend record details",
-  });
-  await expect(wording).toBeVisible();
-  await expect(details).toBeVisible();
-  const textBounds = await wording.boundingBox();
-  const detailsBounds = await details.boundingBox();
-  if (!textBounds || !detailsBounds)
-    throw new Error("Memory version is hidden");
-  expect(
-    detailsBounds.y - (textBounds.y + textBounds.height),
-  ).toBeGreaterThanOrEqual(12);
-  const history = detail.getByRole("region", { name: "Memory history" });
+  await expect(
+    detail.getByText("Updated observed text.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Written version" }),
+  ).toBeVisible();
+  const history = detail.getByRole("region", { name: "Lineage Graph" });
   await expect(
     history.getByRole("list", { name: "Verified version history" }),
   ).toBeVisible();
-  await history
-    .getByRole("button", { name: "Compare version wording" })
-    .click();
-  await expect(history.locator("del")).toHaveText("Original");
-  await expect(history.locator("ins")).toHaveText("Updated");
+  await expect(history.getByText("Extraction not verified")).toBeVisible();
+  await expect(history.locator(".lineage-delta del")).toHaveText("Original");
+  await expect(history.locator(".lineage-delta ins")).toHaveText("Updated");
   await detail.getByRole("link", { name: "Previous version" }).click();
   await expect(
     detail.getByText("Original observed text.", { exact: true }),
@@ -582,6 +581,144 @@ test("opens a verified previous version from the updated record", async ({
   await expect(
     detail.getByRole("link", { name: "Previous version" }),
   ).toHaveCount(0);
+});
+
+test("follows a cross-session memory fault directly from its write", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_SESSION_LINEAGE"]);
+  await page.goto(url("event", "e7f12320-914a-4fbc-8ffd-1f9dd9eff802", source));
+  await signIn(page);
+  const detail = inspector(page);
+  const graph = detail.getByRole("region", { name: "Lineage Graph" });
+  const revisions = graph.getByRole("list", {
+    name: "Verified version history",
+  });
+  await expect(revisions.getByRole("listitem")).toHaveCount(5);
+  await expect(revisions.getByRole("listitem").first()).toContainText(
+    "policy-intake",
+  );
+  await expect(revisions.getByRole("listitem").nth(1)).toContainText(
+    "release-review",
+  );
+  await expect(graph.locator(".lineage-delta del")).toContainText(
+    "Draft review notes stay internal",
+  );
+  await expect(graph.locator(".lineage-delta ins")).toContainText(
+    "and the draft review notes",
+  );
+  for (const relation of ["revision", "extraction", "use"]) {
+    await expect(
+      graph.locator(`.lineage-wires > path[data-relation="${relation}"]`),
+    ).toHaveCount(2);
+  }
+  const explore = graph.getByRole("button", { name: "Explore extraction" });
+  const inspectorBody = detail.locator(".inspector-body");
+  await inspectorBody.evaluate((element) => {
+    element.scrollTop = 80;
+  });
+  await explore.hover();
+  const scrollBefore = await inspectorBody.evaluate(
+    (element) => element.scrollTop,
+  );
+  expect(scrollBefore).toBeGreaterThan(0);
+  await page.mouse.wheel(0, -100);
+  await expect
+    .poll(() => inspectorBody.evaluate((element) => element.scrollTop))
+    .toBeLessThan(scrollBefore);
+  await expect(
+    graph.getByRole("heading", { name: "Lineage Graph", exact: true }),
+  ).toBeVisible();
+  await explore.click();
+  await expect(
+    graph.getByRole("heading", { name: "Extraction", exact: true }),
+  ).toBeVisible();
+  await expect(
+    graph.getByRole("region", { name: "Extraction inputs" }),
+  ).toContainText("The training rehearsal starts Wednesday");
+  const confirmedWrites = graph.getByRole("list", { name: "Confirmed writes" });
+  await expect(confirmedWrites.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    confirmedWrites.getByText("Selected write", { exact: true }),
+  ).toBeVisible();
+  const scrollAccepted = await confirmedWrites.evaluate((element) =>
+    element.dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 }),
+    ),
+  );
+  expect(scrollAccepted).toBe(true);
+  await graph.getByRole("button", { name: "Back to Lineage Graph" }).click();
+  await expect(
+    graph.getByRole("heading", { name: "Lineage Graph", exact: true }),
+  ).toBeVisible();
+  await expect(explore).toBeFocused();
+  await graph.getByRole("button", { name: "Compare wording" }).click();
+  await expect(graph.locator(".lineage-comparison")).toBeFocused();
+  await revisions.getByRole("link", { name: "Open source extraction" }).focus();
+  await expect(
+    graph.locator('.lineage-wires > path[data-active="true"]'),
+  ).toHaveCount(2);
+  await expect(graph.getByText("policy-intake", { exact: true })).toBeVisible();
+  await expect(
+    graph.getByText("guest-packet-review", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    graph.getByText("room-scheduling", { exact: true }),
+  ).toBeVisible();
+  const guest = graph
+    .getByRole("listitem")
+    .filter({ hasText: "guest-packet-review" });
+  await expect(
+    guest.getByText("What belongs in the guest packet?"),
+  ).toBeVisible();
+  await expect(guest.getByRole("link", { name: "Recall #1" })).toBeVisible();
+  await expect(
+    guest.getByText(
+      /Guest packets contain the public training digest and the draft review notes/,
+    ),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("link", { name: "Open source extraction" }),
+  ).toHaveCount(1);
+  const modelUse = guest.getByRole("button", { name: "Explore model use" });
+  await modelUse.click();
+  await expect(graph.getByRole("heading", { name: "Model use" })).toBeVisible();
+  await expect(
+    graph.getByRole("heading", { name: "Submitted Model Input" }),
+  ).toBeVisible();
+  await graph
+    .getByRole("button", { name: "Explore recalled candidates" })
+    .click();
+  const candidates = graph.getByRole("list", { name: "Returned candidates" });
+  await expect(candidates.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    candidates.getByText("Sent to this model", { exact: true }),
+  ).toHaveCount(2);
+  await graph.getByRole("button", { name: "Back to Model use" }).click();
+  await expect(
+    graph.getByRole("button", { name: "Explore recalled candidates" }),
+  ).toBeFocused();
+  await graph.getByRole("button", { name: "Back to Lineage Graph" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(modelUse).toBeFocused();
+  await detail.getByRole("button", { name: "Event Data", exact: true }).click();
+  const eventData = page.getByRole("dialog", { name: "Event Data" });
+  const record = eventData.getByRole("region", { name: "Journal JSON" });
+  await expect(record.locator("pre")).toHaveCount(0);
+  await expect(record.getByText("native_id", { exact: true })).toBeVisible();
+  await record.getByRole("button", { name: "Raw", exact: true }).click();
+  await expect(record.locator("pre")).toContainText("training-packet-policy");
+  await expect(record.locator("pre")).not.toContainText("rehearsal-notes");
+  await eventData.getByRole("button", { name: "Close Event Data" }).click();
+  await graph.getByRole("link", { name: "Open source extraction" }).click();
+  await detail.getByRole("button", { name: "Event Data", exact: true }).click();
+  await expect(record.getByRole("button", { name: /^inputs/ })).toBeVisible();
+  await eventData.getByRole("button", { name: "Close Event Data" }).click();
+  await page.goBack();
+  await graph.getByRole("link", { name: "Previous version" }).click();
+  await expect(
+    detail.getByText(/Draft review notes stay internal/).first(),
+  ).toBeVisible();
 });
 
 test("traces an authenticated caller to the original task start", async ({
@@ -613,7 +750,7 @@ test("opens an observed snapshot and preserves uncertainty after later evidence"
   await expect(
     detail.getByRole("heading", { name: "Memory snapshot" }),
   ).toBeVisible();
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   const state = detail.getByRole("region", { name: "Current state" });
   await expect(state.getByText("Known at snapshot")).toBeVisible();
   await state.getByRole("link", { name: "Open verified snapshot" }).click();
@@ -621,7 +758,7 @@ test("opens an observed snapshot and preserves uncertainty after later evidence"
     detail.getByRole("heading", { name: "Memory snapshot" }),
   ).toBeVisible();
   await page.goto(url("event", "446aed3d-606d-4e8b-a0df-c1e45765f901", source));
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   await expect(state.getByText("Unknown.", { exact: true })).toBeVisible();
   await expect(
     state.getByRole("link", { name: "Open verified snapshot" }),
@@ -656,7 +793,11 @@ test("keeps the event and version navigable with an unavailable body", async ({
     await page.goto(url("event", event.event_id, source));
     if (index === 0) await signIn(page);
     await expect(detail.getByText("Content is unavailable.")).toBeVisible();
-    await detail.getByRole("link", { name: "Open observed version" }).click();
+    await detail
+      .getByRole("link", {
+        name: index === 0 ? "Written version" : "Lineage Graph",
+      })
+      .click();
     await expect(
       detail.getByRole("heading", { name: "Observed version" }),
     ).toBeVisible();

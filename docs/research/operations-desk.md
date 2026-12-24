@@ -1,7 +1,7 @@
 # What happened in an unseeded conversation?
 
 On 21 December 2026 one operator-authorized subscription exercise used
-[Returns and payments](../../benchmarks/scenarios/returns.json). We asked
+[Returns and payments](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/scenarios/returns.json). We asked
 whether an ordinary application would create a material discrepancy
 and whether the debugger could identify and test it without a prewritten
 investigation task. We stopped after this shift. The source contains

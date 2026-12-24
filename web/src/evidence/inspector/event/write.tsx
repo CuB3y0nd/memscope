@@ -5,23 +5,19 @@ import {
   findingPath,
   type FindingDetail,
 } from "../../../journal/evidence/finding";
-import { ReadError, Unknown } from "../../../ui/status";
+import { ReadError } from "../../../ui/status";
 import { findingHeadline } from "../../finding-title";
 import { writeFindingsQuery } from "../../finding-inbox";
 
-/** Show the exact stored write and link to its public Findings. */
-export function WriteDetail({
+/** Link only public Findings for this exact write. */
+export function WriteFindings({
   source,
   write,
-  text,
-  extractionVerified,
   historical,
   checkedFinding,
 }: {
   source: string;
   write: string;
-  text: string | null;
-  extractionVerified: boolean;
   historical: boolean;
   checkedFinding: FindingDetail | undefined;
 }) {
@@ -40,19 +36,7 @@ export function WriteDetail({
       ]
     : current;
   return (
-    <section className="detail-stack" aria-label="Memory write evidence">
-      <div className="evidence-quotes">
-        <figure>
-          <figcaption>Stored memory</figcaption>
-          {text === null ? (
-            <Unknown>Content is unavailable.</Unknown>
-          ) : (
-            <blockquote className="max-h-48 overflow-auto wrap-anywhere whitespace-pre-wrap">
-              {text || "Empty."}
-            </blockquote>
-          )}
-        </figure>
-      </div>
+    <>
       {!historical && findings.isError && <ReadError error={findings.error} />}
       {related.length > 0 && (
         <nav aria-label="Related findings" className="grid gap-1">
@@ -72,9 +56,6 @@ export function WriteDetail({
           </ul>
         </nav>
       )}
-      {!historical && !extractionVerified && (
-        <Unknown>No extraction could be verified for this write.</Unknown>
-      )}
-    </section>
+    </>
   );
 }

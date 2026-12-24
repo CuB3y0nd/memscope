@@ -115,8 +115,26 @@ pub enum InvestigationStop {
     MissingControl,
     /// A proposed task needs information outside the source.
     UnsupportedTask,
-    /// Review or capture was insufficient for a verdict.
+    /// A complete pair of experiment results is unavailable.
     Inconclusive,
+    /// Independent task review did not establish the criteria for an experiment.
+    TaskReviewInconclusive,
+    /// The original copy's captured evidence is incomplete.
+    ControlCaptureIncomplete,
+    /// The edited copy's captured evidence is incomplete.
+    TreatmentCaptureIncomplete,
+    /// The original copy's memory state could not be verified.
+    ControlStateUndetermined,
+    /// The edited copy's memory state could not be verified.
+    TreatmentStateUndetermined,
+    /// The original copy's affected answer could not be verified.
+    ControlAffectedAnswerUndetermined,
+    /// The edited copy's affected answer could not be verified.
+    TreatmentAffectedAnswerUndetermined,
+    /// The original copy's normal answer is missing or could not be verified.
+    ControlNormalAnswerUndetermined,
+    /// The edited copy's normal answer is missing or could not be verified.
+    TreatmentNormalAnswerUndetermined,
     /// The original memory state did not fail the independent check.
     StateNotReproduced,
     /// The affected answer on the original already met the requirement.

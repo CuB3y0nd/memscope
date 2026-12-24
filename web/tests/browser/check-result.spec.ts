@@ -192,6 +192,7 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
     test.skip();
     return;
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(credentials().baseUrl);
   await signIn(page);
   const chart = page.getByRole("region", { name: "Outcome", exact: true });
@@ -214,6 +215,8 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   await columns.getByRole("button").first().focus();
   await page.keyboard.press("End");
   await expect(day).toBeFocused();
+  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  const usageBefore = await usage.boundingBox();
   const detailRead = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/v1/overview/checks",
   );
@@ -225,6 +228,30 @@ test("opens a persisted check from the Overview chart", async ({ page }) => {
   const log = page.getByRole("region", { name: /^Checks on / });
   const row = log.locator(`a[href*="id=${first.id}"]`);
   await expect(row).toBeVisible();
+  await expect(log.getByRole("list", { name: "Recorded checks" })).toHaveCSS(
+    "scrollbar-width",
+    "none",
+  );
+  const [chartBounds, usageBounds, logBounds] = await Promise.all([
+    chart.boundingBox(),
+    usage.boundingBox(),
+    log.boundingBox(),
+  ]);
+  if (!chartBounds || !usageBounds || !logBounds)
+    throw new Error("The charts or daily check list are missing");
+  expect(usageBounds.height).toBe(usageBefore?.height);
+  expect(logBounds.x).toBe(chartBounds.x);
+  expect(logBounds.x + logBounds.width).toBe(usageBounds.x + usageBounds.width);
+  expect(logBounds.y).toBeGreaterThanOrEqual(
+    Math.max(
+      chartBounds.y + chartBounds.height,
+      usageBounds.y + usageBounds.height,
+    ),
+  );
+  await log.getByRole("button", { name: "Close daily checks" }).click();
+  await expect(log).toHaveCount(0);
+  await expect(day).toBeFocused();
+  await day.press("Enter");
   await page.setViewportSize({ width: 390, height: 820 });
   await expect(row).toBeVisible();
   await row.click();

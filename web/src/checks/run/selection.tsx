@@ -1,5 +1,5 @@
 import { SelectField } from "../../ui/select-field";
-import { Play } from "lucide-react";
+import { Play, Plus } from "lucide-react";
 import { useState } from "react";
 import {
   type CheckApproval,
@@ -61,13 +61,17 @@ export function RunCheckButton({ entry }: { entry: Entry }) {
     <>
       <button
         type="button"
-        className="button self-start"
+        className="button max-w-full self-start text-start whitespace-normal"
         onClick={() => {
           setOpen(choices.length ? "run" : "create");
         }}
       >
-        <Play size={15} aria-hidden="true" />
-        {choices.length ? title : "Create a check for this recording"}
+        {choices.length ? (
+          <Play size={15} className="shrink-0" aria-hidden="true" />
+        ) : (
+          <Plus size={15} className="shrink-0" aria-hidden="true" />
+        )}
+        {choices.length ? title : "Create check"}
       </button>
       {open === "create" && "subject" in entry && (
         <RegisteredCheckEditor

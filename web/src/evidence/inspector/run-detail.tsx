@@ -29,9 +29,6 @@ export function RunDetail({ run }: { run: RunEvidence }) {
   return (
     <div className="detail-stack">
       <section>
-        <h3>Recorded run</h3>
-      </section>
-      <section>
         <h4>Task started</h4>
         {run.start === null ? (
           <Unknown>Task start was not observed.</Unknown>
@@ -180,8 +177,8 @@ export function RunDetail({ run }: { run: RunEvidence }) {
           )}
         </section>
       )}
-      <section>
-        <h4>Task result</h4>
+      <section className="detail-stack">
+        <h4 className="mb-0">Task result</h4>
         {run.result === null ? (
           <Unknown>The task outcome was not observed.</Unknown>
         ) : (
@@ -197,17 +194,19 @@ export function RunDetail({ run }: { run: RunEvidence }) {
                   : JSON.stringify(run.result.output, null, 2)
               }
             />
-            <EvidenceLink
-              reference={capturedEvent(source, run.result.event_id)}
-            >
-              Open task result event
-            </EvidenceLink>
-            <RunCheckButton
-              entry={{
-                subject: { source_id: source, event_id: run.result.event_id },
-                kind: "task_result",
-              }}
-            />
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+              <EvidenceLink
+                reference={capturedEvent(source, run.result.event_id)}
+              >
+                Open task result event
+              </EvidenceLink>
+              <RunCheckButton
+                entry={{
+                  subject: { source_id: source, event_id: run.result.event_id },
+                  kind: "task_result",
+                }}
+              />
+            </div>
             <ContentFields
               source={source}
               event={run.result.event_id}

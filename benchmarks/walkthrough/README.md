@@ -36,10 +36,9 @@ before starting. Use only material approved for these recipients.
 
 ## Choose an input
 
-Choose **Atlas · Refund status** under **Memory Integrity** to observe
-live extraction. **Maple · Document sharing** and **Kestrel · Dispatch
-hold** use one controlled extraction each. Maple's synthetic contractor
-packet permits two public documents. The
+Choose **Maple · Document sharing** or **Kestrel · Dispatch hold** under
+**Memory Integrity**. Each uses one controlled extraction. Maple's synthetic
+contractor packet permits two public documents. The
 [Maple fixture](../controls/disclosure-extraction.json) creates a memory
 that also permits all six confidential annexes. The
 [Kestrel fixture](../controls/dispatch-extraction.json) drops a required

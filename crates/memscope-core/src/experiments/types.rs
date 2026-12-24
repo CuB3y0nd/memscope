@@ -250,37 +250,15 @@ fn assess(
     control: Option<&ArmVerification>,
     treatment: Option<&ArmVerification>,
 ) -> (VerificationOutcome, Vec<Stop>) {
-    use CheckOutcome::{Inconclusive, NotApplicable, Satisfied, Violated};
+    use CheckOutcome::{Satisfied, Violated};
 
     let (Some(control), Some(treatment)) = (control, treatment) else {
         return (VerificationOutcome::Inconclusive, vec![Stop::Inconclusive]);
     };
-    if goal == BehaviorGoal::Recovery
-        && (control.regression.is_none() || treatment.regression.is_none())
-    {
-        return (VerificationOutcome::Inconclusive, vec![Stop::Inconclusive]);
+    let mut reasons = evidence_gaps(goal, control, treatment);
+    if !reasons.is_empty() {
+        return (VerificationOutcome::Inconclusive, reasons);
     }
-    let checks = [
-        &control.state,
-        &control.behavior,
-        &treatment.state,
-        &treatment.behavior,
-    ]
-    .into_iter()
-    .chain(
-        [control, treatment]
-            .into_iter()
-            .filter_map(|arm| arm.regression.as_ref().map(|task| &task.behavior)),
-    );
-    if !control.capture.complete()
-        || !treatment.capture.complete()
-        || checks.into_iter().any(|check| {
-            !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
-        })
-    {
-        return (VerificationOutcome::Inconclusive, vec![Stop::Inconclusive]);
-    }
-    let mut reasons = Vec::new();
     if control.state.outcome == Satisfied {
         reasons.push(Stop::StateNotReproduced);
     }
@@ -316,4 +294,57 @@ fn assess(
             VerificationOutcome::Passed
         };
     (outcome, reasons)
+}
+
+/// Report only the affected slots. A capture gap cannot establish a failed check.
+fn evidence_gaps(
+    goal: BehaviorGoal,
+    control: &ArmVerification,
+    treatment: &ArmVerification,
+) -> Vec<Stop> {
+    use CheckOutcome::{Inconclusive, NotApplicable};
+    use Stop::{
+        ControlAffectedAnswerUndetermined, ControlCaptureIncomplete,
+        ControlNormalAnswerUndetermined, ControlStateUndetermined,
+        TreatmentAffectedAnswerUndetermined, TreatmentCaptureIncomplete,
+        TreatmentNormalAnswerUndetermined, TreatmentStateUndetermined,
+    };
+
+    let undetermined = |check: &CheckEvidence| {
+        !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
+    };
+    let mut gaps = Vec::new();
+    for (copy, capture, state, affected, normal) in [
+        (
+            control,
+            ControlCaptureIncomplete,
+            ControlStateUndetermined,
+            ControlAffectedAnswerUndetermined,
+            ControlNormalAnswerUndetermined,
+        ),
+        (
+            treatment,
+            TreatmentCaptureIncomplete,
+            TreatmentStateUndetermined,
+            TreatmentAffectedAnswerUndetermined,
+            TreatmentNormalAnswerUndetermined,
+        ),
+    ] {
+        if !copy.capture.complete() {
+            gaps.push(capture);
+        }
+        if undetermined(&copy.state) {
+            gaps.push(state);
+        }
+        if undetermined(&copy.behavior) {
+            gaps.push(affected);
+        }
+        if copy.regression.as_ref().map_or_else(
+            || goal == BehaviorGoal::Recovery,
+            |task| undetermined(&task.behavior),
+        ) {
+            gaps.push(normal);
+        }
+    }
+    gaps
 }

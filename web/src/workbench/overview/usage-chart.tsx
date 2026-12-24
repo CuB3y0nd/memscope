@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { CodexUsage } from "../../journal/overview";
 import { DetailDialog } from "../../ui/detail-dialog";
+import { ChartLoading } from "./chart-loading";
 import { DailyPlot, activeDay, type PlotFocus } from "./daily-plot";
 import { count, dayLabel, duration } from "./format";
 
@@ -39,7 +40,25 @@ function reported(group: CodexUsage["analyst"], value: string) {
 }
 
 /** Show cost and turn time for MemScope's Codex work in the selected period. */
-export function UsageChart({ usage }: { usage: CodexUsage }) {
+export function UsageChart({ usage }: { usage: CodexUsage | undefined }) {
+  return (
+    <section
+      className="surface dashboard-chart usage-chart"
+      aria-labelledby="usage-title"
+      aria-busy={!usage}
+    >
+      <header className="section-head">
+        <h3 id="usage-title">Usage</h3>
+        <Link to="/settings" hash="models-budget" className="overview-link">
+          Budget settings
+        </Link>
+      </header>
+      {usage ? <UsageContent usage={usage} /> : <ChartLoading kind="usage" />}
+    </section>
+  );
+}
+
+function UsageContent({ usage }: { usage: CodexUsage }) {
   const [selected, setSelected] = useState<string>();
   const [hovered, setHovered] = useState<PlotFocus<Role>>();
   const groups = [usage.analyst, usage.review];
@@ -61,77 +80,55 @@ export function UsageChart({ usage }: { usage: CodexUsage }) {
   }));
   const active = activeDay(plot, hovered?.date, selected);
   const activeUsage = usage.days.find((day) => day.date === active?.date);
-  const typicalAnalystTurn = usage.analyst.median_elapsed_ms;
   const estimated =
     unpriced === attempts
       ? "—"
       : `${unpriced > 0n ? "≥" : ""}${credits(usage.estimated_credits)}`;
   const dollars =
     usage.reference_usd === null ? undefined : usd(usage.reference_usd);
-  return (
-    <section
-      className="surface dashboard-chart usage-chart"
-      aria-labelledby="usage-title"
-    >
-      <header className="section-head">
-        <h3 id="usage-title">Usage</h3>
-        <Link to="/settings" hash="models-budget" className="overview-link">
-          Budget settings
-        </Link>
-      </header>
-      {attempts === 0n || !active || !activeUsage ? (
-        <p className="chart-empty">No usage recorded in this period.</p>
-      ) : (
-        <>
-          <dl className="chart-headline">
-            <div>
-              <dt>Estimated Codex Credits</dt>
-              <dd>{estimated}</dd>
-            </div>
-            <div>
-              <dt>Reference USD</dt>
-              <dd>
-                {dollars
-                  ? `${usage.unpriced_usd_attempts !== "0" && !dollars.startsWith("<") ? "≥" : ""}${dollars}`
-                  : "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>Median Analyst Turn</dt>
-              <dd>
-                {typicalAnalystTurn === null
-                  ? "—"
-                  : duration(typicalAnalystTurn)}
-              </dd>
-            </div>
-          </dl>
-          <UsageLegend day={activeUsage} focused={hovered?.series} />
-          <DailyPlot
-            days={plot}
-            series={series}
-            label="Estimated credits by day"
-            active={active}
-            hovered={hovered}
-            selected={selected}
-            highlight={setHovered}
-            select={(date) => {
-              setSelected(selected === date ? undefined : date);
-            }}
-            format={credits}
-            minScale={0.0001}
-            style="lines"
-          />
-          {activeUsage.unpriced_usd_attempts !== "0" && (
-            <p className="usage-coverage">
-              {count(activeUsage.unpriced_usd_attempts)} without a USD estimate
-            </p>
-          )}
-          <footer className="usage-footer">
-            <UsageDetails usage={usage} />
-          </footer>
-        </>
+  return attempts === 0n || !active || !activeUsage ? (
+    <p className="chart-empty">No usage recorded in this period.</p>
+  ) : (
+    <>
+      <dl className="chart-headline">
+        <div>
+          <dt>Estimated Codex Credits</dt>
+          <dd>{estimated}</dd>
+        </div>
+        <div>
+          <dt>Reference USD</dt>
+          <dd>
+            {dollars
+              ? `${usage.unpriced_usd_attempts !== "0" && !dollars.startsWith("<") ? "≥" : ""}${dollars}`
+              : "—"}
+          </dd>
+        </div>
+      </dl>
+      <UsageLegend day={activeUsage} focused={hovered?.series} />
+      <DailyPlot
+        days={plot}
+        series={series}
+        label="Estimated credits by day"
+        active={active}
+        hovered={hovered}
+        selected={selected}
+        highlight={setHovered}
+        select={(date) => {
+          setSelected(selected === date ? undefined : date);
+        }}
+        format={credits}
+        minScale={0.0001}
+        style="lines"
+      />
+      {activeUsage.unpriced_usd_attempts !== "0" && (
+        <p className="usage-coverage">
+          {count(activeUsage.unpriced_usd_attempts)} without a USD estimate
+        </p>
       )}
-    </section>
+      <footer className="usage-footer">
+        <UsageDetails usage={usage} />
+      </footer>
+    </>
   );
 }
 

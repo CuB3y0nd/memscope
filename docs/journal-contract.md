@@ -557,7 +557,9 @@ For prepared work, `stage` distinguishes `prepared`, `investigating`,
 `awaiting_comparison`, `comparing`, `evaluating` and `stopped`.
 A stopped investigation carries only enumerated
 [reasons](../crates/memscope-protocol/src/finding.rs). Several failed
-conditions can coexist. An independent rejection with feedback permits
+conditions can coexist. Inconclusive comparisons identify the affected copy
+and whether its capture, memory state, affected answer or normal answer could
+not be verified. An independent rejection with feedback permits
 one new planning round. The active round supplies the current stage and
 its task review. `normal_task_use_unverified` means the answer checks
 passed but Core could not verify comparable submitted use of the reviewed
