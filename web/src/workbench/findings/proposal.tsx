@@ -37,7 +37,7 @@ export function FindingProposal({ selection }: { selection: string }) {
   );
   return (
     <section
-      className="detail-stack border-t border-rule pt-4 wrap-anywhere"
+      className="detail-stack wrap-anywhere"
       aria-label="Analyst hypothesis"
     >
       <h3>Analyst hypothesis</h3>
@@ -113,7 +113,7 @@ function Source({
         <Link
           className="evidence-link"
           to="/findings"
-          search={{ view: "summary", finding: selection }}
+          search={{ finding: selection }}
           hash="finding-assessment"
         >
           Published review
@@ -124,7 +124,7 @@ function Source({
         <Link
           className="evidence-link"
           to="/findings"
-          search={{ view: "verification", finding: selection }}
+          search={{ finding: selection }}
           hash={`comparison-${origin.reference.id}`}
         >
           Published comparison

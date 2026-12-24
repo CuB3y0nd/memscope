@@ -74,7 +74,7 @@ export function ComparisonChecks({ report }: { report: ExperimentReport }) {
       after: treatment?.state,
     },
     {
-      label: "Original task",
+      label: "Affected task",
       before: control?.behavior,
       after: treatment?.behavior,
     },

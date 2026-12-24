@@ -246,7 +246,25 @@ checks.
 
 An extraction shows the memories written by that operation. A write shows its own version, links to the extraction, and surfaces approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
 
-Opening a Finding leads to **Summary**, which presents the confirmed result, any published review explanation, and the next action. For a memory write it places the published source and write excerpts side by side. Verified use links to the captured model request at a separate evidence cut. The approved condition is available on demand. **Evidence** links to the checked observation, recorded relationships, and check result. The timeline shows business reference time separately from physical observation and receipt. Use the shared Inspector to read exact versions, recall slots, model requests, tools, and task results. A task start presents the recorded question or request, with structured input available on demand. Authorized evidence links use ordinary browser URLs. **Verification** aligns the exact Patch and native diff, recorded outcomes, required checks, approval, and fresh observations. These three tabs stay within the selected Finding.
+Each Finding opens one investigation page. The opening explanation describes the
+confirmed discrepancy. A memory write pairs the published source with the
+actual stored wording. The **Memory trace** follows qualified observations
+at the check's boundary and gives access to the approved question and result.
+Verified use points to the actual model request at its own evidence boundary.
+An Analyst hypothesis and experimental plan remain distinct from the finding
+and the observed impact.
+
+A published **Repair experiment** shows the outcome first, then the exact
+memory change and both answers to the same task where the owner shared them.
+It keeps the normal task, independent checks, and fresh target observations
+accessible on the same page. Only the separately authorized repair
+decision can apply the exact edit.
+
+The shared Inspector opens the memory's verified predecessor, supplying
+extraction, related writes from that extraction, and recorded model uses.
+Each hop is an authorized evidence link. It stops at unverified relationships.
+Memory activity links directly to the version history of a write. The timeline
+distinguishes business reference time, backend times, and Journal receipt.
 
 Settings opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Settings automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
 

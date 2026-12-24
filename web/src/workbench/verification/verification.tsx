@@ -1,45 +1,37 @@
 import { Disclosure } from "../../ui/disclosure";
-import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
-import type { FindingDetail } from "../../journal/evidence/finding";
+import { useLocation } from "@tanstack/react-router";
+import type { z } from "zod";
+import type { findingExperiments } from "../../journal/evidence/experiment";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { approvalState } from "./application";
 import { Comparison, outcomes } from "./comparison";
-import { comparisonQuery } from "./query";
 import { Recovery } from "./recovery";
 
 /** Open authorized sealed comparisons for the currently selected Finding. */
 export function Verification({
-  finding,
+  result,
+  error,
   subject,
 }: {
-  finding: string;
-  subject: FindingDetail["finding"]["subject_kind"];
+  result: z.infer<typeof findingExperiments> | undefined;
+  error: Error | null;
+  subject: string;
 }) {
   const selected = useLocation({ select: (location) => location.hash });
-  const result = useQuery(comparisonQuery(finding));
   return (
     <section
-      className="surface investigation-panel"
+      className="finding-section"
+      id="repair-tests"
       aria-label="Experiment verification"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">Repair verification</h2>
-        <Link
-          className="evidence-link"
-          to="/findings"
-          search={{ view: "evidence", finding }}
-        >
-          See the finding evidence
-        </Link>
-      </div>
-      {result.isPending && <Loading>Reading comparisons…</Loading>}
-      {result.isError && <ReadError error={result.error} />}
-      {result.isSuccess && result.data.experiments.length === 0 && (
+      <h2>Repair experiment</h2>
+      {!result && !error && <Loading>Reading comparisons…</Loading>}
+      {error && <ReadError error={error} />}
+      {!error && result?.experiments.length === 0 && (
         <Unknown>No comparison has been published for this finding.</Unknown>
       )}
-      {result.isSuccess &&
-        result.data.experiments.map((report, index) => {
+      {!error &&
+        result?.experiments.map((report, index) => {
           const { reference, repair_approval, recovery } = report;
           const key = reference.id + "/" + reference.revision;
           const comparison = recovery ? (
@@ -82,7 +74,7 @@ export function Verification({
             </Disclosure>
           );
         })}
-      {result.isSuccess && result.data.truncated && (
+      {!error && result?.truncated && (
         <p className="text-muted">
           Showing the eight most recent approved comparisons.
         </p>

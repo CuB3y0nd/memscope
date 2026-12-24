@@ -161,7 +161,8 @@ export function FindingList({
                           {item.has_comparison ? (
                             <Link
                               to="/findings"
-                              search={{ finding, view: "verification" }}
+                              search={{ finding }}
+                              hash="repair-tests"
                               className="finding-stage"
                               data-stage={stage.group}
                               aria-label={`${stage.label}: open comparison for ${title}`}

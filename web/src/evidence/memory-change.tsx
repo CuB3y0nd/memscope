@@ -31,16 +31,18 @@ function replacementSpan(before: string, after: string) {
 export function MemoryChange({
   before,
   after,
+  labels = ["Original memory", "Replacement memory"],
 }: {
   before: string;
   after: string;
+  labels?: [string, string];
 }) {
   const { prefix, removed, added, suffix } = replacementSpan(before, after);
   return (
     <div className="memory-change" aria-label="Memory text comparison">
       <div className="memory-change-before">
         <p className="memory-change-label">
-          <span aria-hidden="true">−</span> Original memory
+          <span aria-hidden="true">−</span> {labels[0]}
         </p>
         <p>
           {prefix}
@@ -50,7 +52,7 @@ export function MemoryChange({
       </div>
       <div className="memory-change-after">
         <p className="memory-change-label">
-          <span aria-hidden="true">+</span> Replacement memory
+          <span aria-hidden="true">+</span> {labels[1]}
         </p>
         <p>
           {prefix}

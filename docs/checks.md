@@ -12,7 +12,7 @@ Establishing its effect on an answer requires separate evidence.
 | --- | --- |
 | Inspect or review a write | Open the **Review queue** from **Overview**, or pick a write in **Traces** → **Memory activity**. The [walkthrough](../benchmarks/walkthrough/README.md) starts with an empty Journal. |
 | Choose a question, queue future writes or stop a check | Use **Trigger** in the Workbench. Approval applies to one source and one version of the settings. |
-| Explain the fault or inspect a tested change | Open the Finding, follow its evidence and select **Verification**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. It has no repair authority. |
+| Explain the fault or inspect a tested change | Open the Finding and follow **Memory trace** or **View comparison**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. Repair authorization remains separate. |
 | Deploy an instance, handle withheld labels or authorize a native write | The owner prepares the deployment and independent evidence outside the Target. In an enrolled exercise only the browser session can approve that exact edit. The browser receives neither database credentials nor an execution grant. |
 
 ## Before you begin

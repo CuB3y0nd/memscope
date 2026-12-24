@@ -35,6 +35,69 @@
     @apply text-sm font-semibold text-muted;
   }
 
+  .memory-change {
+    @apply grid overflow-hidden rounded-md border border-rule wrap-anywhere;
+  }
+
+  .memory-change > div {
+    @apply min-w-0 space-y-1 border-s-4 px-3 py-3 text-base leading-relaxed whitespace-pre-wrap sm:px-4;
+  }
+
+  .memory-change-label {
+    @apply text-sm font-semibold;
+  }
+
+  .memory-change-label span {
+    @apply me-1 font-mono;
+  }
+
+  .memory-change-before {
+    @apply border-s-danger-border bg-danger-bg;
+  }
+
+  .memory-change-before del {
+    @apply rounded-sm bg-danger-mark text-danger-ink;
+  }
+
+  .memory-change-after {
+    @apply border-s-accent-border bg-accent-bg;
+  }
+
+  .memory-change-after ins {
+    @apply rounded-sm bg-accent-hover text-accent-ink no-underline;
+  }
+
+  .evidence-trail {
+    @apply min-w-0;
+  }
+
+  .evidence-trail > li {
+    @apply relative grid justify-items-start gap-1 pb-4 ps-6 last:pb-0;
+  }
+
+  .evidence-trail > li::before {
+    content: "";
+    @apply absolute start-0 top-1.5 z-1 size-2.5 rounded-full border-2 border-accent bg-surface;
+  }
+
+  .evidence-trail > li:not(:last-child)::after {
+    content: "";
+    @apply absolute inset-y-0 start-1 mt-2.5 -mb-2.5 border-s-2 border-rule;
+  }
+
+  .evidence-trail > li[data-state="selected"]::before {
+    @apply bg-accent;
+  }
+
+  .evidence-trail > li[data-state="gap"]::before {
+    @apply border-dashed border-muted;
+  }
+
+  .evidence-trail > li[data-state="gap"]::after,
+  .evidence-trail > li:has(+ [data-state="gap"])::after {
+    @apply border-dashed;
+  }
+
   .trace-tasks .evidence-row {
     @apply grid min-w-0 gap-1 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-baseline sm:gap-4;
   }
@@ -65,8 +128,33 @@
     @apply border-b border-rule last:border-b-0;
   }
 
-  .activity-list > li > .evidence-link {
-    @apply ms-3 mb-2;
+  .activity-actions {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 px-3 pb-2 empty:hidden;
+  }
+
+  .activity-actions .evidence-link {
+    @apply text-xs;
+  }
+
+  .lineage-branch {
+    @apply mt-1 flex flex-wrap gap-x-4 gap-y-1 border-s-2 border-rule ps-3;
+  }
+
+  .memory-wording {
+    @apply max-h-48 overflow-auto rounded-md border border-rule bg-subtle p-3 text-base leading-relaxed wrap-anywhere whitespace-pre-wrap;
+  }
+
+  .lineage-branches {
+    @apply grid border-s border-rule ps-4;
+  }
+
+  .lineage-branches > li {
+    @apply relative py-2 first:pt-1 last:pb-0;
+  }
+
+  .lineage-branches > li::before {
+    content: "";
+    @apply absolute -start-4 top-4 w-3 border-t border-rule;
   }
 
   .activity-link-label {

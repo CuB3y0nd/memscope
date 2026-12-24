@@ -6,7 +6,7 @@ import type {
 import { RepairDecision } from "./decision";
 import { RepairApplication } from "./application";
 import { ComparisonChecks } from "./checks";
-import { MemoryChange } from "./memory-change";
+import { MemoryChange } from "../../evidence/memory-change";
 
 type VerifiedRecovery = NonNullable<ExperimentReport["recovery"]>;
 
@@ -34,7 +34,7 @@ function Answer({ text }: { text: string }) {
 function Answers({ evidence }: { evidence: ComparedAnswers }) {
   const sameAnswer = evidence.original === evidence.corrected;
   return (
-    <dl className="comparison-answers">
+    <dl className="comparison-answers" data-paired={!sameAnswer}>
       {sameAnswer ? (
         <div>
           <dt>Answer in both copies</dt>
@@ -77,12 +77,13 @@ export function Recovery({
       aria-label="Verified memory replacement"
       id={verification}
     >
-      {report.repair_approval && (
-        <RepairApplication approval={report.repair_approval} />
-      )}
+      <header className="experiment-result">
+        <h3>The edit fixed the tested discrepancy</h3>
+        <p>Both copies passed the normal task.</p>
+      </header>
       <section className="min-w-0 space-y-3" aria-label="Memory change">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3>What changed</h3>
+          <h3>Tested memory change</h3>
           {offer?.declined ? (
             <span className="text-muted">Change declined</span>
           ) : offer ? (
@@ -102,22 +103,26 @@ export function Recovery({
         </p>
       </section>
       <section className="comparison-tasks" aria-label="Affected tasks">
-        <h3>How the answers changed</h3>
-        <section className="comparison-task">
+        <h3>Answers to the same question</h3>
+        <section className="comparison-task" aria-label="Affected task">
           <h4>{affected.task}</h4>
           <Answers evidence={affected} />
-          <Disclosure
-            className="comparison-details"
-            label="Normal task passed in both copies"
-          >
-            <p className="mt-3 font-medium wrap-anywhere">{normal.task}</p>
-            <Answers evidence={normal} />
-          </Disclosure>
-          <Disclosure className="comparison-details" label="Independent checks">
-            <ComparisonChecks report={report} />
-          </Disclosure>
         </section>
+        <Disclosure
+          role="group"
+          className="comparison-details"
+          label="Normal task passed in both copies"
+        >
+          <p className="mt-3 font-medium wrap-anywhere">{normal.task}</p>
+          <Answers evidence={normal} />
+        </Disclosure>
+        <Disclosure className="comparison-details" label="Independent checks">
+          <ComparisonChecks report={report} />
+        </Disclosure>
       </section>
+      {report.repair_approval && (
+        <RepairApplication approval={report.repair_approval} />
+      )}
       {offer && !offer.declined && (
         <RepairDecision
           id={decision}

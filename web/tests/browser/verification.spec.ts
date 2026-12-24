@@ -40,7 +40,13 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
       exact: true,
     })
     .click();
-  const overview = page.getByRole("region", { name: "Finding summary" });
+  const overview = page.getByRole("region", {
+    name: "Investigation",
+    exact: true,
+  });
+  await overview
+    .getByRole("button", { name: "Analyst hypothesis and test plan" })
+    .click();
   const proposal = overview.getByRole("region", { name: "Analyst hypothesis" });
   await expect(proposal).toContainText("Missing capture evidence");
   await expect(proposal.getByText("Cause not confirmed")).toHaveCount(0);
@@ -78,10 +84,10 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     state.getByText(/Recorded memories in this snapshot/),
   ).toHaveCount(0);
   const task = checks.getByRole("row").filter({
-    has: page.getByRole("rowheader", { name: "Original task" }),
+    has: page.getByRole("rowheader", { name: "Affected task" }),
   });
   await expect(task.getByText("Passed", { exact: true })).toHaveCount(2);
-  await task.getByText("Original task", { exact: true }).click();
+  await task.getByText("Affected task", { exact: true }).click();
   await expect(
     task.getByText(/actual answer must meet the task requirements/),
   ).toBeVisible();
@@ -104,9 +110,6 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
 
   await page.reload();
   await expect(outcome).toBeVisible();
-  await verification
-    .getByRole("link", { name: "See the finding evidence" })
-    .click();
   const evidence = page.getByRole("region", { name: "Finding evidence" });
   const detail = inspector(page);
   await evidence
@@ -125,14 +128,15 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
   await detail.getByText("View recorded input", { exact: true }).click();
   await expect(detail.getByText(/office-history/)).toBeVisible();
   await detail.getByRole("button", { name: "Close Inspector" }).click();
-  await expect(
-    evidence.getByText("Current office: South.", { exact: true }),
-  ).toBeVisible();
   await evidence
-    .getByRole("link", { name: "View recorded memory", exact: true })
+    .getByRole("link", { name: "Open checked observation", exact: true })
     .click();
   await expect(
-    inspector(page).getByText("Current office: South.", { exact: true }),
+    detail.getByRole("heading", { name: "Captured state" }),
+  ).toBeVisible();
+  await detail.getByRole("link", { name: "View recorded memory" }).click();
+  await expect(
+    detail.getByText("Current office: South.", { exact: true }),
   ).toBeVisible();
   await detail.getByRole("button", { name: "Close Inspector" }).click();
   await expect(

@@ -558,6 +558,15 @@ test("opens a verified previous version from the updated record", async ({
   await expect(
     detail.getByText("Updated observed text.", { exact: true }),
   ).toBeVisible();
+  const history = detail.getByRole("region", { name: "Memory history" });
+  await expect(
+    history.getByRole("list", { name: "Verified version history" }),
+  ).toBeVisible();
+  await history
+    .getByRole("button", { name: "Compare version wording" })
+    .click();
+  await expect(history.locator("del")).toHaveText("Original");
+  await expect(history.locator("ins")).toHaveText("Updated");
   await detail.getByRole("link", { name: "Previous version" }).click();
   await expect(
     detail.getByText("Original observed text.", { exact: true }),

@@ -27,37 +27,65 @@
     @apply ms-auto;
   }
 
-  .tabs {
-    @apply flex flex-wrap gap-1 border-b border-rule;
+  .finding-back {
+    @apply mb-1 inline-block text-sm font-medium text-muted hover:text-accent hover:underline;
   }
 
-  .tabs button {
-    @apply cursor-pointer border-b-2 border-transparent px-3 py-2 font-medium text-muted hover:bg-subtle max-sm:px-2;
+  .finding-case {
+    @apply w-full min-w-0 divide-y divide-rule;
+    container: finding / inline-size;
   }
 
-  .tabs button[data-state="active"] {
-    @apply border-accent text-accent;
+  .finding-section {
+    @apply grid min-w-0 gap-4 p-4 sm:px-6 sm:py-5;
+    scroll-margin-top: 1rem;
   }
 
-  .tab-panel {
-    @apply pt-3;
+  .finding-section > h2,
+  .finding-section > section > h2 {
+    @apply text-lg;
   }
 
-  .investigation-panel {
-    @apply flex min-w-0 flex-col items-start gap-4 p-4 sm:p-5;
+  .finding-meta {
+    @apply flex flex-wrap items-center justify-between gap-2 text-sm text-muted;
   }
 
-  .investigation-panel > section,
-  .investigation-panel > div:first-child {
-    @apply w-full;
+  .finding-rationale {
+    @apply max-w-[72ch] text-base leading-relaxed wrap-anywhere whitespace-pre-line;
   }
 
-  .investigation-trace {
-    @apply grid w-full gap-6 border-s-2 border-rule ps-4;
+  .finding-trace-grid {
+    @apply grid min-w-0 items-start gap-4;
   }
 
-  .investigation-trace li > a {
-    @apply self-start;
+  .finding-trace-grid > section {
+    @apply border-t border-rule pt-3;
+  }
+
+  .finding-case .evidence-quotes[data-layout="columns"] {
+    @apply grid-cols-1;
+  }
+
+  .finding-case .evidence-quotes[data-layout="columns"] > figure + figure {
+    @apply border-s-0 border-t;
+  }
+
+  @container finding (min-width: 38rem) {
+    .finding-trace-grid[data-usage="true"] {
+      @apply grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)];
+    }
+
+    .finding-trace-grid > section {
+      @apply border-s border-t-0 ps-5 pt-0;
+    }
+
+    .finding-case .evidence-quotes[data-layout="columns"] {
+      @apply grid-cols-2;
+    }
+
+    .finding-case .evidence-quotes[data-layout="columns"] > figure + figure {
+      @apply border-s border-t-0;
+    }
   }
 
   .findings {

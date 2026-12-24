@@ -49,6 +49,7 @@ export function ExtractionDetail({
             <VersionLinks
               versions={writes.writes}
               truncated={writes.truncated}
+              fromExtraction
             />
           ) : status === "failed" ? (
             <Unknown>The extraction call failed.</Unknown>

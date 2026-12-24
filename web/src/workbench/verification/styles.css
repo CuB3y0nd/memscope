@@ -1,58 +1,31 @@
 @layer components {
   .comparison {
     @apply grid w-full min-w-0 gap-4;
+    container: experiment / inline-size;
   }
 
-  .comparison + .comparison {
-    @apply mt-4 border-t-2 border-rule pt-6;
+  .experiment-result {
+    @apply grid gap-1 rounded-md border border-accent-border bg-accent-bg px-4 py-3 text-accent-ink;
   }
 
-  .comparison > h3 {
-    @apply text-xl leading-tight;
+  .experiment-result h3 {
+    @apply text-lg leading-snug;
+  }
+
+  .experiment-result[data-outcome]:not([data-outcome="passed"]) {
+    @apply border-rule bg-subtle text-ink;
   }
 
   .comparison-limit {
     @apply space-y-2 border-s-2 border-warn bg-warn/5 p-3;
   }
 
-  .memory-change {
-    @apply overflow-hidden rounded-md border border-rule wrap-anywhere;
-  }
-
-  .memory-change > div {
-    @apply space-y-1 border-s-4 px-3 py-2.5 text-base leading-relaxed whitespace-pre-wrap sm:px-4;
-  }
-
-  .memory-change-label {
-    @apply text-sm font-semibold;
-  }
-
-  .memory-change-label span {
-    @apply me-1 font-mono;
-  }
-
-  .memory-change-before {
-    @apply border-s-danger-border bg-danger-bg;
-  }
-
-  .memory-change-before del {
-    @apply rounded-sm bg-danger-mark text-danger-ink;
-  }
-
-  .memory-change-after {
-    @apply border-s-accent-border bg-accent-bg;
-  }
-
-  .memory-change-after ins {
-    @apply rounded-sm bg-accent-hover text-accent-ink no-underline;
-  }
-
   .comparison-tasks {
-    @apply min-w-0 space-y-4 border-t border-rule pt-4;
+    @apply min-w-0 space-y-3;
   }
 
   .comparison-task {
-    @apply min-w-0 space-y-3 rounded-md border border-rule p-3 sm:p-4;
+    @apply min-w-0 space-y-3 rounded-md border border-rule bg-subtle p-3 sm:p-4;
   }
 
   .comparison-task h4 {
@@ -60,7 +33,7 @@
   }
 
   .comparison-answers {
-    @apply grid min-w-0 gap-3 sm:grid-cols-2;
+    @apply grid min-w-0 gap-4;
   }
 
   .comparison-answers dt {
@@ -73,6 +46,17 @@
 
   .comparison-details {
     @apply border-t border-rule py-2;
+  }
+
+  @container experiment (min-width: 36rem) {
+    .memory-change,
+    .comparison-answers[data-paired="true"] {
+      @apply grid-cols-2;
+    }
+
+    .comparison-answers[data-paired="true"] > div + div {
+      @apply border-s border-rule ps-4;
+    }
   }
 
   .comparison-checks {

@@ -29,10 +29,15 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
 
   return (
     <>
+      {rationale && (
+        <section className="detail-stack" aria-label="Why this was flagged">
+          <p className="finding-rationale">{rationale}</p>
+        </section>
+      )}
       {isMutation && (
         <section className="detail-stack" aria-label="Source and memory">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3>Source and memory</h3>
+            <h2>Source and memory</h2>
             {extraction && (
               <EvidenceLink
                 reference={capturedEvent(
@@ -57,7 +62,7 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
                 <Loading>Reading the excerpt…</Loading>
               ) : (
                 <p className="text-muted">
-                  No verified excerpt from a user message is available.
+                  No verified source excerpt is available.
                 </p>
               )}
             </figure>
@@ -74,14 +79,6 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
               )}
             </figure>
           </div>
-        </section>
-      )}
-      {rationale && (
-        <section className="detail-stack" aria-label="Why this was flagged">
-          <h3>Why this was flagged</h3>
-          <p className="max-w-[72ch] text-base leading-relaxed wrap-anywhere whitespace-pre-line">
-            {rationale}
-          </p>
         </section>
       )}
     </>

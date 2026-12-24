@@ -73,7 +73,7 @@ export function WriteDetail({
                 <Link
                   className="evidence-link"
                   to="/findings"
-                  search={{ view: "summary", finding: findingPath(finding) }}
+                  search={{ finding: findingPath(finding) }}
                 >
                   {findingHeadline(finding.subject_kind, finding.summary)}
                   <ArrowUpRight aria-hidden="true" size={13} />

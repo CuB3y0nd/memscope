@@ -10,6 +10,7 @@ import {
 } from "../../journal/evidence/event";
 import {
   capturedEvent,
+  capturedMemory,
   referencePath,
 } from "../../journal/evidence/references";
 import { Loading, ReadError, Unknown } from "../../ui/status";
@@ -132,10 +133,23 @@ export function Activity({
                         </span>
                       )}
                     </EvidenceLink>
-                    <ReviewLink
-                      page={queue}
-                      subject={{ source_id: event.source_id, event_id: id }}
-                    />
+                    <div className="activity-actions">
+                      {payload.kind === "mutation" &&
+                        payload.change === "write" &&
+                        event.observed_version_id && (
+                          <EvidenceLink
+                            reference={capturedMemory(
+                              event.observed_version_id,
+                            )}
+                          >
+                            Memory history
+                          </EvidenceLink>
+                        )}
+                      <ReviewLink
+                        page={queue}
+                        subject={{ source_id: event.source_id, event_id: id }}
+                      />
+                    </div>
                   </li>
                 );
               })}

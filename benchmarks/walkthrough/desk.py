@@ -52,7 +52,6 @@ def _finding_links(directory: Path, request: str) -> tuple[str, ...]:
         "/findings?"
         + urlencode(
             {
-                "view": "summary",
                 "finding": f"{ref['id']}/{ref['revision']}",
             }
         )

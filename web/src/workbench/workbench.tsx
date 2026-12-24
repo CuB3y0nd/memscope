@@ -18,8 +18,8 @@ import { Loading, ReadError } from "../ui/status";
 import { readWorkbenchSearch, traceView } from "./location";
 import { Overview } from "./overview";
 
-const FindingTabs = lazy(async () => ({
-  default: (await import("./findings/tabs")).FindingTabs,
+const FindingCase = lazy(async () => ({
+  default: (await import("./findings/detail")).FindingCase,
 }));
 const Inspector = lazy(() => import("../evidence/inspector"));
 const Traces = lazy(async () => ({
@@ -112,15 +112,19 @@ export function Workbench({
         )
       : "Finding";
   }
-  const section =
-    view === "evidence" || view === "verification" ? view : "summary";
-
   return (
     <main className="workbench-page" aria-labelledby="workbench-title">
       <header className="workbench-header">
-        <h1 id="workbench-title" ref={heading} tabIndex={-1}>
-          {title}
-        </h1>
+        <div className="min-w-0">
+          {finding && (
+            <Link to="/findings" search={{}} className="finding-back">
+              Back to findings
+            </Link>
+          )}
+          <h1 id="workbench-title" ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
+        </div>
         {traces && (
           <nav className="trace-destinations" aria-label="Trace views">
             <Link
@@ -188,7 +192,7 @@ export function Workbench({
                 <Suspense
                   fallback={<Loading>Loading the investigation…</Loading>}
                 >
-                  <FindingTabs detail={detail.data} section={section} />
+                  <FindingCase detail={detail.data} />
                 </Suspense>
               )}
             </>

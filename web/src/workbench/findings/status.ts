@@ -40,7 +40,8 @@ const repairStages = {
   Stage
 >;
 
-function comparisonStage(report: ExperimentReport | undefined): Stage {
+/** Present the comparison and target-repair states from their actual receipts. */
+export function comparisonStage(report: ExperimentReport | undefined): Stage {
   if (!report) return comparisonReady;
   if (report.repair_approval) return repairStages[report.repair_approval.state];
   if (report.repair_offer?.declined)

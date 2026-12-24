@@ -72,21 +72,21 @@ export function Comparison({
     writeRecovery && report.goal === "recovery" && report.outcome === "passed";
   return (
     <article className="comparison" id={verification}>
-      <h3>
-        {recovered
-          ? "Changing one memory corrected the answer on the isolated copies"
-          : outcomes[report.outcome]}
-      </h3>
-      {recovered && (
-        <>
-          <p className="text-muted">The normal task passed in both copies.</p>
-          <p className="text-muted">
-            This publication includes the check results only.
+      <header className="experiment-result" data-outcome={report.outcome}>
+        <h3>
+          {recovered
+            ? "The edit fixed the tested discrepancy"
+            : outcomes[report.outcome]}
+        </h3>
+        {recovered && (
+          <p>
+            The normal task passed in both copies. Only the independent checks
+            were shared.
           </p>
-        </>
-      )}
-      <CaptureLimits control={control} treatment={treatment} />
+        )}
+      </header>
       <ComparisonChecks report={report} />
+      <CaptureLimits control={control} treatment={treatment} />
       {report.repair_approval && (
         <RepairApplication approval={report.repair_approval} />
       )}

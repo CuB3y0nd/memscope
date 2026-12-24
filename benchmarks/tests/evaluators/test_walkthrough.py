@@ -235,7 +235,7 @@ def test_a_held_question_needs_its_verified_copy_for_a_retry(
         "role": "held",
         "id": request,
         "reason": "memory_review_pending",
-        "findings": ("/findings?view=summary&finding=finding%2F1",),
+        "findings": ("/findings?finding=finding%2F1",),
         "retry": "running",
     }
     resent = {"role": "user", "text": question, "retry_of": request}
