@@ -11,7 +11,7 @@ and incomplete calls.
 
 The study used actual stored texts and their six recorded extraction
 inputs from two development histories of
-[HaluMem-Medium](../../benchmarks/manifests/dev-halumem.json).
+[HaluMem-Medium](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem.json).
 Positions count from one in the pinned file and in the session dialogue.
 The scorer fixed the reference decisions separately from each request.
 No answer keys, later questions, expected verdicts, tools or network

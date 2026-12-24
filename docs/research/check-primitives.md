@@ -267,7 +267,7 @@ for published counterexamples across different systems.
 
 ### What a write-only trigger misses
 
-We prepared the [12 pinned MemTraceBench Mem0 exports](../benchmark-evaluation.md#prepare-separated-evidence-for-original-trace-investigation)
+We prepared the [12 pinned MemTraceBench Mem0 exports](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/docs/benchmark-evaluation.md#prepare-separated-evidence-for-original-trace-investigation)
 again. The operational pass saw the projection alone. For each extraction,
 find its sole terminal node by subtracting input nodes from output nodes
 within the operation. Count a terminal recorded as `[]` as an empty list.

@@ -32,6 +32,7 @@ from backends.mem0.suite.snapshots.entities import (
     verify_entity_snapshot,
 )
 from benchmarks.runner.mem0.paired import (
+    SESSION_FILE,
     WorkloadBinding,
     capture_pair,
     restore_pair,
@@ -192,9 +193,36 @@ def verify_snapshot(
 
         # This disposable source has one synchronous writer, idle during both captures.
         source_snapshots = client.list_snapshots(collection)
+        sessions = scratch / "agent-sessions.sqlite"
+        with closing(sqlite3.connect(sessions)) as session:
+            session.execute("CREATE TABLE turns (message TEXT NOT NULL)")
+            session.execute("INSERT INTO turns VALUES (?)", (_EARLY_TURN,))
+            session.commit()
         artifact = capture_pair(
-            source, baseline_dir, workload, qdrant_port, base_url=base_url
+            source,
+            baseline_dir,
+            workload,
+            qdrant_port,
+            base_url=base_url,
+            session_db=sessions,
         )
+        staged = scratch / "task-sqlite"
+        staged.mkdir()
+        artifact.stage_sqlite(staged)
+        assert (staged / "history.sqlite").read_bytes() == (
+            artifact.directory / "history.sqlite"
+        ).read_bytes()
+        with closing(sqlite3.connect(staged / SESSION_FILE)) as copy:
+            assert copy.execute("SELECT message FROM turns").fetchall() == [
+                (_EARLY_TURN,)
+            ]
+            copy.execute("UPDATE turns SET message = ?", (_FIRST_COPY_TURN,))
+            copy.commit()
+        with closing(sqlite3.connect(sessions)) as original:
+            assert original.execute("SELECT message FROM turns").fetchall() == [
+                (_EARLY_TURN,)
+            ]
+        artifact.verified_manifest()
         assert client.list_snapshots(collection) == source_snapshots
         assert _read_state(source, native_id) == baseline
         assert (

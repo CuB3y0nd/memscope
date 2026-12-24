@@ -24,6 +24,6 @@ cargo build --quiet --locked -p memscope-server --bins
 pnpm --dir web install --frozen-lockfile --silent
 export MEMSCOPE_WORKER
 MEMSCOPE_WORKER="$(realpath "${CARGO_TARGET_DIR:-target}/debug/memscope-worker")"
-export PYTHONPATH="$PWD/examples/benchmark-agent:$PWD/examples/benchmark-agent/tools:$PWD/python/runner/src:$PWD"
+export PYTHONPATH="$PWD/examples/benchmark-agent:$PWD/python/runner/src:$PWD"
 export MEM0_TELEMETRY=false OPENAI_AGENTS_DISABLE_TRACING=1
 exec uv run --project examples/benchmark-agent --locked --no-env-file python -m benchmarks.walkthrough

@@ -198,9 +198,7 @@ def _verify_evidence(
     capture_completion: dict[str, object],
 ) -> CapturedRun:
     """Match the exact Worker request to the scoped Journal event chain."""
-    from journal_evidence import journal_reader
-
-    request = journal_reader(journal.port, journal.read_token)
+    request = journal.reader()
 
     execution_source = journal.capture["execution"]["id"]
     backend_source = journal.capture["backend"]["id"]

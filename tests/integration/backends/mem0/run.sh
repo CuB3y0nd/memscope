@@ -4,11 +4,10 @@ set -euo pipefail
 umask 077
 
 usage() {
-    printf 'Usage: %s [--snapshot | --retrieval-lifecycle | --extraction PREPARED_INPUT] [NEW_RESULTS_DIR]\n' "$0" >&2
+    printf 'Usage: %s [--snapshot | --retrieval-lifecycle] [NEW_RESULTS_DIR]\n' "$0" >&2
     exit 2
 }
 
-extraction=()
 snapshot=false
 retrieval_lifecycle=false
 case ${1:-} in
@@ -19,12 +18,6 @@ case ${1:-} in
     --retrieval-lifecycle)
         retrieval_lifecycle=true
         shift
-        ;;
-    --extraction)
-        (( $# >= 2 )) || usage
-        [[ -f $2 ]] || usage
-        extraction=(--input "$(realpath -- "$2")")
-        shift 2
         ;;
     -*) usage ;;
 esac
@@ -71,25 +64,16 @@ wait_for_qdrant() {
 run_check() {
     local phase=$1
     shift
-    local -a deadline=()
-    if [[ $phase == extraction ]]; then
-        deadline=(timeout --signal=INT --kill-after=15s 180s)
-    fi
     env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
         MEM0_TELEMETRY=false MEM0_DIR="$scratch/mem0" PYTHONOPTIMIZE=0 \
         PYTHONPATH="$root/python/runner/src:$root/tests/integration:$root/tests/integration/journal:$root/examples/benchmark-agent:$root" \
         uv run --project examples/benchmark-agent --locked --no-env-file \
-        "${deadline[@]}" python -m backends.mem0.suite "$phase" --scratch "$scratch" --report "$results/$phase.json" \
+        python -m backends.mem0.suite "$phase" --scratch "$scratch" --report "$results/$phase.json" \
         --qdrant-port "$qdrant_port" --model-url "${MEMSCOPE_MODEL_URL:-http://127.0.0.1:8080/v1}" "$@"
 }
 
 "${compose[@]}" up --detach --wait --wait-timeout 45 qdrant
 wait_for_qdrant
-if (( ${#extraction[@]} )); then
-    run_check extraction "${extraction[@]}"
-    printf 'Mem0 extraction evidence saved in %s/extraction.json\n' "$results"
-    exit 0
-fi
 if [[ $snapshot == true ]]; then
     run_check snapshot --fixture-embeddings
     printf 'Native baseline restore evidence saved in %s/snapshot.json\n' "$results"

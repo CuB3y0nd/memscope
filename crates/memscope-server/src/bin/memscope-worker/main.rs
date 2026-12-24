@@ -39,8 +39,7 @@ enum Request {
     Repair(Box<repairs::Request>),
     /// Read picker choices from the owner's connected Codex account.
     DiscoverModels {},
-    /// One authorized account operation. A detached evaluation cannot
-    /// acquire evidence tools or a Journal credential.
+    /// An account turn admitted under one exact Journal reservation.
     Codex(Box<provider::Request>),
     /// Enroll an independently approved public check for estimated dispatch.
     Enroll(memscope_protocol::check::CheckRef),
@@ -92,41 +91,36 @@ async fn dispatch() -> Result<(), Failure> {
         return Err("expected one bounded private request on stdin".into());
     }
     let request = serde_json::from_slice(&bytes)?;
-    let database = env::var("DATABASE_URL").ok();
-    let result = if let Request::Codex(call) = request {
-        call.run(database.as_deref()).await?
-    } else {
-        let database = database.ok_or("owner connection required")?;
-        match request {
-            Request::Codex(_) => unreachable!(),
-            Request::Check(req) => req.run(&database).await?,
-            Request::Experiment(req) => req.run(&database).await?,
-            Request::Repair(req) => req.run(&database).await?,
-            Request::DiscoverModels {} => provider::refresh(&database).await?,
-            Request::Enroll(check) => to_value(operations::enroll(&database, &check).await?)?,
-            Request::Reserve { revision, receipt } => serde_json::json!({
-                "attempt_id":operations::reserve_turn(&database,&revision,*receipt).await?
-            }),
-            Request::ReviewTasks(review) => {
-                serde_json::json!({"decision":review.record(&database).await?})
+    let database = env::var("DATABASE_URL").map_err(|_| "owner connection required")?;
+    let result = match request {
+        Request::Codex(call) => call.run(&database).await?,
+        Request::Check(req) => req.run(&database).await?,
+        Request::Experiment(req) => req.run(&database).await?,
+        Request::Repair(req) => req.run(&database).await?,
+        Request::DiscoverModels {} => provider::refresh(&database).await?,
+        Request::Enroll(check) => to_value(operations::enroll(&database, &check).await?)?,
+        Request::Reserve { revision, receipt } => serde_json::json!({
+            "attempt_id":operations::reserve_turn(&database,&revision,*receipt).await?
+        }),
+        Request::ReviewTasks(review) => {
+            serde_json::json!({"decision":review.record(&database).await?})
+        }
+        Request::Interrupt(finding) => {
+            experiments::interrupt(&database, &finding).await?;
+            serde_json::json!({})
+        }
+        Request::WatchMemoryProtection(request) => return request.run(&database).await,
+        Request::Usage(receipt) => {
+            serde_json::json!({"attempt_id":operations::record_usage(&database, *receipt).await?})
+        }
+        Request::Snapshot {
+            manifest,
+            directory,
+        } => {
+            if serde_json::to_vec(&manifest)?.len() > 64 * 1024 {
+                return Err("snapshot manifest exceeds 64 KiB".into());
             }
-            Request::Interrupt(finding) => {
-                experiments::interrupt(&database, &finding).await?;
-                serde_json::json!({})
-            }
-            Request::WatchMemoryProtection(request) => return request.run(&database).await,
-            Request::Usage(receipt) => {
-                serde_json::json!({"attempt_id":operations::record_usage(&database, *receipt).await?})
-            }
-            Request::Snapshot {
-                manifest,
-                directory,
-            } => {
-                if serde_json::to_vec(&manifest)?.len() > 64 * 1024 {
-                    return Err("snapshot manifest exceeds 64 KiB".into());
-                }
-                to_value(memory::import_snapshot(&database, *manifest, &directory).await?)?
-            }
+            to_value(memory::import_snapshot(&database, *manifest, &directory).await?)?
         }
     };
     serde_json::to_writer(io::stdout().lock(), &result)?;

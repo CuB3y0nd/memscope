@@ -250,7 +250,7 @@ See the [operations types](../crates/memscope-protocol/src/operations.rs).
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope-server --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/benchmark-agent/replay.sh)
+Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope-server --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../benchmarks/walkthrough/README.md)
 
 | Source | Allowed evidence |
 | --- | --- |
@@ -273,7 +273,7 @@ The benchmark launcher provisions the temporary database and credentials and use
 | Journal credentials | Supply `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment's secret configuration. The benchmark launcher supplies these automatically. |
 | Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local llama.cpp URL. The launcher passes the discovered native endpoints and an SDK token and Journal origin to the Target. |
 
-[Reference replay instructions](../examples/benchmark-agent/README.md#run-a-case)
+[Reference replay instructions](../benchmarks/walkthrough/README.md#follow-the-evidence)
 
 Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. In the preview, the local operator can investigate evidence from both sources in the Journal. Release queries require the Project, Target, execution and referenced content authorization checks described in the architecture. [MVP roadmap](roadmap.md)
 

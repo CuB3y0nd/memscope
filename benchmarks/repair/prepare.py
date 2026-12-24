@@ -16,18 +16,16 @@ from urllib.parse import urlsplit
 
 from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
-from journal_evidence import journal_reader
 from memscope import MemScope
 from memscope_runner.fields import record, text
 from memscope_runner.protection import protection_socket
 from memscope_runner.worker import read, save_private
 from qdrant_client import QdrantClient
 
-from benchmarks.inputs.prepared import read_prepared
+from benchmarks.inputs import read_conversation
 from benchmarks.repair.comparison.evidence import (
     confirmed_replacement,
     register_original,
-    retain_native_journal,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
 from benchmarks.repair.original import retain_original_task
@@ -91,22 +89,18 @@ def _ingest(
     protection: _ProtectedIntake | None = None,
 ) -> None:
     """Keep the native task process separate from the owner and its approvals."""
-    history, task = read_prepared(source)
+    history = read_conversation(source)
     binding = WorkloadBinding(
         sha256(source.read_bytes()).hexdigest(),
-        (
-            "controlled_extraction"
-            if traffic.extraction
-            else "conversation"
-            if traffic.live
-            else "original_history_prefix"
-        ),
+        "controlled_extraction" if traffic.extraction else "conversation",
         history.history_id,
-        tuple(session.session_id for session in history.sessions),
+        tuple(
+            dict.fromkeys(session.session_id for session in history.sessions)
+        ),
         "llama.cpp",
     )
     models = verify_models(base_url)
-    frames = traffic.frames(history, task)
+    frames = traffic.frames(history)
     history_db = scratch / "history.sqlite"
     session_db = scratch / "sessions.sqlite"
 
@@ -183,9 +177,7 @@ def _ingest(
 
         def before(frame: dict[str, object]) -> None:
             identity = text(frame["request_id"])
-            directory = (
-                output if task is not None else output / "tasks" / identity
-            )
+            directory = output / "tasks" / identity
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             packet_dirs[identity] = directory
             seal(directory)
@@ -210,7 +202,7 @@ def _ingest(
                     directory / "dependencies.json",
                     {
                         "models": exchanges,
-                        "tool_enabled": traffic.sandbox is not None,
+                        "tool_enabled": False,
                         "post": native_state(points, before_ids),
                         "memory_history": memory_history_state(
                             history_db, before_ids
@@ -235,11 +227,6 @@ def _ingest(
                 COLLECTION,
                 "--session-db",
                 str(session_db),
-                *(
-                    ["--sandbox-socket", str(traffic.sandbox)]
-                    if traffic.sandbox
-                    else []
-                ),
                 *(
                     [
                         "--native-credential",
@@ -280,25 +267,12 @@ def _ingest(
     if reports:
         save_private(output / completion.name, reports)
     correlate(responses, tuple(text(frame["request_id"]) for frame in frames))
-    rows = retain_native_journal(journal, output / "journal.json")
-    if set(reports) != {
-        journal.capture[role]["id"] for role in ("backend", "execution")
-    } or any(
-        report["delivery"] != "drained"
-        or report["earlier_epochs_omitted"]
-        or any(
-            report[key] != "0"
-            for key in ("known_lost", "unconfirmed", "unsettled")
-        )
-        for report in map(record, reports.values())
-    ):
-        raise ValueError("The source ingestion has incomplete capture")
+    exported = journal.export(output / "journal.json")
+    rows = exported["events"]
+    journal.require_drained(reports)
     if not rows:
         raise ValueError("No committed original observations are available")
-    observed = read(output / "journal.json")
     for frame in frames:
-        if frame["operation"] != "task":
-            continue
         directory = packet_dirs[text(frame["request_id"])]
         if (directory / "held.json").is_file() or not (
             directory / "dependencies.json"
@@ -308,11 +282,11 @@ def _ingest(
         digest = text(inventory["baseline_sha256"])
         try:
             entry = retain_original_task(
-                journal_reader(journal.port, journal.read_token),
+                journal.reader(),
                 journal.capture["execution"]["id"],
                 journal.capture["backend"]["id"],
                 frame,
-                observed,
+                exported,
                 digest,
                 directory / "original-task.json",
                 read(directory / "dependencies.json"),
@@ -327,15 +301,10 @@ def _ingest(
             )
         else:
             _register_checkpoint(journal, directory, inventory, [entry])
-    if task is None:
-        inventory = seal(output)
-        if traffic.extraction is not None:
-            traffic.extraction.verify_commit(record(inventory["records"]))
-        _register_checkpoint(journal, output, inventory, rows)
-    elif not (output / "original-task.json").is_file():
-        _register_checkpoint(
-            journal, output, read(output / "inventory.json"), rows
-        )
+    inventory = seal(output)
+    if traffic.extraction is not None:
+        traffic.extraction.verify_commit(record(inventory["records"]))
+    _register_checkpoint(journal, output, inventory, rows)
 
 
 def _register_checkpoint(
@@ -439,10 +408,11 @@ def prepare(
         raise ValueError(
             "Use a new absolute directory and valid loopback model port"
         )
-    if journal_reader(journal.port, journal.read_token)("events")["events"]:
+    if journal.reader()("events")["events"]:
         raise ValueError("Use an empty Journal for this run")
     output.mkdir(mode=0o700)
-    traffic = traffic or Traffic()
+    if action == "capture" and traffic is None:
+        raise ValueError("Live capture requires an admitted replay")
     started = monotonic_ns()
     try:
         with TemporaryDirectory(prefix="memscope-ingest-") as temp:
@@ -456,6 +426,7 @@ def prepare(
                 url = f"http://127.0.0.1:{model_port}/v1"
                 port = require_port(exposed)
                 if action == "capture":
+                    assert traffic is not None
                     protection = None
                     if config is not None and master is not None:
                         # Docker retains the read-only bind after startup. Remove
@@ -486,7 +457,7 @@ def prepare(
         )
         if not (output / "journal.json").exists():
             with suppress(Exception):
-                retain_native_journal(journal, output / "journal.json")
+                journal.export(output / "journal.json")
         raise
     finally:
         save_private(

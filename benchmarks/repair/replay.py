@@ -1,21 +1,16 @@
 """Re-run one complete observed task from independent native state."""
 
 import json
-import shutil
-from hashlib import file_digest, sha256
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from journal_evidence import journal_reader
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import save_private
 from qdrant_client.models import Record
 
-from benchmarks.repair.comparison.evidence import (
-    retain_checkpoint,
-    retain_native_journal,
-)
+from benchmarks.repair.comparison.evidence import retain_checkpoint
 from benchmarks.repair.original import (
     mutations_for_run,
     recall_hits,
@@ -51,9 +46,8 @@ def replay_original(
     """
     artifact = PairedSnapshot(checkpoint, text(original["checkpoint_sha256"]))
     manifest = artifact.verified_manifest()
-    session = artifact.session()
     if (
-        session is None
+        "session" not in manifest["files"]
         or artifact.sha256 != inventory["baseline_sha256"]
         or manifest["workload"].history_sha256 != inventory["workload_sha256"]
         or manifest.get("entity_index") is not None
@@ -80,20 +74,7 @@ def replay_original(
     destination.mkdir(mode=0o700)
     native = destination / "native"
     native.mkdir(mode=0o700)
-    for source, expected_file in (
-        (checkpoint / "history.sqlite", manifest["files"]["sqlite"]),
-        (session, manifest["files"]["session"]),
-    ):
-        staged = native / source.name
-        shutil.copyfile(source, staged)
-        with staged.open("rb") as evidence:
-            if (
-                file_digest(evidence, "sha256").hexdigest()
-                != expected_file["sha256"]
-            ):
-                raise ValueError(
-                    "The staged SQLite copy differs from the sealed state"
-                )
+    artifact.stage_sqlite(native)
     canary = destination / "host-only"
     canary.touch()
     tools = (
@@ -180,25 +161,13 @@ def replay_original(
     ):
         raise ValueError("The original post-task session was not reproduced")
 
-    rows = retain_native_journal(journal, destination / "journal.json")
+    rows = journal.export(destination / "journal.json")["events"]
     backend = journal.capture["backend"]["id"]
     execution = journal.capture["execution"]["id"]
     completion = attempt.capture_completion
-    reports = record(completion["reports"])
-    if (
-        completion["issue"] is not None
-        or set(reports) != {backend, execution}
-        or any(
-            report["delivery"] != "drained"
-            or report["earlier_epochs_omitted"]
-            or any(
-                report[key] != "0"
-                for key in ("known_lost", "unconfirmed", "unsettled")
-            )
-            for report in map(record, reports.values())
-        )
-    ):
-        raise ValueError("The replay did not retain complete capture")
+    if completion["issue"] is not None:
+        raise ValueError("The replay did not retain a capture completion frame")
+    journal.require_drained(record(completion["reports"]))
     (entry,) = [
         record(row["observation"])
         for row in rows
@@ -213,7 +182,7 @@ def replay_original(
     ):
         raise ValueError("The replay did not submit the admitted task frame")
     run_id = text(entry["run_id"])
-    get = journal_reader(journal.port, journal.read_token)
+    get = journal.reader()
     run = get(f"runs/{execution}/{run_id}")
     if (
         record(run["start"])["event_id"] != entry["event_id"]

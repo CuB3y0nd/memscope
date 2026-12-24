@@ -10,10 +10,10 @@ from benchmark_agent.memory.context import pack
 from benchmark_agent.memory.observation_time import extraction_day
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import TaskRequest, parse_request, read_request_id
-from journal_evidence import ReadResource, read_content
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import save_private
 
+from benchmarks.runner.evidence import JournalExport, ReadResource, read_content
 from benchmarks.runner.model_recording import Playback
 
 
@@ -41,7 +41,7 @@ def retain_original_task(
     source: str,
     backend: str,
     frame: dict[str, object],
-    journal: dict[str, object],
+    journal: JournalExport,
     checkpoint: str,
     path: Path,
     dependencies: dict[str, object],
@@ -55,7 +55,7 @@ def retain_original_task(
     task = parse_request(frame, read_request_id(frame))
     if not isinstance(task, TaskRequest):
         raise ValueError("Expected an observed application task")
-    rows = list(map(record, items(journal["events"])))
+    rows = journal["events"]
     (entry,) = [
         row
         for row in rows

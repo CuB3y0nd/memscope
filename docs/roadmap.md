@@ -24,7 +24,7 @@ its own evidence. A completed demonstration does not certify a release.
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
 
 Run the [conversation replay](../benchmarks/walkthrough/README.md) from a
-fictional shift or an installed public history. Controlled scenarios
+version-controlled fictional shift. Controlled scenarios
 can supply a designated extraction response and still use the ordinary
 Mem0 write and subsequent response path. The [matched comparison](research/memory-debugging-results.md)
 verified exact reported-task attribution, native repair, and fresh
@@ -34,9 +34,13 @@ recorded model exposure. Establish warning before the earliest relevant
 exposure and measure quality and total cost on histories that did not
 inform the design. Keep misses and rejected comparisons in the denominator.
 
-[Other native contrasts](../benchmarks/controls/README.md) test useful
+[Earlier native contrasts](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/controls/README.md) tested useful
 behavior that a candidate change might damage. The evolution, context-use
 and feedback trials have separate evidence limits.
+
+The [local scenario catalog](../benchmarks/README.md#scenario-files) covers
+the four input families. REPLAY ships the two integrity scenarios.
+The remaining families need qualified checks and observed outcomes.
 
 ## Sequence
 

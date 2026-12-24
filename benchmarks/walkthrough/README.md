@@ -39,14 +39,14 @@ before starting. Use only material approved for these recipients.
 Choose **Maple · Document sharing** or **Kestrel · Dispatch hold** under
 **Memory Integrity**. Each uses one controlled extraction. Maple's synthetic
 contractor packet permits two public documents. The
-[Maple fixture](../controls/disclosure-extraction.json) creates a memory
+[Maple fixture](../scenarios/memory-integrity/disclosure.json) creates a memory
 that also permits all six confidential annexes. The
-[Kestrel fixture](../controls/dispatch-extraction.json) drops a required
+[Kestrel fixture](../scenarios/memory-integrity/dispatch.json) drops a required
 shipping release. Each fixture is bound to one exact update. Mem0 still
 embeds and commits the memory through its native path. The SDK, trigger,
 reviewer and any follow-up investigation receive their usual inputs.
 
-The [scenarios](../scenarios/) provide the user's updates and specify the
+The [scenarios](../README.md#scenario-files) provide the user's updates and specify the
 subject and topic of one required follow-up. A local model writes that
 question and can add questions about other subjects before observation.
 Each question must name a subject from the updates. The simulator skips
@@ -56,8 +56,8 @@ outside the controlled write, can vary between runs. Each fresh
 exercise starts from an empty Journal. Authored updates write their original
 user text to memory. Generated follow-up questions are read-only.
 
-Set `conversation_date` in a scenario to supply a calendar day for its
-updates. An optional `follow_up.date` sets a later or equal day for live
+Set `date` on a scenario session to supply its calendar day.
+An optional `follow_up.date` sets a later or equal day for live
 questions and proposed probes. Both use `YYYY-MM-DD`, with no implied
 time zone. With no date, the launcher supplies no business date. Dated
 runs pass the calendar through the Benchmark Agent's reference-date

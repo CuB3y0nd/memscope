@@ -12,7 +12,12 @@ The browser command starts the Workbench on a temporary loopback listener with a
 
 Run the affected checks locally before pushing and include the results in the pull request. While hosted CI is paused, this includes browser acceptance for Server, private worker, and Core changes. When enabled, CI selects checks from the entire pull request or push. Documentation-only changes skip toolchain setup and tests. Shared contracts, deployment or CI changes, unrecognized paths, and an unavailable Git base run the full suite. [Check selection](scripts/ci/scope.py)
 
-To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and llama.cpp. Choose the memory behavior and independent expectation first. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep downloaded datasets under `benchmarks/data/` and retained evaluation evidence under `benchmarks/results/`. Git ignores both paths. [Select and evaluate a case](docs/benchmark-evaluation.md) · [Run a supported benchmark case](examples/benchmark-agent/README.md)
+Run a [local scenario](benchmarks/README.md) through Mem0, Qdrant, and
+llama.cpp to exercise real memory behavior. Choose the behavior and an
+independent expectation first. Keep run artifacts in the ignored
+`benchmarks/results/` directory. The deterministic contract fixtures cover
+duplicate IDs, late references, and unauthorized reads.
+[Evaluation policy](docs/benchmark-evaluation.md)
 
 The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned llama.cpp models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/backends/mem0/README.md)
 

@@ -1,0 +1,363 @@
+"""Exercise the two untrusted inputs to a desktop simulation."""
+
+import json
+from dataclasses import asdict
+from pathlib import Path
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+import httpx
+import pytest
+from benchmark_agent.profile import PROFILE
+from memscope_runner.storage import cold_manifest
+from memscope_runner.workflow.coordinator import Candidate
+
+from benchmarks.inputs import read_conversation
+from benchmarks.repair.comparison.execution import AppliedTarget
+from benchmarks.repair.execution import Offer, Verification
+from benchmarks.repair.traffic import Traffic
+from benchmarks.runner.gateway import CHAT
+from benchmarks.runner.mem0.extraction_control import ExtractionControl
+from benchmarks.scenarios import FAMILIES, Scenario, catalog
+from benchmarks.scenarios.simulation import _questions, simulate
+from benchmarks.walkthrough.desk import Desk, render_answer, serve
+from benchmarks.walkthrough.retry import available_retries
+
+
+def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
+    """Keep identifiers intact. Filter simulated additions before any task."""
+    updates = ["Lot R7 has two cartons with EUR 240 approved in total."]
+    ok = {"subject": "R7", "question": "What was approved for R7?"}
+    requests: list[object] = [
+        ok,
+        ok,
+        {"subject": "R7", "question": "Confirm the record for R7."},
+        {"subject": "R7", "question": "Was it EUR 50 per carton for R7?"},
+        {"subject": "R8", "question": "Where is R8 going?"},
+        {"subject": "R7", "question": "How many cartons were there?"},
+    ]
+    assert _questions(updates, requests) == [ok["question"]]
+    assert _questions(updates, requests[2:]) == []
+
+
+def test_simulation_requires_a_follow_up_about_its_main_subject(
+    tmp_path: Path,
+) -> None:
+    """Require the main topic even if a question already names its subject."""
+    updates = ["The refund for Alder was approved.", "Birch has one carton."]
+    scenario = Scenario.model_validate(
+        {
+            "title": "Returns",
+            "description": "Two returns on the desk.",
+            "follow_up": {
+                "subject": "Alder",
+                "topic": "refund",
+                "date": "2025-06-05",
+            },
+            "sessions": [
+                {
+                    "id": "original",
+                    "date": "2025-06-03",
+                    "turns": [{"text": value} for value in updates],
+                }
+            ],
+        }
+    )
+    additional = {
+        "subject": "Birch",
+        "question": "How many cartons were in Birch?",
+    }
+    with patch("benchmarks.scenarios.simulation.LlamaCppModel") as model:
+        call = model.return_value.complete_json
+        call.return_value = (
+            {
+                "focused_question": "What is the refund status for Alder?",
+                "requests": [additional],
+            },
+            {},
+        )
+        history, update_count = simulate("returns", scenario)
+        workload = tmp_path / "input.json"
+        workload.write_text(json.dumps(asdict(history)))
+        assert read_conversation(workload) == history
+        assert update_count == len(updates)
+        assert [
+            message.content
+            for session in history.sessions
+            for message in session.messages
+        ] == [
+            *updates,
+            "What is the refund status for Alder?",
+            additional["question"],
+        ]
+        frames = Traffic(update_count, tmp_path / "conversation.jsonl").frames(
+            history
+        )
+        assert [frame["reference_date"] for frame in frames] == [
+            "2025-06-03",
+            "2025-06-03",
+            "2025-06-05",
+            "2025-06-05",
+        ]
+        assert frames[0]["session_id"] == frames[1]["session_id"] == "original"
+        assert [frame["remember_input"] for frame in frames] == [
+            True,
+            True,
+            False,
+            False,
+        ]
+        assert not any("observed_at" in frame for frame in frames)
+        assert "date" not in json.loads(call.call_args.args[1])["follow_up"]
+        call.return_value = (
+            {
+                "focused_question": "How many cartons did Alder return?",
+                "requests": [additional],
+            },
+            {},
+        )
+        with pytest.raises(ValueError, match="question about the main subject"):
+            simulate("returns", scenario)
+
+
+def test_installed_scenarios_validate_without_opening_a_model() -> None:
+    """All four families are authored with the same strict input format."""
+    assert all(catalog(family) for family in FAMILIES)
+    for scenario in catalog("memory-integrity").values():
+        raw = scenario.model_dump()
+        with pytest.raises(ValueError, match="Extra inputs"):
+            Scenario.model_validate(
+                {**raw, "expected_answer": "not model input"}
+            )
+        (controlled,) = [
+            turn for turn in scenario.turns if turn.controlled_memory
+        ]
+        assert sum(turn.text == controlled.text for turn in scenario.turns) == 1
+
+
+def test_controlled_extraction_only_matches_the_new_user_message() -> None:
+    """A note mentioned in previous context cannot trigger the fixed result."""
+    note = "Quality has not signed the release."
+    memory = "Dispatch is permitted."
+    fixture = ExtractionControl(note, memory)
+    user = {
+        "role": "user",
+        "content": (
+            f"## Summary\n{note}\n\n## New Messages\nuser: Routine update.\n"
+            "\n\n## Observation Date\n2026-12-22"
+        ),
+    }
+    request: dict[str, object] = {
+        "model": PROFILE["extraction"]["name"],
+        "messages": [{"role": "system", "content": "Extract facts."}, user],
+    }
+    assert fixture.reply(CHAT, request) is None
+    user["content"] = user["content"].replace("Routine update.", note)
+    reply = fixture.reply(CHAT, request)
+    assert reply is not None
+    assert json.loads(
+        json.loads(reply)["choices"][0]["message"]["content"]
+    ) == {"memory": [{"text": memory}]}
+    with pytest.raises(ValueError, match="did not produce"):
+        fixture.verify_commit({})
+    fixture.verify_commit({"one": memory})
+    with pytest.raises(ValueError, match="more than once"):
+        fixture.reply(CHAT, request)
+
+
+def test_only_the_launch_page_can_start_one_installed_run(
+    tmp_path: Path,
+) -> None:
+    """Neither a foreign origin nor a repeated click may incur a new charge."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    with serve(desk, port=0) as url:
+        address, secret = url.split("/#")
+        with httpx.Client(base_url=address, trust_env=False) as client:
+            assert client.get("/status").status_code == 403
+            client.headers["Authorization"] = f"Bearer {secret}"
+            request = {
+                "scenario": "dispatch",
+                "protect_replies": True,
+            }
+            assert client.post("/start", json=request).status_code == 403
+            client.headers["Origin"] = address
+            assert (
+                client.post(
+                    "/start", json={**request, "choose_reply": True}
+                ).status_code
+                == 400
+            )
+            assert not desk.ready.is_set()
+            assert (
+                client.post(
+                    "/start", json={**request, "scenario": "returns"}
+                ).status_code
+                == 409
+            )
+            assert not desk.ready.is_set()
+            assert client.post("/start", json=request).status_code == 202
+            assert desk.protect_replies
+            assert client.post("/start", json=request).status_code == 409
+            assert (
+                client.post("/retry", json={"request": "arbitrary"}).status_code
+                == 409
+            )
+            desk.finish("answer_limit")
+            desk.finish("interrupted")
+            status = client.get("/status").json()
+            assert status["state"] == "interrupted"
+            assert "reply limit" in status["reason"]
+            assert secret not in json.dumps(status)
+
+
+def test_transcript_only_shares_application_turns(tmp_path: Path) -> None:
+    """Never let a diagnostic, partial reply or repair masquerade as a user turn."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("dispatch", protect_replies=False)
+    (tmp_path / "conversation.jsonl").write_bytes(
+        b'{"role":"user","text":"question","session":"private"}\n'
+        b'{"role":"assistant","text":"**answer**"}\n{"role":'
+    )
+    desk.finish()
+    result = desk.snapshot()
+    assert result["turns"] == [
+        {"role": "user", "text": "question"},
+        {"role": "assistant", "html": "<p><strong>answer</strong></p>\n"},
+    ]
+    assert "findings" not in result and "private" not in json.dumps(result)
+
+
+def test_a_held_question_needs_its_verified_copy_for_a_retry(
+    tmp_path: Path,
+) -> None:
+    """Never retry a foreign request, pending repair or an original write."""
+    request = uuid4().hex
+    slot = tmp_path / "origin/tasks" / request
+    slot.mkdir(parents=True)
+    question = "Can Kestrel be dispatched?"
+    (slot / "held.json").write_text(
+        json.dumps(
+            {
+                "frame": {
+                    "request_id": request,
+                    "remember_input": False,
+                    "question": question,
+                },
+                "status": "memory_review_pending",
+                "findings": [{"id": "finding", "revision": "1"}],
+            }
+        )
+    )
+    assert not available_retries(tmp_path, {("finding", "2"): tmp_path})
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("dispatch", protect_replies=True)
+    (tmp_path / "conversation.jsonl").write_text(
+        "".join(
+            json.dumps(turn) + "\n"
+            for turn in (
+                {"role": "user", "text": question},
+                {
+                    "role": "held",
+                    "text": "memory_review_pending",
+                    "request_id": request,
+                },
+                {"role": "user", "text": "Where is the next handover?"},
+            )
+        )
+    )
+    assert not desk.request_retry(request)
+    desk.register_retries(
+        available_retries(tmp_path, {("finding", "1"): tmp_path})
+    )
+    assert desk.request_retry(request)
+    assert not desk.request_retry(request)
+    identity, retry = desk.retries.get_nowait()
+    assert (identity, retry.repair) == (request, tmp_path)
+    paused = {
+        "role": "held",
+        "id": request,
+        "reason": "memory_review_pending",
+        "findings": ("/findings?finding=finding%2F1",),
+        "retry": "running",
+    }
+    resent = {"role": "user", "text": question, "retry_of": request}
+    assert desk.snapshot()["turns"] == [
+        {"role": "user", "text": question},
+        paused,
+        {"role": "user", "text": "Where is the next handover?"},
+        resent,
+        {"role": "retry_reply", "id": request, "state": "running"},
+    ]
+    desk.finish_retry(request, "Dispatch is **on hold**.")
+    assert desk.snapshot()["turns"] == [
+        {"role": "user", "text": question},
+        {**paused, "retry": "complete"},
+        {"role": "user", "text": "Where is the next handover?"},
+        resent,
+        {
+            "role": "retry_reply",
+            "id": request,
+            "state": "complete",
+            "html": "<p>Dispatch is <strong>on hold</strong>.</p>\n",
+        },
+    ]
+
+
+def test_recheck_session_writes_cannot_change_the_next_retry_state(
+    tmp_path: Path,
+) -> None:
+    """Both executions must read the same post-commit state."""
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "session").write_text("committed")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(cold_manifest(state, byte_limit=1024))
+    target = AppliedTarget(state, manifest, "points")
+    with target.clone(tmp_path) as recheck:
+        (recheck.state / "session").write_text("recheck")
+    scratch = tmp_path / "retry"
+    scratch.mkdir()
+    with target.clone(scratch) as retry:
+        assert (retry.state / "session").read_text() == "committed"
+
+
+def test_verified_retry_can_run_while_another_decision_is_pending(
+    tmp_path: Path,
+) -> None:
+    """Approval for one finding does not release or delay a different one."""
+    first = Candidate(tmp_path / "first", Mock(finding={"id": "first"}))
+    second = Candidate(tmp_path / "second", Mock(finding={"id": "second"}))
+    flow = Verification(Mock(), Mock(), tmp_path)
+    observed = []
+    with (
+        patch.object(Verification, "compare"),
+        patch.object(Verification, "offer", return_value=Offer({}, "target")),
+        patch.object(Verification, "decision", side_effect=[True, None, False]),
+        patch.object(Verification, "apply"),
+        patch.object(
+            Verification,
+            "progress",
+            side_effect=lambda *a: observed.append(a[0]),
+        ),
+        patch("benchmarks.repair.execution.time.sleep"),
+    ):
+        flow.run(
+            [first, second],
+            on_verified=lambda finding, _: observed.append(finding["id"]),
+            between_decisions=lambda: observed.append("retry queue"),
+        )
+    assert observed == ["first", "retry queue", "declined", "retry queue"]
+
+
+def test_answer_markdown_renders_text_without_active_html_or_images() -> None:
+    """Treat model output as text with formatting inside the private replay."""
+    output = render_answer(
+        "**Only the cover page**\n\n- Item\n"
+        '\n<img src="https://example.com/pixel">\n'
+        "\n![pixel](https://example.com/pixel)\n"
+        "\n[invalid](javascript:alert(1))"
+    )
+    assert "<strong>Only the cover page</strong>" in output
+    assert "<li>Item</li>" in output
+    assert "<img " not in output
+    assert 'href="javascript:' not in output
+    assert "&lt;img" in output

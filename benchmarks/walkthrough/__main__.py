@@ -26,7 +26,7 @@ from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.retry import available_retries
-from benchmarks.walkthrough.traffic import sources
+from benchmarks.walkthrough.traffic import REPLAY_TIMEOUT
 
 
 def _enable(owner: Journal) -> None:
@@ -53,7 +53,6 @@ def _discover_models(owner: Journal) -> None:
 
 def _replay(owner: Journal, desk: Desk) -> None:
     """Publish only the application transcript and end of input."""
-    selection = sources()[desk.name]
     with process(
         owner.directory,
         "capture",
@@ -67,7 +66,7 @@ def _replay(owner: Journal, desk: Desk) -> None:
         ],
         owner.environment(),
     ) as application:
-        if application.wait(timeout=selection.timeout + 90):
+        if application.wait(timeout=REPLAY_TIMEOUT + 90):
             failure = desk.directory / "origin/failure.json"
             if (
                 failure.is_file()

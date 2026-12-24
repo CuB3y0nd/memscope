@@ -2,8 +2,7 @@
 
 import json
 import os
-import subprocess
-import sys
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -17,6 +16,8 @@ from transport.http import (
     request,
     submit,
 )
+
+from benchmarks.repair.review import persist_review
 
 
 def _observed_attempt(
@@ -205,35 +206,8 @@ def _review_planned_task(
         ],
     }
     with TemporaryDirectory() as directory:
-        artifact = Path(directory, "check.json")
-        artifact.write_text(
-            json.dumps({"registration": receipt, "pending": pending}),
-            encoding="utf-8",
-        )
         output = Path(directory, "review.json")
-        command = [
-            sys.executable,
-            "-m",
-            "benchmarks.evaluators.behavior.planned_task",
-            "--worker",
-            os.environ["MEMSCOPE_WORKER"],
-            "review",
-            str(artifact),
-            str(output),
-        ]
-        root = Path(__file__).resolve().parents[5]
-
-        def submit_review(payload: str) -> subprocess.CompletedProcess[str]:
-            return subprocess.run(
-                command,
-                cwd=root,
-                input=payload,
-                text=True,
-                capture_output=True,
-                check=False,
-                timeout=20,
-            )
-
+        binary = Path(os.environ["MEMSCOPE_WORKER"])
         encoded = json.dumps(verification)
         invalid = (
             (
@@ -251,14 +225,19 @@ def _review_planned_task(
             (" " * 8192 + encoded, "bounded JSON line"),
         )
         for payload, message in invalid:
-            rejected = submit_review(payload)
-            assert rejected.returncode != 0 and message in rejected.stderr, (
-                rejected.stderr
-            )
+            try:
+                persist_review(
+                    binary, receipt, pending, output, BytesIO(payload.encode())
+                )
+            except ValueError as error:
+                assert message in str(error)
+            else:
+                raise AssertionError("Accepted an invalid independent review")
             assert not output.exists()
         assert check("pending", receipt["job_id"]) == pending
-        reviewed = submit_review(encoded)
-        assert reviewed.returncode == 0, reviewed.stderr
+        persist_review(
+            binary, receipt, pending, output, BytesIO(encoded.encode())
+        )
         report = json.loads(output.read_text(encoding="utf-8"))
         assert report["verification"] == verification
         assert output.stat().st_mode & 0o777 == 0o600

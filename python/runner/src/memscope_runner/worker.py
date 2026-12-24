@@ -34,16 +34,13 @@ def dispatch(
     Interrupted operations must be reconciled against their retained receipts.
     Never replay a lost write by retrying the process.
     """
-    detached = (
-        service == "codex" and record(request).get("kind") == "evaluation"
-    )
-    url = None if detached else database or os.environ.get("DATABASE_URL")
-    if not url and not detached:
+    url = database or os.environ.get("DATABASE_URL")
+    if not url:
         raise ValueError("Missing owner connection for the private worker")
     result = subprocess.run(
         [binary.resolve()],
         cwd=directory,
-        env={**({"DATABASE_URL": url} if url else {}), **(connections or {})},
+        env={**(connections or {}), "DATABASE_URL": url},
         input=json.dumps(
             {"service": service, "request": request}, ensure_ascii=False
         ),

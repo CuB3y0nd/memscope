@@ -10,9 +10,7 @@ from memscope_runner.fields import record, text
 from memscope_runner.worker import save_private
 from memscope_runner.workflow.planning import Plan
 
-from benchmarks.evaluators.review import persist_review
-from benchmarks.inputs.prepared import read_prepared
-from benchmarks.inputs.schema import source_date
+from benchmarks.inputs import read_conversation
 from benchmarks.repair.comparison.execution import (
     AppliedTarget,
     execute,
@@ -20,6 +18,7 @@ from benchmarks.repair.comparison.execution import (
     warm_models,
 )
 from benchmarks.repair.comparison.plan import checkpoint
+from benchmarks.repair.review import persist_review
 from benchmarks.repair.workload import VerificationSlot
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
@@ -116,11 +115,8 @@ class Enrollment:
         }:
             # Newly proposed probes use the close of this simulated conversation.
             # It is the same declared clock in both arms and the fresh recheck.
-            history, _ = read_prepared(Path(text(workload["admitted_input"])))
-            last = history.sessions[-1]
-            if day := source_date(
-                last.messages[-1].original_time or last.original_time
-            ):
+            history = read_conversation(Path(text(workload["admitted_input"])))
+            if day := history.sessions[-1].reference_date:
                 affected["reference_date"] = day
                 normal["reference_date"] = day
         with owner_connection(arm.database):
