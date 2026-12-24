@@ -289,6 +289,10 @@ previews show the recorded question and answer when available. Use evidence
 establishes model input. Demonstrating an effect on the answer requires
 independent verification.
 
+Use the wheel over the graph or the zoom controls to enlarge the lineage.
+The wheel zooms around the pointer. Drag an enlarged graph to move around it
+or reset the zoom to fit the Inspector.
+
 Event Data shows structured fields and raw payload for the selected timeline
 event. A memory version opens its exact capture event. Run and check summaries
 link to their underlying observations. Captured prose uses a readable text

@@ -152,8 +152,7 @@ export function MemoryLineage({
       ? { before: predecessorText, after: memory.text }
       : undefined;
   return (
-    <section className="detail-stack" aria-label="Memory history">
-      <h3>Memory Lineage</h3>
+    <section className="detail-stack" aria-label="Lineage Graph">
       <LineageCanvas>
         <ol
           className="revision-grid"

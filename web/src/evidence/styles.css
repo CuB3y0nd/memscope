@@ -163,13 +163,50 @@
     @apply min-w-0 truncate border-s border-warn/20 ps-1.5;
   }
 
+  .lineage-workspace {
+    @apply grid min-w-0 gap-2;
+  }
+
+  .lineage-toolbar {
+    @apply flex min-w-0 items-center justify-between gap-2;
+  }
+
+  .lineage-zoom {
+    @apply flex shrink-0 items-center gap-0.5 rounded-md border border-rule bg-surface p-0.5;
+  }
+
+  .lineage-zoom .button {
+    @apply min-h-0 px-1.5 py-1 text-xs;
+  }
+
+  .lineage-zoom .lineage-reset {
+    @apply min-w-12 tabular-nums;
+  }
+
   .lineage-canvas {
-    @apply relative isolate min-w-0 overflow-hidden rounded-lg border border-rule bg-subtle p-3;
+    @apply relative isolate min-w-0 overflow-hidden rounded-lg border border-rule bg-subtle;
     background-image: radial-gradient(
       var(--ms-border) 0.6px,
       transparent 0.6px
     );
     background-size: 10px 10px;
+  }
+
+  .lineage-viewport {
+    @apply overflow-hidden;
+  }
+
+  .lineage-viewport[data-zoomed="true"] {
+    @apply cursor-grab overflow-auto overscroll-contain;
+    scrollbar-width: none;
+  }
+
+  .lineage-viewport[data-panning="true"] {
+    @apply cursor-grabbing select-none;
+  }
+
+  .lineage-world {
+    @apply relative origin-top-left p-3;
   }
 
   .lineage-board {

@@ -75,7 +75,7 @@ export function EvidenceLookup({ children }: { children: ReactNode }) {
               <li key={match.version_id}>
                 <Snippet text={match.text} query={submitted} />
                 <EvidenceLink reference={capturedMemory(match.version_id)}>
-                  Open observed version
+                  Lineage Graph
                 </EvidenceLink>
               </li>
             ))}

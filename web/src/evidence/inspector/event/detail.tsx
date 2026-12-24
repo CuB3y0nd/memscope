@@ -177,7 +177,7 @@ export function EventDetail({
                   <p className="wrap-anywhere">{hit.text}</p>
                   {version ? (
                     <EvidenceLink reference={capturedMemory(version)}>
-                      Open observed version
+                      Lineage Graph
                     </EvidenceLink>
                   ) : (
                     <p className="text-warn">Version unverified.</p>
@@ -276,7 +276,7 @@ export function EventDetail({
       )}
       {!isWrite && event.observed_version_id && (
         <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
-          Open observed version
+          Lineage Graph
         </EvidenceLink>
       )}
       {failure && (

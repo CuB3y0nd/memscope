@@ -230,11 +230,11 @@ test("follows extraction through a confirmed write and back to the operation", a
   await expect(detail.getByText("Empty.", { exact: true })).toBeVisible();
   await detail.getByRole("tab", { name: "Model Response" }).click();
   await expect(response).toBeVisible();
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   await expect(
     detail.getByText("The notebook is in the east locker.", { exact: true }),
   ).toBeVisible();
-  const history = detail.getByRole("region", { name: "Memory history" });
+  const history = detail.getByRole("region", { name: "Lineage Graph" });
   await expect(
     history.getByRole("link", { name: "Open source extraction" }),
   ).toBeVisible();
@@ -291,7 +291,7 @@ test("opens retained versions after deletion and keeps the current state uncerta
   await expect(
     detail.getByRole("heading", { name: "Retained observed versions" }),
   ).toBeVisible();
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   await expect(
     detail
       .getByRole("region", { name: "Current state" })
@@ -362,7 +362,7 @@ test("traces ordered duplicate recall and submitted context to the exact version
   ).toBeVisible();
   await expect(
     detail
-      .getByRole("region", { name: "Memory history" })
+      .getByRole("region", { name: "Lineage Graph" })
       .getByRole("region", { name: "Recorded uses" })
       .getByRole("link", { name: "Open submitted context" })
       .first(),
@@ -567,7 +567,7 @@ test("opens a verified previous version from the updated record", async ({
   await expect(
     detail.getByRole("link", { name: "Written version" }),
   ).toBeVisible();
-  const history = detail.getByRole("region", { name: "Memory history" });
+  const history = detail.getByRole("region", { name: "Lineage Graph" });
   await expect(
     history.getByRole("list", { name: "Verified version history" }),
   ).toBeVisible();
@@ -590,7 +590,7 @@ test("follows a cross-session memory fault directly from its write", async ({
   await page.goto(url("event", "e7f12320-914a-4fbc-8ffd-1f9dd9eff802", source));
   await signIn(page);
   const detail = inspector(page);
-  const graph = detail.getByRole("region", { name: "Memory history" });
+  const graph = detail.getByRole("region", { name: "Lineage Graph" });
   const revisions = graph.getByRole("list", {
     name: "Verified version history",
   });
@@ -612,6 +612,29 @@ test("follows a cross-session memory fault directly from its write", async ({
       graph.locator(`.lineage-wires > path[data-relation="${relation}"]`),
     ).toHaveCount(2);
   }
+  const canvas = graph.getByRole("region", { name: "Lineage canvas" });
+  const zoomLevel = graph.getByRole("button", { name: "Reset zoom" });
+  await canvas.hover({ position: { x: 105, y: 70 } });
+  await page.mouse.wheel(0, -200);
+  await expect(zoomLevel).toHaveText("149%");
+  await expect
+    .poll(() => canvas.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(30);
+  const canvasBounds = await canvas.boundingBox();
+  if (!canvasBounds) throw new Error("The lineage canvas is not visible");
+  await page.mouse.move(canvasBounds.x + 4, canvasBounds.y + 70);
+  await page.mouse.down();
+  await page.mouse.move(canvasBounds.x + 95, canvasBounds.y + 70);
+  await page.mouse.up();
+  await expect
+    .poll(() => canvas.evaluate((element) => element.scrollLeft))
+    .toBe(0);
+  await graph.getByRole("button", { name: "Zoom in" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(zoomLevel).toHaveText("186%");
+  await zoomLevel.click();
+  await expect(zoomLevel).toHaveText("100%");
+  await expect(canvas).toHaveAttribute("data-zoomed", "false");
   await graph.getByRole("button", { name: "Compare wording" }).click();
   await expect(graph.locator(".lineage-comparison")).toBeFocused();
   await revisions.getByRole("link", { name: "Open source extraction" }).focus();
@@ -689,7 +712,7 @@ test("opens an observed snapshot and preserves uncertainty after later evidence"
   await expect(
     detail.getByRole("heading", { name: "Memory snapshot" }),
   ).toBeVisible();
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   const state = detail.getByRole("region", { name: "Current state" });
   await expect(state.getByText("Known at snapshot")).toBeVisible();
   await state.getByRole("link", { name: "Open verified snapshot" }).click();
@@ -697,7 +720,7 @@ test("opens an observed snapshot and preserves uncertainty after later evidence"
     detail.getByRole("heading", { name: "Memory snapshot" }),
   ).toBeVisible();
   await page.goto(url("event", "446aed3d-606d-4e8b-a0df-c1e45765f901", source));
-  await detail.getByRole("link", { name: "Open observed version" }).click();
+  await detail.getByRole("link", { name: "Lineage Graph" }).click();
   await expect(state.getByText("Unknown.", { exact: true })).toBeVisible();
   await expect(
     state.getByRole("link", { name: "Open verified snapshot" }),
@@ -734,7 +757,7 @@ test("keeps the event and version navigable with an unavailable body", async ({
     await expect(detail.getByText("Content is unavailable.")).toBeVisible();
     await detail
       .getByRole("link", {
-        name: index === 0 ? "Written version" : "Open observed version",
+        name: index === 0 ? "Written version" : "Lineage Graph",
       })
       .click();
     await expect(
