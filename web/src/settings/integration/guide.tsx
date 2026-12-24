@@ -1,5 +1,6 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { useRef, useState } from "react";
+import { SettingsState } from "../state";
 import { SdkExamples } from "./examples";
 import type { Integration } from "./samples";
 import { SetupSnippet } from "./snippet";
@@ -161,8 +162,8 @@ export function ConnectSdk({
             </Tabs.Content>
           </div>
           <div className="setup-guide-status">
-            <p role="status" className="settings-state">
-              Waiting for the SDK to connect
+            <p role="status">
+              <SettingsState>Waiting for the SDK to connect</SettingsState>
             </p>
             <button
               className="button"

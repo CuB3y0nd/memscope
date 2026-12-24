@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { EvidenceLink } from "../../evidence/links";
 import type {
@@ -23,17 +22,14 @@ function age(seconds: string) {
 /** Reconnect to the exact approval and observation after leaving a review in progress. */
 export function PendingChecks({
   approvals,
-  showEmpty = false,
   recording,
 }: {
   approvals: CheckApproval[];
-  showEmpty?: boolean;
   recording: EventRef | undefined;
 }) {
   const [selected, setSelected] = useState<PendingCheck>();
   const work = useReviewQueue(true, true);
-  if (work.isPending)
-    return showEmpty ? <Loading>Reading outstanding checks…</Loading> : null;
+  if (work.isPending) return <Loading>Reading outstanding checks…</Loading>;
   if (work.isError) return <ReadError error={work.error} />;
   const { truncated } = work.data;
   const items = recording
@@ -52,14 +48,10 @@ export function PendingChecks({
     const binding = approval(item);
     return binding ? [{ item, binding }] : [];
   });
-  if (!active.length && !current && !showEmpty) return null;
   const pending = items.filter((item) => item.check_id === null).length;
   return (
     <>
-      <section
-        className="surface check-queue"
-        aria-labelledby="check-queue-title"
-      >
+      <section className="surface" aria-labelledby="check-queue-title">
         <header className="section-head">
           <h2 id="check-queue-title">
             {recording ? "Checks for this recording" : "Outstanding checks"}
@@ -78,27 +70,16 @@ export function PendingChecks({
             )}
           </p>
         </header>
-        <div className="section-body detail-stack">
-          {recording && (
-            <Link
-              className="evidence-link text-sm"
-              to="/checks"
-              search={{ queue: true }}
-            >
-              All outstanding checks
-            </Link>
-          )}
-          {active.length === 0 && (
-            <p className="text-muted">No outstanding checks in this view.</p>
-          )}
-          <ul
-            className="max-h-96 divide-y divide-rule overflow-y-auto"
-            aria-label="Outstanding checks"
-          >
+        {active.length === 0 ? (
+          <p className="section-body text-muted">
+            No outstanding checks in this view.
+          </p>
+        ) : (
+          <ul className="divide-y divide-rule" aria-label="Outstanding checks">
             {active.map(({ item, binding }) => (
               <li
                 key={JSON.stringify([item.check, item.subject])}
-                className="grid gap-2 py-2 first:pt-0 last:pb-0"
+                className="section-body grid gap-2"
               >
                 <ReviewSubject
                   item={item}
@@ -135,13 +116,7 @@ export function PendingChecks({
               </li>
             ))}
           </ul>
-          {truncated && (
-            <p className="text-sm text-muted">
-              Showing the oldest pending work first. Open Settings for totals
-              across all approved checks.
-            </p>
-          )}
-        </div>
+        )}
       </section>
       {selected && current && (
         <QueuedCheckSheet

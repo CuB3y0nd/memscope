@@ -245,9 +245,9 @@ test("browses activity and literal memory search from the Overview", async ({
   await expect(
     page.getByRole("heading", { name: "Trigger", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("main")).toContainText(
-    "No approved checks are available.",
-  );
+  await expect(
+    page.getByRole("heading", { name: "No approved checks yet" }),
+  ).toBeVisible();
 });
 
 test("shows only authorized checks and clears stale status on denial", async ({
@@ -295,17 +295,20 @@ test("shows only authorized checks and clears stale status on denial", async ({
   await expect(page.getByText(/registered check coverage/)).toHaveCount(0);
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
   const checks = page.getByRole("main");
-  const index = checks.getByRole("table", { name: "Approved checks" });
+  const index = checks.getByRole("list", { name: "Approved checks" });
   await expect(
-    index.getByRole("row", { name: /completion_watch/ }),
+    index.getByRole("link", { name: /completion_watch/ }),
   ).toContainText("Automatic");
-  const indexBox = await index.boundingBox();
-  expect(
-    1920 - ((indexBox?.x ?? 0) + (indexBox?.width ?? 0)),
-  ).toBeLessThanOrEqual(26);
-  await index
-    .getByRole("link", { name: "completion_watch", exact: true })
-    .click();
+  const views = checks.getByRole("navigation", { name: "Trigger views" });
+  const outstanding = views.getByRole("link", { name: "Outstanding checks" });
+  await outstanding.click();
+  await expect(outstanding).toHaveAttribute("aria-current", "page");
+  await expect(index).toHaveCount(0);
+  await expect(
+    checks.getByRole("region", { name: "Outstanding checks" }),
+  ).toBeVisible();
+  await views.getByRole("link", { name: "Approved checks" }).click();
+  await index.getByRole("link", { name: /completion_watch/ }).click();
   await expect(checks.getByRole("region", { name: "Triggers" })).toContainText(
     "On matching task results after approval",
   );

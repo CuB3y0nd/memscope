@@ -104,6 +104,8 @@ from saved progress after a restart. Registration alone runs no model.
 
 Open a check from **Approved checks**. Choose **Edit check** and **Approve
 revision** to change the settings.
+Use **Outstanding checks** to open pending or inconclusive checks and inspect
+the evidence for a specific recording.
 Replacement closes the earlier admission interval at the same position where
 the next one starts. **Disable check** stops new work. Earlier results retain
 their original approval and evidence boundary. If another operator already

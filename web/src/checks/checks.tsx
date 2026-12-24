@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 import type { CheckApproval } from "../journal/evidence/check";
 import { Loading, ReadError } from "../ui/status";
@@ -32,21 +32,16 @@ export function Checks() {
     <main className="workbench-page">
       <header className="workbench-header">
         <h1>Trigger</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <Link to="/settings" hash="models-budget" className="evidence-link">
-            Budget settings
-          </Link>
-          <button
-            type="button"
-            className="button primary"
-            disabled={!approved.isSuccess}
-            onClick={() => {
-              setCreating(true);
-            }}
-          >
-            <Plus aria-hidden="true" size={16} /> New check
-          </button>
-        </div>
+        <button
+          type="button"
+          className="button primary"
+          disabled={!approved.isSuccess}
+          onClick={() => {
+            setCreating(true);
+          }}
+        >
+          <Plus aria-hidden="true" size={16} /> New check
+        </button>
       </header>
       <div className="workbench-body checks-page">
         {approved.isPending && <Loading>Loading approved checks…</Loading>}
@@ -63,46 +58,47 @@ export function Checks() {
         )}
         {approved.isSuccess && !selected && (
           <>
+            <nav aria-label="Trigger views" className="check-views">
+              <Link
+                to="/checks"
+                search={{}}
+                activeOptions={{ exact: true, includeSearch: true }}
+                aria-current={queue ? undefined : "page"}
+              >
+                Approved checks
+              </Link>
+              <Link
+                to="/checks"
+                search={{ queue: true }}
+                activeOptions={{ exact: true, includeSearch: true }}
+                aria-current={queue && !recording ? "page" : undefined}
+              >
+                {recording ? "All outstanding checks" : "Outstanding checks"}
+              </Link>
+            </nav>
             {check && (
               <p className="notice" role="status">
                 This revision is no longer active. Choose a current check below.
               </p>
             )}
             {queue ? (
-              <>
-                <Link className="check-back" to="/checks" search={{}}>
-                  <ArrowLeft aria-hidden="true" size={15} /> All checks
-                </Link>
-                <PendingChecks
-                  approvals={bindings}
-                  showEmpty
-                  recording={recording}
-                />
-              </>
+              <PendingChecks approvals={bindings} recording={recording} />
+            ) : bindings.length ? (
+              <CheckIndex approvals={bindings} />
             ) : (
-              <div className="check-overview">
-                {bindings.length ? (
-                  <CheckIndex approvals={bindings} />
-                ) : (
-                  <section className="surface section-body detail-stack">
-                    <h2>No approved checks are available.</h2>
-                    <p className="max-w-[60ch] text-muted">
-                      Create a check from a preset, or open an observation to
-                      start from recorded evidence.
-                    </p>
-                    <Link
-                      className="evidence-link self-start"
-                      to="/traces"
-                      search={{ trace: "memory" }}
-                    >
-                      Browse activity
-                    </Link>
-                  </section>
-                )}
-                {bindings.length > 0 && (
-                  <PendingChecks approvals={bindings} recording={undefined} />
-                )}
-              </div>
+              <section className="surface section-body detail-stack">
+                <h2>No approved checks yet</h2>
+                <p className="max-w-[60ch] text-muted">
+                  Start with a preset or create a check from a recording.
+                </p>
+                <Link
+                  className="evidence-link self-start"
+                  to="/traces"
+                  search={{ trace: "memory" }}
+                >
+                  Browse activity
+                </Link>
+              </section>
             )}
           </>
         )}
@@ -121,45 +117,29 @@ export function Checks() {
 
 function CheckIndex({ approvals }: { approvals: CheckApproval[] }) {
   return (
-    <div className="surface check-index">
-      <table aria-label="Approved checks">
-        <colgroup>
-          <col />
-          <col className="check-mode-col" />
-        </colgroup>
-        <thead className="sr-only">
-          <tr>
-            <th scope="col">Check</th>
-            <th scope="col">Mode</th>
-          </tr>
-        </thead>
-        <tbody>
-          {approvals.map((approval) => (
-            <tr key={approval.check.id}>
-              <th scope="row">
-                <Link
-                  className="check-index-link record-preview"
-                  to="/checks"
-                  search={{ check: approval.check }}
-                >
-                  {approval.name}
-                </Link>
-                <small className="block text-xs font-normal text-muted first-letter:uppercase">
-                  {recordingNames[approval.subject_kind]}
-                </small>
-              </th>
-              <td>
-                <span
-                  className="finding-stage text-xs"
-                  data-stage={approval.mode === "selected" ? undefined : "open"}
-                >
-                  {approval.mode === "selected" ? "Manual" : "Automatic"}
-                </span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul className="surface check-index" aria-label="Approved checks">
+      {approvals.map((approval) => (
+        <li key={approval.check.id}>
+          <Link
+            className="check-index-link"
+            to="/checks"
+            search={{ check: approval.check }}
+          >
+            <span className="min-w-0">
+              <span className="block font-semibold wrap-anywhere">
+                {approval.name}
+              </span>
+              <span className="block text-xs text-muted first-letter:uppercase">
+                {recordingNames[approval.subject_kind]}
+              </span>
+            </span>
+            <span className="check-mode" data-mode={approval.mode}>
+              {approval.mode === "selected" ? "Manual" : "Automatic"}
+            </span>
+            <ChevronRight aria-hidden="true" size={16} />
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

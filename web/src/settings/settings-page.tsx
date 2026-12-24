@@ -10,6 +10,7 @@ import { CaptureCoverage } from "./capture-coverage";
 import { SdkExamplesPanel } from "./integration/examples-panel";
 import { ModelsAndBudget } from "./operations/models-and-budget";
 import { SettingsSection } from "./section";
+import { SettingsState } from "./state";
 
 /** Render the connected deployment's settings from its authorized capabilities. */
 export function SettingsPage({ deployment }: { deployment: Settings }) {
@@ -72,9 +73,9 @@ function SourceRow({
         <p>{description}</p>
       </div>
       <div className="settings-source-state">
-        <span className="settings-state" data-positive={confirmed}>
+        <SettingsState positive={confirmed}>
           {confirmed ? "Connection confirmed" : "No connection yet"}
-        </span>
+        </SettingsState>
         <CaptureCoverage label={label} source={source} />
       </div>
     </div>
@@ -95,18 +96,22 @@ function Diagnostics({ repairAllowed }: { repairAllowed: boolean }) {
       <dl>
         <div className="settings-panel-row">
           <dt>Storage</dt>
-          <dd className="settings-state" data-positive={storage.isSuccess}>
-            {storage.isSuccess
-              ? "Reachable"
-              : storage.isError
-                ? "Unverified"
-                : "Checking"}
+          <dd>
+            <SettingsState positive={storage.isSuccess}>
+              {storage.isSuccess
+                ? "Reachable"
+                : storage.isError
+                  ? "Unverified"
+                  : "Checking"}
+            </SettingsState>
           </dd>
         </div>
         <div className="settings-panel-row">
           <dt>Repair Approval</dt>
-          <dd className="settings-state" data-positive={repairAllowed}>
-            {repairAllowed ? "Enabled in Workbench" : "Local operator only"}
+          <dd>
+            <SettingsState positive={repairAllowed}>
+              {repairAllowed ? "Enabled in Workbench" : "Local operator only"}
+            </SettingsState>
           </dd>
         </div>
       </dl>

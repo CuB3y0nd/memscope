@@ -38,10 +38,6 @@ export function Overview() {
     <div className="dashboard">
       {data.isError && <ReadError error={data.error} />}
       {data.isSuccess && <Metrics data={data.data} />}
-      <div className="dashboard-work">
-        <Priority data={data.isSuccess ? data.data : undefined} />
-        <RecentTasks />
-      </div>
       <section
         className="dashboard-analytics"
         aria-labelledby="recorded-activity"
@@ -116,6 +112,10 @@ export function Overview() {
           </>
         )}
       </section>
+      <div className="dashboard-work">
+        <Priority data={data.isSuccess ? data.data : undefined} />
+        <RecentTasks />
+      </div>
     </div>
   );
 }

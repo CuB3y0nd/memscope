@@ -7,11 +7,7 @@ import { investigationEvidenceLabels } from "../evidence/investigation-labels";
 import { CheckQuestion, useCheckDefinition } from "./explanation";
 import { RegisteredCheckEditor } from "./registered/editor";
 import type { OnApproval } from "./registered/form";
-import {
-  profileEvidence,
-  sourceName,
-  triggerLabel,
-} from "./registered/profiles";
+import { profileEvidence, triggerLabel } from "./registered/profiles";
 import { investigationTriggerLabels } from "./registered/settings";
 import { RunCheckButton } from "./run/selection";
 
@@ -82,67 +78,61 @@ export function ApprovalDetail({
           </div>
         )}
         {approved && (
-          <div className="check-detail-layout">
-            <div>
-              <section
-                className="check-detail-question"
-                aria-labelledby="check-question"
-              >
-                <h3 id="check-question">Check question</h3>
-                <CheckQuestion explanation={approved} />
-              </section>
-              <section aria-labelledby="check-source">
-                <h3 id="check-source">{sourceName(binding.subject_kind)}</h3>
-                <p className="max-w-[64ch]">
-                  {profileEvidence[approved.preset]}
+          <div className="check-detail-sections">
+            <section aria-labelledby="check-question">
+              <h3 id="check-question">Check question</h3>
+              <CheckQuestion explanation={approved} />
+              <p className="text-sm text-muted">
+                {profileEvidence[approved.preset]}
+              </p>
+              {binding.requires_reference && (
+                <p className="text-sm text-muted">
+                  {approved.attestation_allowed
+                    ? "You can approve an independent statement or a source excerpt."
+                    : "Provide an approved source excerpt or reuse an approved reference."}
+                  {approved.empty_reference_allowed &&
+                    " An explicitly empty reference is allowed."}
                 </p>
-                {binding.requires_reference && (
-                  <p className="mt-2 max-w-[64ch] text-muted">
-                    {approved.attestation_allowed
-                      ? "You can approve an independent statement or a source excerpt."
-                      : "Provide an approved source excerpt or reuse an approved reference."}
-                    {approved.empty_reference_allowed &&
-                      " An explicitly empty reference is allowed."}
-                  </p>
+              )}
+            </section>
+            <section aria-labelledby="check-triggers">
+              <h3 id="check-triggers">Triggers</h3>
+              <dl className="space-y-3">
+                <div>
+                  <dt className="text-muted">Queue a check</dt>
+                  <dd>{triggerLabel(binding.mode, binding.subject_kind)}</dd>
+                </div>
+                {investigation && (
+                  <div>
+                    <dt className="text-muted">Prepare an investigation</dt>
+                    <dd>{investigationTriggerLabels[investigation.trigger]}</dd>
+                  </div>
                 )}
-              </section>
-            </div>
-            <div className="check-detail-settings">
-              <section aria-labelledby="check-triggers">
-                <h3 id="check-triggers">Triggers</h3>
+              </dl>
+            </section>
+            {investigation && (
+              <section aria-labelledby="analyst-settings">
+                <h3 id="analyst-settings">Analyst investigation</h3>
                 <dl className="space-y-3">
                   <div>
-                    <dt className="text-muted">Queue a check</dt>
-                    <dd>{triggerLabel(binding.mode, binding.subject_kind)}</dd>
-                  </div>
-                  {investigation && (
-                    <div>
-                      <dt className="text-muted">Prepare an investigation</dt>
-                      <dd>
-                        {investigationTriggerLabels[investigation.trigger]}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-              </section>
-              {investigation && (
-                <section aria-labelledby="analyst-settings">
-                  <h3 id="analyst-settings">Analyst investigation</h3>
-                  <dl>
                     <dt className="text-muted">Initial evidence</dt>
                     <dd>
                       {investigation.initial_evidence
                         .map((kind) => investigationEvidenceLabels[kind])
                         .join(", ") || "No optional evidence selected"}
                     </dd>
-                  </dl>
-                  <p className="max-w-[72ch] whitespace-pre-wrap wrap-anywhere">
-                    {investigation.question ??
-                      "Use the default investigation question."}
-                  </p>
-                </section>
-              )}
-            </div>
+                  </div>
+                  {investigation.question && (
+                    <div>
+                      <dt className="text-muted">Investigation question</dt>
+                      <dd className="whitespace-pre-wrap wrap-anywhere">
+                        {investigation.question}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </section>
+            )}
           </div>
         )}
       </article>

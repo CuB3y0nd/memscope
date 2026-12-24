@@ -163,11 +163,11 @@ test("authors a registered check with independent investigation settings", async
   await prepare.click();
   await expect(page.getByRole("option")).toHaveText([
     "When I request it from a finding",
-    "After an independent check confirms an issue",
+    "After a check confirms an issue",
   ]);
   await page.keyboard.press("Escape");
   await chooseOption(queue, "On matching writes after approval");
-  await chooseOption(prepare, "After an independent check confirms an issue");
+  await chooseOption(prepare, "After a check confirms an issue");
   await expect(editor.getByRole("button", { name: /Preview/ })).toHaveCount(0);
   await editor
     .getByRole("checkbox", { name: /Reviewed source message/ })
@@ -185,9 +185,7 @@ test("authors a registered check with independent investigation settings", async
   const analyst = detail.getByRole("region", { name: "Analyst investigation" });
   await expect(analyst).toContainText("Stored memory, Verified model use");
   await expect(analyst).toContainText(inquiry);
-  await expect(savedTriggers).toContainText(
-    "After an independent check confirms an issue",
-  );
+  await expect(savedTriggers).toContainText("After a check confirms an issue");
   await page.reload();
   await detail.getByRole("button", { name: "Edit check" }).click();
   await expect(editor.getByLabel("Preset")).toHaveText("Memory Integrity");
@@ -202,9 +200,7 @@ test("authors a registered check with independent investigation settings", async
   await expect(
     editor.getByRole("checkbox", { name: /Verified model use/ }),
   ).toBeChecked();
-  await expect(prepare).toHaveText(
-    "After an independent check confirms an issue",
-  );
+  await expect(prepare).toHaveText("After a check confirms an issue");
   await chooseOption(queue, "When I select a recording");
   await startingEvidence
     .getByRole("checkbox", { name: /Verified model use/ })
@@ -216,9 +212,7 @@ test("authors a registered check with independent investigation settings", async
   await expect(editor).toHaveCount(0);
   await expect(savedTriggers).toContainText("When I select a recording");
   await expect(analyst).toContainText("Stored memory, Reviewed source message");
-  await expect(savedTriggers).toContainText(
-    "After an independent check confirms an issue",
-  );
+  await expect(savedTriggers).toContainText("After a check confirms an issue");
   await detail.getByRole("button", { name: "Edit check" }).click();
   page.once("dialog", (dialog) => dialog.accept());
   await editor.getByRole("button", { name: "Disable check" }).click();
@@ -256,6 +250,8 @@ test("authors a registered check from a write and publishes the independently re
   await expect(run.getByText("Your assessment")).toBeVisible();
   await run.getByRole("button", { name: "Close Run check" }).click();
   await page.getByRole("link", { name: "Trigger", exact: true }).click();
+  const views = page.getByRole("navigation", { name: "Trigger views" });
+  await views.getByRole("link", { name: "Outstanding checks" }).click();
   await page.reload();
   const work = page
     .getByRole("list", { name: "Outstanding checks" })
@@ -291,9 +287,10 @@ test("authors a registered check from a write and publishes the independently re
   ).toBeVisible();
   await expect(work).toHaveCount(0);
   await pending.getByRole("button", { name: "Close Run check" }).click();
+  await views.getByRole("link", { name: "Approved checks" }).click();
   await page
-    .getByRole("table", { name: "Approved checks" })
-    .getByRole("link", { name, exact: true })
+    .getByRole("list", { name: "Approved checks" })
+    .getByRole("link", { name })
     .click();
   await page
     .getByRole("article", { name })

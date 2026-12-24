@@ -553,9 +553,19 @@ test("opens a verified previous version from the updated record", async ({
   await signIn(page);
   const detail = inspector(page);
   await detail.getByRole("link", { name: "Open observed version" }).click();
-  await expect(
-    detail.getByText("Updated observed text.", { exact: true }),
-  ).toBeVisible();
+  const wording = detail.getByText("Updated observed text.", { exact: true });
+  const details = detail.getByRole("button", {
+    name: "Backend record details",
+  });
+  await expect(wording).toBeVisible();
+  await expect(details).toBeVisible();
+  const textBounds = await wording.boundingBox();
+  const detailsBounds = await details.boundingBox();
+  if (!textBounds || !detailsBounds)
+    throw new Error("Memory version is hidden");
+  expect(
+    detailsBounds.y - (textBounds.y + textBounds.height),
+  ).toBeGreaterThanOrEqual(12);
   const history = detail.getByRole("region", { name: "Memory history" });
   await expect(
     history.getByRole("list", { name: "Verified version history" }),

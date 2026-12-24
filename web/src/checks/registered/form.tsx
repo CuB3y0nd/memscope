@@ -1,5 +1,4 @@
 import { SelectField } from "../../ui/select-field";
-import { ArrowDown } from "lucide-react";
 import { Checkbox } from "../../ui/checkbox";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type SubmitEvent } from "react";
@@ -61,7 +60,6 @@ export function CheckForm({
   const [empty, setEmpty] = useState(
     existing?.definition.empty_reference_allowed ?? false,
   );
-  const analystPanel = useRef<HTMLElement>(null);
   const submission = useRef<{ body: RegisteredApproval; key: string }>(null);
   const mutation = useMutation({
     mutationFn: (request: RegisteredApproval | CheckApproval["check"]) =>
@@ -138,59 +136,17 @@ export function CheckForm({
     <form onSubmit={submit}>
       <fieldset disabled={busy} className="check-form-layout">
         <div className="check-form-body">
-          {template.investigation_evidence.length > 0 && (
-            <button
-              type="button"
-              className="check-analyst-jump"
-              onClick={() => {
-                analystPanel.current?.scrollIntoView({ block: "start" });
-                analystPanel.current?.focus({ preventScroll: true });
+          <label className="field">
+            Check name
+            <input
+              required
+              value={name}
+              maxLength={100}
+              onChange={(event) => {
+                setName(event.currentTarget.value);
               }}
-            >
-              Analyst evidence <ArrowDown size={14} aria-hidden="true" />
-            </button>
-          )}
-          <div className="check-form-fields">
-            <label className="field">
-              Check name
-              <input
-                required
-                value={name}
-                maxLength={100}
-                onChange={(event) => {
-                  setName(event.currentTarget.value);
-                }}
-              />
-            </label>
-            <div className="field">
-              <span>Queue a check</span>
-              <SelectField
-                label="Queue a check"
-                value={mode}
-                disabled={!template.continuous}
-                onValueChange={(next) => {
-                  setMode(next === "continuous" ? "continuous" : "selected");
-                }}
-                options={[
-                  {
-                    value: "selected",
-                    label: triggerLabel("selected", template.subject_kind),
-                  },
-                  ...(template.continuous
-                    ? [
-                        {
-                          value: "continuous",
-                          label: triggerLabel(
-                            "continuous",
-                            template.subject_kind,
-                          ),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            </div>
-          </div>
+            />
+          </label>
           <label className="field">
             Check question
             <textarea
@@ -204,9 +160,37 @@ export function CheckForm({
               }}
             />
           </label>
-          <p className="text-sm text-muted">
+          <p className="-mt-2 text-sm text-muted">
             {profileEvidence[template.preset]}
           </p>
+          <div className="field">
+            <span>Queue a check</span>
+            <SelectField
+              label="Queue a check"
+              value={mode}
+              disabled={!template.continuous}
+              onValueChange={(next) => {
+                setMode(next === "continuous" ? "continuous" : "selected");
+              }}
+              options={[
+                {
+                  value: "selected",
+                  label: triggerLabel("selected", template.subject_kind),
+                },
+                ...(template.continuous
+                  ? [
+                      {
+                        value: "continuous",
+                        label: triggerLabel(
+                          "continuous",
+                          template.subject_kind,
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </div>
           {template.requires_reference && (
             <fieldset className="detail-stack">
               <legend className="mb-2 font-medium">
@@ -237,7 +221,6 @@ export function CheckForm({
         </div>
         {template.investigation_evidence.length > 0 && (
           <InvestigationFields
-            panel={analystPanel}
             value={investigation}
             available={template.investigation_evidence}
             update={setInvestigation}

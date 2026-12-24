@@ -58,19 +58,18 @@
   }
 
   .settings-state {
-    @apply inline-flex items-baseline gap-2 text-sm text-muted;
+    @apply inline-flex items-center gap-2 align-middle text-sm/5 text-muted;
   }
 
-  .settings-state::before {
-    content: "";
-    @apply size-1.5 shrink-0 self-center rounded-full bg-muted;
+  .settings-state-dot {
+    @apply block size-1.5 shrink-0 rounded-full bg-muted;
   }
 
   .settings-state[data-positive="true"] {
     @apply text-accent;
   }
 
-  .settings-state[data-positive="true"]::before {
+  .settings-state[data-positive="true"] .settings-state-dot {
     @apply bg-accent-solid;
   }
 

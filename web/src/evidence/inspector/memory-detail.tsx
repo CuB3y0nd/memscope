@@ -34,7 +34,7 @@ export function MemoryDetail({ version }: { version: Version }) {
 
   return (
     <div className="detail-stack">
-      <section>
+      <section className="detail-stack">
         <h3>Observed version</h3>
         {version.text === null ? (
           <Unknown>Content is unavailable.</Unknown>
