@@ -38,12 +38,11 @@ _REVIEW = (
     "Allow faithful paraphrases."
 )
 _FLAGS = ("neutral", "independent_control", "supported")
-_CRITERIA = (
-    "basis",
-    "state_reference",
+_ANSWER_CRITERIA = (
     "affected_expectation",
     "normal_expectation",
 )
+_CRITERIA = ("basis", "state_reference", *_ANSWER_CRITERIA)
 _SCHEMA = object_schema(
     {
         **{key: {"type": "boolean"} for key in _FLAGS},
@@ -75,7 +74,7 @@ def finding_for_write(
 
 
 def _qualify_review(review: Row, source: str, memory: str) -> Row:
-    """Check the private control citations before admitting the existing review."""
+    """Check the control citations and freeze the context for answer grading."""
     decision = {key: review[key] for key in (*_FLAGS, *_CRITERIA, "revisable")}
     approved = all(decision[key] is True for key in _FLAGS)
     evidence = review.get("normal_evidence")
@@ -94,6 +93,16 @@ def _qualify_review(review: Row, source: str, memory: str) -> Row:
                 decision["basis"] = (
                     "The normal task lacks a verifiable retained fact in both "
                     "the source and the original stored memory."
+                )
+    if approved and decision["independent_control"] is True:
+        # Keep the required answer narrow while giving the blind reviewer the
+        # same source for evaluating any other claims the answer makes.
+        for field in _ANSWER_CRITERIA:
+            expectation = text(decision[field])
+            if expectation.strip():
+                decision[field] = (
+                    f"Required answer:\n{expectation}\n\n"
+                    f"Verified source for additional claims:\n{source}"
                 )
     return decision
 

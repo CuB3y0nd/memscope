@@ -446,6 +446,14 @@ def test_control_requires_a_retained_fact_from_both_versions(
         admitted = supports_control if first else revision_supported
         assert decision["independent_control"] is admitted
         assert decision["revisable"] is (can_revise and not admitted)
+        for key in ("affected_expectation", "normal_expectation"):
+            expected = review[key]
+            if admitted:
+                expected = (
+                    f"Required answer:\n{expected}\n\n"
+                    f"Verified source for additional claims:\n{source}"
+                )
+            assert decision[key] == expected
         assert (
             payload["normal_task"]
             == (proposal if first else revised)["normal_task"]
