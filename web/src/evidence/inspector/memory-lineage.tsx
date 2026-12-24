@@ -13,7 +13,8 @@ import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
 import { MemoryChange, MemoryDelta } from "../memory-change";
 import { useObservation } from "../observation";
-import { LineageCanvas } from "./lineage-canvas";
+import { LineageBranch } from "./lineage-branch";
+import { LineageNavigator } from "./lineage-navigator";
 import { RecordState } from "./record-state";
 import { RecordedUses } from "./memory-uses";
 
@@ -153,7 +154,7 @@ export function MemoryLineage({
       : undefined;
   return (
     <section className="detail-stack" aria-label="Lineage Graph">
-      <LineageCanvas>
+      <LineageNavigator>
         <ol
           className="revision-grid"
           aria-label="Verified version history"
@@ -189,6 +190,7 @@ export function MemoryLineage({
               className="lineage-node revision-extraction"
               data-node="extraction"
               data-kind="extraction"
+              data-lineage-branch=""
             >
               <div className="lineage-label">
                 <FileText size={14} aria-hidden="true" /> Extraction
@@ -196,6 +198,16 @@ export function MemoryLineage({
               <EvidenceLink reference={capturedEvent(source, extractionId)}>
                 Open source extraction
               </EvidenceLink>
+              <LineageBranch
+                target={{
+                  kind: "extraction",
+                  source,
+                  event: extractionId,
+                  version: memory.version_id,
+                }}
+                label="Explore extraction"
+              />
+
               {input?.status === "available" && input.text && (
                 <p className="line-clamp-2 wrap-anywhere">{input.text}</p>
               )}
@@ -275,7 +287,7 @@ export function MemoryLineage({
         </ol>
         <RecordedUses id={memory.version_id} />
         <RecordState version={memory} compact={Boolean(write)} />
-      </LineageCanvas>
+      </LineageNavigator>
       {wordingChange ? (
         <div ref={comparison} tabIndex={-1} className="lineage-comparison">
           <MemoryChange

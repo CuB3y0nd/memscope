@@ -612,29 +612,30 @@ test("follows a cross-session memory fault directly from its write", async ({
       graph.locator(`.lineage-wires > path[data-relation="${relation}"]`),
     ).toHaveCount(2);
   }
-  const canvas = graph.getByRole("region", { name: "Lineage canvas" });
-  const zoomLevel = graph.getByRole("button", { name: "Reset zoom" });
-  await canvas.hover({ position: { x: 105, y: 70 } });
-  await page.mouse.wheel(0, -200);
-  await expect(zoomLevel).toHaveText("149%");
-  await expect
-    .poll(() => canvas.evaluate((element) => element.scrollLeft))
-    .toBeGreaterThan(30);
-  const canvasBounds = await canvas.boundingBox();
-  if (!canvasBounds) throw new Error("The lineage canvas is not visible");
-  await page.mouse.move(canvasBounds.x + 4, canvasBounds.y + 70);
-  await page.mouse.down();
-  await page.mouse.move(canvasBounds.x + 95, canvasBounds.y + 70);
-  await page.mouse.up();
-  await expect
-    .poll(() => canvas.evaluate((element) => element.scrollLeft))
-    .toBe(0);
-  await graph.getByRole("button", { name: "Zoom in" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(zoomLevel).toHaveText("186%");
-  await zoomLevel.click();
-  await expect(zoomLevel).toHaveText("100%");
-  await expect(canvas).toHaveAttribute("data-zoomed", "false");
+  const extraction = revisions.getByRole("link", {
+    name: "Open source extraction",
+  });
+  await extraction.hover();
+  await page.mouse.wheel(0, -100);
+  await expect(
+    graph.getByRole("heading", { name: "Extraction", exact: true }),
+  ).toBeVisible();
+  await expect(
+    graph.getByRole("region", { name: "Extraction inputs" }),
+  ).toContainText("The training rehearsal starts Wednesday");
+  const confirmedWrites = graph.getByRole("list", { name: "Confirmed writes" });
+  await expect(confirmedWrites.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    confirmedWrites.getByText("Selected write", { exact: true }),
+  ).toBeVisible();
+  await confirmedWrites.getByText("Selected write", { exact: true }).hover();
+  await page.mouse.wheel(0, 100);
+  await expect(
+    graph.getByRole("heading", { name: "Lineage Graph", exact: true }),
+  ).toBeVisible();
+  await expect(
+    graph.getByRole("button", { name: "Explore extraction" }),
+  ).toBeFocused();
   await graph.getByRole("button", { name: "Compare wording" }).click();
   await expect(graph.locator(".lineage-comparison")).toBeFocused();
   await revisions.getByRole("link", { name: "Open source extraction" }).focus();
@@ -663,6 +664,28 @@ test("follows a cross-session memory fault directly from its write", async ({
   await expect(
     detail.getByRole("link", { name: "Open source extraction" }),
   ).toHaveCount(1);
+  const modelUse = guest.getByRole("button", { name: "Explore model use" });
+  await modelUse.click();
+  await expect(graph.getByRole("heading", { name: "Model use" })).toBeVisible();
+  await expect(
+    graph.getByRole("heading", { name: "Submitted Model Input" }),
+  ).toBeVisible();
+  await graph
+    .getByRole("button", { name: "Explore recalled candidates" })
+    .hover();
+  await page.mouse.wheel(0, -100);
+  const candidates = graph.getByRole("list", { name: "Returned candidates" });
+  await expect(candidates.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    candidates.getByText("Sent to this model", { exact: true }),
+  ).toHaveCount(2);
+  await graph.getByRole("button", { name: "Back to Model use" }).click();
+  await expect(
+    graph.getByRole("button", { name: "Explore recalled candidates" }),
+  ).toBeFocused();
+  await graph.getByRole("button", { name: "Back to Lineage Graph" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(modelUse).toBeFocused();
   await detail.getByRole("button", { name: "Event Data", exact: true }).click();
   const eventData = page.getByRole("dialog", { name: "Event Data" });
   const record = eventData.getByRole("region", { name: "Journal JSON" });

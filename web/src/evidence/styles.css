@@ -171,16 +171,53 @@
     @apply flex min-w-0 items-center justify-between gap-2;
   }
 
-  .lineage-zoom {
-    @apply flex shrink-0 items-center gap-0.5 rounded-md border border-rule bg-surface p-0.5;
+  .lineage-toolbar h3:focus {
+    @apply outline-none;
   }
 
-  .lineage-zoom .button {
-    @apply min-h-0 px-1.5 py-1 text-xs;
+  .lineage-toolbar .lineage-back,
+  .lineage-node .lineage-branch-button {
+    @apply min-h-0 gap-1 px-1.5 py-1 text-xs;
   }
 
-  .lineage-zoom .lineage-reset {
-    @apply min-w-12 tabular-nums;
+  .lineage-node .lineage-branch-button {
+    @apply border-rule bg-surface text-accent-ink;
+  }
+
+  .lineage-node[data-lineage-branch]:is(:hover, :focus-within)
+    .lineage-branch-button,
+  .lineage-fragment[data-lineage-branch]:is(:hover, :focus-within)
+    .lineage-branch-button {
+    @apply border-accent-border bg-accent-bg;
+  }
+
+  .lineage-subgraph,
+  .lineage-recall-slots {
+    @apply grid min-w-0 gap-7;
+  }
+
+  .lineage-recall-slots {
+    @apply gap-2;
+  }
+
+  .lineage-fragment {
+    @apply grid gap-1 border-t border-rule pt-1.5;
+  }
+
+  .lineage-node > h4 {
+    @apply my-0;
+  }
+
+  .lineage-slot-label {
+    @apply flex flex-wrap items-center justify-between gap-1.5;
+  }
+
+  .lineage-slot-label > span {
+    @apply text-accent-ink;
+  }
+
+  .lineage-task-question {
+    @apply min-w-0 font-semibold wrap-anywhere;
   }
 
   .lineage-canvas {
@@ -192,21 +229,8 @@
     background-size: 10px 10px;
   }
 
-  .lineage-viewport {
-    @apply overflow-hidden;
-  }
-
-  .lineage-viewport[data-zoomed="true"] {
-    @apply cursor-grab overflow-auto overscroll-contain;
-    scrollbar-width: none;
-  }
-
-  .lineage-viewport[data-panning="true"] {
-    @apply cursor-grabbing select-none;
-  }
-
   .lineage-world {
-    @apply relative origin-top-left p-3;
+    @apply relative p-3;
   }
 
   .lineage-board {

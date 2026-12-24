@@ -289,9 +289,11 @@ previews show the recorded question and answer when available. Use evidence
 establishes model input. Demonstrating an effect on the answer requires
 independent verification.
 
-Use the wheel over the graph or the zoom controls to enlarge the lineage.
-The wheel zooms around the pointer. Drag an enlarged graph to move around it
-or reset the zoom to fit the Inspector.
+Scroll up over an explorable node or select **Explore** to open its subgraph.
+Extraction expands into recorded inputs and linked writes. Model use expands
+into exact recall positions, submitted memory, and the recorded task result.
+A recall can open its ordered candidates. Scroll down or use the back control
+to return to the parent graph. Each step keeps the same Inspector selection.
 
 Event Data shows structured fields and raw payload for the selected timeline
 event. A memory version opens its exact capture event. Run and check summaries
