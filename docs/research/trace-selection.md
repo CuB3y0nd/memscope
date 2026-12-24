@@ -27,7 +27,7 @@ and its original edge identities. A trusted preparer separates operational
 evidence from original identifiers, judge output, answers used for scoring
 and annotations. The selector only sees projected operations, bodies and
 relationships. Save all selections before joining the private mapping.
-Follow the [evidence policy](../benchmark-evaluation.md#prepare-separated-evidence-for-original-trace-investigation).
+Follow the [evidence policy](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/docs/benchmark-evaluation.md#prepare-separated-evidence-for-original-trace-investigation).
 
 An **operation match** means a selected edge belongs to the original
 annotated operation. A **source match** means an original message identity
@@ -56,7 +56,7 @@ when reporting distinct operations.
 
 ## Development results on LongMemEval
 
-Use the [12 pinned inputs](../../benchmarks/manifests/memtracebench-mem0-longmemeval.json).
+Use the [12 pinned inputs](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/memtracebench-mem0-longmemeval.json).
 The projection retained 48,253 of 48,330 edges. All 120 returned slots
 matched the recorded contexts. Of 12 annotations, five named an extraction,
 one an update and two a retrieval. The other four named one response error,
@@ -202,7 +202,7 @@ need its own explicitly granted scope. The default investigation follows
 1. Use revision `51cad281b122ca28e9c481eeb86869659580d715` of
    [MemTraceBench](https://huggingface.co/datasets/zjunlp/MemTraceBench/blob/51cad281b122ca28e9c481eeb86869659580d715/README.md).
    Verify each byte length and LFS SHA-256. Use the original labels only
-   on the scorer side. Use the project [LongMemEval projection](../../benchmarks/evaluators/memtracebench.py)
+   on the scorer side. Use the project [LongMemEval projection](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/evaluators/memtracebench.py)
    for the first 12 graphs. The second study is a separate offline
    projection of the three `mem0/realmem_*.json` exports under the original
    [RealMem terms](https://github.com/AvatarMemory/RealMemBench/blob/main/LICENSE).

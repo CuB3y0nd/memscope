@@ -8,7 +8,7 @@ how often a new fault will be found.
 
 ## Which judgment survived the change?
 
-[HaluMem-Medium](../../benchmarks/manifests/dev-halumem.json), history 15,
+[HaluMem-Medium](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem.json), history 15,
 through session 4, supplies the development fault. The user considered taking
 a family vacation. The assistant discussed planning one. Mem0 recorded
 planning as the user's decision. The independent question concerns the

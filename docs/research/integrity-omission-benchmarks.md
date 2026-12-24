@@ -138,7 +138,7 @@ control. On the trip qualifier and an unrelated faithful paraphrase, its
 structured violation verdict disagreed with its own explanation. This
 probe did not qualify that model to publish Findings.
 
-In the December 22 Replay acceptance, the [expanded Kestrel handover](../../benchmarks/scenarios/dispatch.json)
+In the December 22 Replay acceptance, the [expanded Kestrel handover](../../benchmarks/scenarios/memory-integrity/dispatch.json)
 mixed the unsigned Quality release with a signed release for another
 shipment and a separate customs hold. One controlled extraction went
 through native Mem0 embedding and persistence. The continuous check

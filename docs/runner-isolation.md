@@ -113,7 +113,11 @@ PYTHONPATH="$PWD/python/runner/src" uv run --no-project --no-env-file \
   --socket "$SANDBOX_DIR/bash.sock"
 ```
 
-The normal benchmark launcher can mount this specific capability read-only and pass it to the ordinary JSON Lines application entry. Compose continues to start the local native services. Use this optional launch path for development runs. Formal comparisons and release Runner admission require freezing the actual runtime and root filesystem with each approved baseline, distinct authority per attempt, and a complete test restoring that baseline. [Run the Benchmark Agent](../examples/benchmark-agent/README.md#offer-bash-to-the-model)
+The example application accepts the approved Sandbox Unix socket on its
+JSON Lines entry. The [native Runner checks](../tests/integration/runner/)
+qualify bounded execution and teardown. Formal comparisons require freezing the
+actual runtime and root filesystem with each approved baseline and issuing
+distinct authority per restored attempt.
 
 ## Verify state and normal behavior in one run
 

@@ -4,7 +4,7 @@ The development preview runs Mem0 OSS, Qdrant, SQLite and llama.cpp. The existin
 
 ## Verify the backend and the models
 
-Run native controls for committed writes, legal scope filters, a same-ID update, and deletion across a restart. These controls keep native state and expected outcomes precise. Compare extraction schema validity, fact preservation, native recall, and the Target's response contract on the frozen HaluMem development cohort. Treat the development replay counts as evidence for their exact configuration. A full model qualification requires the separate thresholds below. [Native control commands](../tests/integration/backends/mem0/README.md) · [Model feasibility procedure](../benchmarks/README.md#measure-model-feasibility) · [Release criteria](roadmap.md#release-criteria)
+Run native controls for committed writes, legal scope filters, a same-ID update, and deletion across a restart. These controls keep native state and expected outcomes precise. Compare extraction schema validity, fact preservation, native recall, and the Target's response contract on the frozen HaluMem development cohort. Treat the development replay counts as evidence for their exact configuration. A full model qualification requires the separate thresholds below. [Native control commands](../tests/integration/backends/mem0/README.md) · [Model feasibility procedure](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#measure-model-feasibility) · [Release criteria](roadmap.md#release-criteria)
 
 Mem0 can represent a semantic fact change with two native IDs. Inspect the writes that actually occurred. A direct version transition requires evidence of the preceding and resulting versions of the same native identity. Verify each application's authorization against an independent source. [Native capture boundaries](mem0-capture.md)
 
@@ -14,7 +14,7 @@ The reference environment uses dense retrieval. In Mem0 2.2.1, FastEmbed is opti
 
 For a missing fact, compare the original authorized input with the extraction request, raw response, and confirmed writes. A valid empty list, a truncated response, an attribution error, and a successful native write are separate observations. Use the completion reason and actual token counts to identify a token-limit stop. [Native extraction probe](../tests/integration/backends/mem0/README.md#inspect-a-benchmark-extraction)
 
-In the verified development profile, the Benchmark Agent requests three native recall slots and submits the first hit to the answer model. A required fact can be present in a lower slot and absent from the submitted request. Match the actual request to its verified original hit before assessing the answer. [Review extraction and recall](../benchmarks/README.md#interpret-the-evidence)
+In the verified development profile, the Benchmark Agent requests three native recall slots and submits the first hit to the answer model. A required fact can be present in a lower slot and absent from the submitted request. Match the actual request to its verified original hit before assessing the answer. [Review extraction and recall](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#interpret-the-evidence)
 
 ## Qualify a model change
 

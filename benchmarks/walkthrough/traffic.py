@@ -1,125 +1,67 @@
-"""Select only user inputs or original historical turns for the Benchmark Agent."""
+"""Admit an installed scenario and send it through the ordinary Target."""
 
 import os
 import sys
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from memscope_runner.fields import text
+from benchmark_agent.profile import model_url
 from memscope_runner.worker import read, save_private
 
-from benchmarks.loaders.scenario import scenario, simulate
-from benchmarks.preparation.manifest import load_manifest
-from benchmarks.preparation.selection import prepare_cases
 from benchmarks.repair.prepare import prepare
 from benchmarks.repair.traffic import Traffic
 from benchmarks.runner.deployment import Journal
-from benchmarks.runner.image import ROOT
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
+from benchmarks.runner.mem0.qdrant import require_port
+from benchmarks.scenarios import Scenario, catalog
+from benchmarks.scenarios.simulation import simulate
+
+REPLAY_TIMEOUT = 900
 
 
-@dataclass(frozen=True)
-class Source:
-    """An owner-installed source. A browser selection can never supply a path."""
-
-    title: str
-    description: str
-    path: Path
-    selector: str | None = None
-    timeout: int = 900
-    extraction_fixture: Path | None = None
-
-    def admit(self, root: Path) -> Traffic:
-        """Keep the original workload and provenance without exporting labels."""
-        target = root / "input.json"
-        extraction = None
-        update_count = None
-        if self.selector is None:
-            history, update_count = simulate(self.path)
-            save_private(target, {"history": asdict(history)})
-            if self.extraction_fixture is not None:
-                extraction = ExtractionControl.load(
-                    self.extraction_fixture, history
-                )
-                save_private(
-                    root / "extraction-control.json",
-                    {"source": extraction.source, "memory": extraction.memory},
-                )
-        else:
-            manifest = load_manifest(self.path)
-            prepared = prepare_cases(
-                manifest,
-                ROOT / "benchmarks/data" / manifest.file,
-                root / "prepared",
-                (self.selector,),
-                export_labels=False,
-            )[self.selector]
-            prepared.input.rename(target)
-            prepared.provenance.rename(root / "provenance.json")
-            prepared.input.parent.rmdir()
-            (root / "prepared").rmdir()
-        return Traffic(
-            live=self.selector is None,
-            transcript=root / "conversation.jsonl",
-            timeout=self.timeout,
-            extraction=extraction,
-            update_count=update_count,
-        )
-
-
-def sources() -> dict[str, Source]:
-    """Reuse pinned loader selections and local, data-only scenario files."""
-    choices = {}
-    for path in sorted((ROOT / "benchmarks/scenarios").glob("*.json")):
-        fields = scenario(path)
-        fixture = ROOT / "benchmarks/controls" / f"{path.stem}-extraction.json"
-        choices[path.stem] = Source(
-            text(fields["title"]),
-            text(fields["description"]),
-            path,
-            extraction_fixture=fixture if fixture.is_file() else None,
-        )
-    seen = set()
-    for path in sorted((ROOT / "benchmarks/manifests").glob("dev-*.json")):
-        manifest = load_manifest(path)
-        if not (ROOT / "benchmarks/data" / manifest.file).is_file():
-            continue
-        for index, selector in enumerate(manifest.task_ids, 1):
-            key = (
-                manifest.dataset,
-                selector,
-                manifest.session_count,
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            label = path.stem.removeprefix("dev-").replace("-", " ").title()
-            choices[f"{path.stem}-{index}"] = Source(
-                f"{label} · {index}",
-                f"{manifest.dataset.variant} · Original conversation history",
-                path,
-                selector,
-                manifest.timeout_seconds,
-            )
-    return choices
+def sources() -> dict[str, Scenario]:
+    """Offer the family with a qualified live check in the walkthrough."""
+    return catalog("memory-integrity")
 
 
 def capture(
-    owner: Journal, root: Path, source: Source, *, protect_replies: bool = False
+    owner: Journal, root: Path, name: str, *, protect_replies: bool = False
 ) -> None:
-    """Use the ordinary Target and capture one sealed, native checkpoint."""
-    traffic = source.admit(root)
-    if protect_replies:
-        traffic = replace(
-            traffic, protection_check=read(root / "approval.json")
+    """Freeze the simulation before calling the example agent."""
+    scenario = sources()[name]
+    history, update_count = simulate(name, scenario)
+    workload = root / "input.json"
+    save_private(workload, asdict(history))
+    extraction = next(
+        (
+            ExtractionControl(turn.text, turn.controlled_memory)
+            for turn in scenario.turns
+            if turn.controlled_memory is not None
+        ),
+        None,
+    )
+    if extraction is not None:
+        save_private(
+            root / "extraction-control.json",
+            {"source": extraction.source, "memory": extraction.memory},
         )
+    traffic = Traffic(
+        transcript=root / "conversation.jsonl",
+        timeout=REPLAY_TIMEOUT,
+        extraction=extraction,
+        protection_check=read(root / "approval.json")
+        if protect_replies
+        else None,
+        update_count=update_count,
+    )
     with owner.owner():
         prepare(
             "capture",
-            root / "input.json",
+            workload,
             root / "origin",
             owner.attempt,
-            8080,
+            require_port(urlsplit(model_url()).port),
             traffic=traffic,
         )
 
@@ -134,6 +76,6 @@ if __name__ == "__main__":
     capture(
         owner,
         Path(sys.argv[1]),
-        sources()[sys.argv[2]],
+        sys.argv[2],
         protect_replies=sys.argv[3] == "protect",
     )

@@ -5,6 +5,7 @@ Read and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing the repositor
 ## Project constraints
 
 - **MVP scope.** Select cases for a defined memory behavior. Confirm faults from actual observations and approved registered checks. Keep check approval, independent inputs, and historical read permissions outside the Target. Use the [benchmark evidence policy](docs/benchmark-evaluation.md) for case selection, fault attribution, and evaluation.
+- **Scenario development.** Author active cases using the [local scenario format](benchmarks/README.md#author-a-scenario). REPLAY and restored experiments use the same [Benchmark Agent entry point](examples/benchmark-agent/run.py). Keep independent grading inputs outside the scenario.
 - **Production observation.** Capture evidence at existing Target operation boundaries. Preserve native call counts, arguments, results, and exceptions. Queue evidence without waiting for ingestion or analysis. Serve debug queries from the Journal and its indexes.
 - **Experiments and repair.** Run approved workloads and validate native repairs on independent copies from one verified cold baseline. For the MVP, apply patches only to independently authorized, quiescent demo instances after checking native preconditions.
 - **Evidence.** Use immutable references for historical observations. Distinguish observed facts, independent check results, and Analyst hypotheses. Mark insufficient evidence as inconclusive.

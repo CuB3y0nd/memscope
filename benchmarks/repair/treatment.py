@@ -9,7 +9,7 @@ from memscope_runner.worker import read, save_private
 from memscope_runner.workflow import Row, Stopped
 from memscope_runner.workflow.planning import Plan
 
-from benchmarks.inputs.prepared import read_prepared
+from benchmarks.inputs import read_conversation
 from benchmarks.repair.prepare import prepare
 from benchmarks.runner.journal import AttemptJournal
 
@@ -32,14 +32,10 @@ def freeze(plan: Plan, intake: Path) -> Row:
     native_id = text(mutation["native_id"])
     previous = text(mutation["text"])
     replacement = text(plan.proposal["replacement"])
-    _, task = read_prepared(intake / "input.json")
+    history = read_conversation(intake / "input.json")
     receipts = [
         (path.parent, read(path))
-        for path in (
-            origin / "original-task.json",
-            *(origin / "tasks").glob("*/original-task.json"),
-        )
-        if path.is_file()
+        for path in (origin / "tasks").glob("*/original-task.json")
     ]
     if plan.task_result is not None:
         result = next(
@@ -87,8 +83,10 @@ def freeze(plan: Plan, intake: Path) -> Row:
         raise Stopped(
             "The proposed task does not replay the selected reply exactly."
         )
-    elif matching_question or (
-        task is not None and task.question == plan.proposal["affected_task"]
+    elif matching_question or any(
+        message.content == plan.proposal["affected_task"]
+        for session in history.sessions
+        for message in session.messages
     ):
         raise Stopped(
             "The original task lacks verified use of the reviewed memory."

@@ -36,15 +36,6 @@ pub(super) enum Request {
         /// Present only for an independent, tool-free judgment.
         review: Option<Review>,
     },
-    /// A separately initiated, offline benchmark evaluation, with no Journal.
-    Evaluation {
-        /// Explicit model choice for the experiment.
-        profile: ModelProfile,
-        /// Operator-selected local timeout.
-        seconds: u32,
-        /// Bounded synthetic or public evidence and a response schema.
-        review: Review,
-    },
 }
 
 /// Reviewer context is supplied by a trusted evaluator and never by an Analyst.
@@ -73,40 +64,29 @@ enum Operation {
 
 impl Request {
     /// Resolve privileges before creating a guest and never retry a used grant.
-    pub(super) async fn run(self, database: Option<&str>) -> Result<Value, Failure> {
-        let (attempt, profile, seconds, review, session) = match self {
-            Self::Reserved { attempt, review } => {
-                let grant =
-                    operations::take_turn(database.ok_or("missing Journal")?, attempt).await?;
-                if grant.investigation.is_some() == review.is_some() {
-                    return Err("work does not match the reserved role".into());
-                }
-                let session = if let Some(investigation) = grant.investigation {
-                    let native = env::var_os("MEMSCOPE_NATIVE_REGISTRATION");
-                    Some(
-                        InvestigationMcp::open(
-                            investigation.finding,
-                            investigation.round,
-                            Path::new("memscope-capture.json"),
-                            native.as_deref().map(Path::new),
-                        )
-                        .await
-                        .map_err(io::Error::other)?,
-                    )
-                } else {
-                    None
-                };
-                (attempt, grant.profile, grant.seconds, review, session)
-            }
-            Self::Evaluation {
-                profile,
-                seconds,
-                review,
-            } if database.is_none() => (Uuid::new_v4(), profile, seconds, Some(review), None),
-            Self::Evaluation { .. } => {
-                return Err("detached evaluation cannot use a Journal".into());
-            }
+    pub(super) async fn run(self, database: &str) -> Result<Value, Failure> {
+        let Self::Reserved { attempt, review } = self;
+        let grant = operations::take_turn(database, attempt).await?;
+        if grant.investigation.is_some() == review.is_some() {
+            return Err("work does not match the reserved role".into());
+        }
+        let session = if let Some(investigation) = grant.investigation {
+            let native = env::var_os("MEMSCOPE_NATIVE_REGISTRATION");
+            Some(
+                InvestigationMcp::open(
+                    investigation.finding,
+                    investigation.round,
+                    Path::new("memscope-capture.json"),
+                    native.as_deref().map(Path::new),
+                )
+                .await
+                .map_err(io::Error::other)?,
+            )
+        } else {
+            None
         };
+        let profile = grant.profile;
+        let seconds = grant.seconds;
         if !profile.valid() || !(1..=900).contains(&seconds) {
             return Err("invalid model profile or deadline".into());
         }

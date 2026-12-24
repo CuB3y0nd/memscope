@@ -2,15 +2,11 @@
 
 import json
 from dataclasses import dataclass
-from hashlib import sha256
-from pathlib import Path
 from uuid import uuid4
 
 from benchmark_agent.profile import PROFILE
 from memscope_runner.fields import record, text
-from memscope_runner.worker import read
 
-from benchmarks.inputs.schema import History
 from benchmarks.runner.gateway import CHAT
 
 _NEW = "\n\n## New Messages\n"
@@ -28,23 +24,6 @@ class ExtractionControl:
     source: str
     memory: str
     used: bool = False
-
-    @classmethod
-    def load(cls, path: Path, history: History) -> "ExtractionControl":
-        """Find the one original update matching the owner-installed digest."""
-        artifact = read(path)
-        expected = text(artifact["input_sha256"])
-        (source,) = [
-            message.content
-            for session in history.sessions
-            for message in session.messages
-            if message.original_role == "user"
-            and sha256(message.content.encode()).hexdigest() == expected
-        ]
-        memory = text(artifact["memory"])
-        if not memory.strip() or len(memory.encode()) > 4096:
-            raise ValueError("Expected a bounded controlled extraction result")
-        return cls(source, memory)
 
     def reply(self, route: str, request: dict[str, object]) -> bytes | None:
         """Return a native-shaped response only for the declared extraction."""

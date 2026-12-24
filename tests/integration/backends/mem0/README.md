@@ -1,11 +1,11 @@
 # Verify native Mem0 behavior
 
-Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the benchmark agent's Mem0 configuration. Use published histories for live debugger evaluation and choose a verified development case for a Workbench demo. Keep native controls and natural fault counts separate. [Benchmark evaluation](../../../../docs/benchmark-evaluation.md) · [Benchmark replay](../../../../examples/benchmark-agent/README.md)
+Use these controls to check exact native writes, scoped recall, restart persistence, and failure handling with the benchmark agent's Mem0 configuration. The Workbench demo runs version-controlled local scenarios. Keep native controls and natural fault counts separate. [Benchmark evaluation](../../../../docs/benchmark-evaluation.md) · [Benchmark replay](../../../../examples/benchmark-agent/README.md)
 
 ## Before you begin
 
 - Install Docker with Compose, uv, OpenSSL, and curl.
-- For the full suite and extraction probe, start the local llama.cpp router with the pinned extraction and embedding models. The check verifies both model digests. [Set up llama.cpp](../../../../examples/benchmark-agent/README.md#before-you-begin) · [Pinned model profile](../../../../examples/benchmark-agent/model-profile.json)
+- For the full suite, start the local llama.cpp router with the pinned extraction and embedding models. The check verifies both model digests. [Set up llama.cpp](../../../../benchmarks/walkthrough/README.md#start) · [Pinned model profile](../../../../examples/benchmark-agent/model-profile.json)
 
 The suite groups native operations and retention in `suite/native`, adapter
 and model observation controls in `suite/observations`, and native snapshot
@@ -39,29 +39,11 @@ The command reports each phase and prints the results directory. The default is 
 
 The launcher removes temporary storage at exit. The reports describe controlled native behavior. [Interpret the capture evidence](../../../../docs/mem0-capture.md)
 
-To verify a state check on a restored benchmark workload, provide absolute paths for the prepared input, the independently frozen JSON array of reference strings, and a new private report. Use the pinned local llama.cpp inventory and a context window large enough for the original extraction request.
-
-```sh
-./scripts/check journal --snapshot-benchmark INPUT REFERENCE REPORT
-```
-
-The check ingests the original sessions, seals a native Qdrant and SQLite pair, and runs the existing application entry on an independent restore. It reads the entire native collection before the task and verifies that the task preserved the same record bodies. It registers the complete inventory against the actual task entry and compares the queued review evidence with that readback and independent reference. The private report includes the input digests, ordered native records, and pending check.
-
-Pass `--journal JOURNAL_PATH` to retain observed writes, retrieval, model inputs, termination, and coverage. Pass `--review RESULT_PATH` to submit an explicit independent judgment before the disposable Journal stops. Use new absolute paths in a private results directory. Once the pending report is ready, supply one JSON line with its `request_sha256` and a `decisions` array. Each decision includes `holds`, `witnesses`, and `basis`. Use a null `holds` when the evidence leaves the criterion undecided. The launcher stores the reviewed result through the Journal owner connection and verifies exact readback. The benchmark check, reference, and result stay private. [Benchmark evidence policy](../../../../docs/benchmark-evaluation.md#bind-independent-evaluation-inputs)
-
-## Compare one native content replacement
-
-Use two disposable runs from the same retained dense-only Mem0 baseline. To prepare it, run the snapshot verification procedure once without a comparison plan and pass `--retain-snapshot PATH`. Keep the read-only files with the original check and use its `baseline_sha256` in the comparison plan. The local maintainer freezes a private JSON comparison plan before either run. Its fields are:
-
-- `baseline` and `baseline_sha256` identify the retained directory and its previously verified manifest.
-- `workload_sha256` and `reference_sha256` come from the reviewed original state report.
-- `replacement` contains the exact `native_id`, its approved `previous` text, and the full new `content`. Derive the replacement from independent source evidence and keep it outside the application input.
-
-Run the snapshot verification procedure twice with the same prepared input, reference, and plan. Add `--comparison PLAN --arm control` on the first run and `--comparison PLAN --arm treatment` on the second. Give each arm its own new report, `--journal`, `--review`, and `--retain-snapshot` paths. Review the evidence and submit each decision while its disposable Journal is alive.
-
-Both arms verify the frozen workload, native profile, and baseline file identities. Compare the reported plan, baseline, and previous-point digests across arms and require distinct observed runs and native scopes. The treatment verifies the exact previous text in the restored scope, runs one Mem0 update, keeps the other points unchanged, and checks its SQLite history. Both arms seal their own task-entry artifacts and record the ordinary task. The treatment must show one actual mutation. The native update and the verified task-entry snapshot are obtained before dispatch. Journal receipt order can differ across sources. The control must show none. Evaluate state, task behavior, and any uncovered effects separately. This procedure qualifies the native path for a development comparison using a single writer. It grants no application authority and covers no materialized sparse index or separate entity index.
-
-The treatment rechecks the complete point inventory before calling Mem0 update. A changed payload or vector invalidates this precondition even if the target's text is unchanged. The cold-copy control changes real protected metadata and verifies rejection before any new native history entry. This check relies on exclusive access through the update.
+For answer verification and scoped repair, use
+[REPLAY](../../../../benchmarks/walkthrough/README.md) and the
+[matched-copy workflow](../../../../benchmarks/repair/README.md).
+The [historical native probe](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/tests/integration/backends/mem0/README.md)
+describes the earlier prepared-dataset measurements.
 
 ## Check native baseline restoration
 
@@ -114,15 +96,3 @@ recall requires continuity through that read. The current restore control
 starts the regular application with writable native stores. Historical
 permission checks still need an authenticated principal at the JSON Lines
 task entry and proof of per-record continuity. [Historical read permissions](../../../../docs/checks.md#historical-read-permission)
-
-## Inspect a benchmark extraction
-
-Use the extraction probe to see what the local model returned before Mem0 parsed it and which texts the native store confirmed writing. Prepare one benchmark case on the host, then pass the generated `input.json` to the probe. `PREPARED_INPUT` is the path to that file. `NEW_RESULTS_DIR` is a path that doesn't exist inside an existing parent directory. Use the same pinned local llama.cpp setup as for the native controls. [Prepare a benchmark task](../../../../benchmarks/README.md#prepare-a-split-or-run-a-task)
-
-```sh
-./scripts/check mem0 --extraction PREPARED_INPUT NEW_RESULTS_DIR
-```
-
-The probe opens a fresh Qdrant collection and SQLite history on the development host. It ingests the allowed history in session order using the benchmark agent's native calls. It uses the prepared input and a three-minute execution budget. For each attempted application batch, `extraction.json` records the unmodified response content, completion reason, schema assessment, available native result count, and confirmed write texts. It includes the input and generated token counts reported by llama.cpp, with `null` for unavailable counts. Compare those counts with the context window and generation limit used for that run. Check the ordered messages and source date for each batch against the prepared input. A session crossing midnight can have multiple batches. The control checks the actual submitted new messages and dates against each frame. Match receipts by operation within that session. The report preserves unassigned writes separately when the extraction evidence is ambiguous. A reference date for the new batch does not date earlier messages in the model prompt. Leave conclusions that depend on unobserved dates unqualified. The report retains confirmed writes when a later native operation fails and shows gaps when the collector drops observations. Use the separate container replay to verify the Target's mount boundary. [Run a reference replay](../../../../examples/benchmark-agent/README.md#run-a-case)
-
-An empty list is valid. A missing response, a token-limit stop, or a wrong JSON shape must remain visible when you score the frozen sample. The schema check verifies the pinned prompt's fields and types, sequential IDs, and allowed attribution values. Verify meaning, source attribution, and the referenced links against separate evidence. Keep the raw report local.

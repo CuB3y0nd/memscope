@@ -20,9 +20,7 @@ from backends.mem0.suite.native.retrieval_lifecycle import (
 from backends.mem0.suite.native.update_evidence import verify_update_evidence
 from backends.mem0.suite.observations.capture import verify_capture
 from backends.mem0.suite.observations.continuation import verify_continuation
-from backends.mem0.suite.observations.extraction import probe_extraction
 from backends.mem0.suite.snapshots.verification import verify_snapshot
-from benchmarks.inputs.prepared import read_workload
 
 
 def restrict_connections(ports: set[int]) -> list[object]:
@@ -64,7 +62,6 @@ def main() -> None:
         choices=(
             "capture",
             "continuation",
-            "extraction",
             "update",
             "delete",
             "verify",
@@ -73,9 +70,6 @@ def main() -> None:
             "snapshot",
             "retrieval-lifecycle",
         ),
-    )
-    parser.add_argument(
-        "--input", type=Path, help="Prepared history and task input"
     )
     parser.add_argument(
         "--fixture-embeddings",
@@ -89,10 +83,6 @@ def main() -> None:
         "--model-url", dest="base_url", required=True, type=model_url
     )
     args = parser.parse_args()
-    if (args.stage == "extraction") != (args.input is not None):
-        parser.error(
-            "--input is required for extraction and only accepted there"
-        )
     if args.fixture_embeddings and args.stage != "snapshot":
         parser.error("--fixture-embeddings is only accepted for snapshot")
     model_port = urlsplit(args.base_url).port
@@ -101,18 +91,6 @@ def main() -> None:
     if not args.fixture_embeddings and args.stage != "retrieval-lifecycle":
         allowed_ports.add(model_port)
     blocked = restrict_connections(allowed_ports)
-
-    if args.input is not None:
-        history, task = read_workload(args.input)
-        models = _native_models(args.base_url)
-        with open_store(
-            args.scratch / "extraction.sqlite",
-            args.base_url,
-            args.qdrant_port,
-        ) as (store, _):
-            probe_extraction(store, history, task, models, args.report)
-        assert not blocked, f"Unexpected connection attempts: {blocked}"
-        return
 
     checks: dict[str, object]
     if args.stage == "capture":

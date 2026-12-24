@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT]\n' "$0" >&2
     exit 2
 }
 
@@ -27,9 +27,6 @@ case "${1-}" in
         ;;
     --restored-gateway)
         [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
-        ;;
-    --snapshot-benchmark)
-        [[ $# -ge 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
         ;;
     *) usage ;;
 esac
@@ -398,7 +395,7 @@ if [[ "${1:-}" == --restored-gateway ]]; then
     )
     exit
 fi
-if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; then
+if [[ "${1:-}" == --continued-delivery ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     "${compose[@]}" up --detach qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
@@ -406,18 +403,6 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
     curl --noproxy '*' --fail --silent --output /dev/null \
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
-    if [[ $1 == --snapshot-benchmark ]]; then
-        (
-            cd "$scratch"
-            env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
-                DATABASE_URL="$database_base/memscope" \
-                MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-                PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository" \
-                uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-                python -m cases.experiments.snapshot_replay "${@:2}"
-        )
-        exit
-    fi
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \

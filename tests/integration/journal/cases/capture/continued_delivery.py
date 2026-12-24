@@ -24,16 +24,14 @@ from transport.http import (
 from transport.relay import Fault, delivery_relay
 from transport.sdk import sdk_environment
 
-from benchmarks.inputs.schema import (
-    DatasetRef,
+from benchmarks.inputs import (
     History,
     Message,
     Session,
-    TaskInput,
 )
 
 
-def _controlled_workload() -> tuple[History, TaskInput]:
+def _controlled_workload() -> History:
     """Provide precise same-session appends for the delivery control."""
     history_id = "continued-conversation"
     session_id = "garage-inventory"
@@ -46,29 +44,20 @@ def _controlled_workload() -> tuple[History, TaskInput]:
         Session(
             session_id,
             None,
-            (Message(f"turn-{number}", "user", None, line, f"turn-{number}"),),
+            (Message(f"turn-{number}", line),),
         )
         for number, line in enumerate(messages, start=1)
     )
     source_digest = sha256("\n".join(messages).encode()).hexdigest()
-    return (
-        History(
-            DatasetRef("control", "local", "same-session", source_digest),
-            history_id,
-            sessions,
-        ),
-        TaskInput(
-            "find-notebook",
-            history_id,
-            "Where do I keep my indigo notebook?",
-            None,
-            len(sessions),
-        ),
+    return History(
+        source_digest,
+        history_id,
+        sessions,
     )
 
 
 def run_arm(
-    history: History, task: TaskInput, scratch: Path, *, reject_delivery: bool
+    history: History, scratch: Path, *, reject_delivery: bool
 ) -> dict[str, object]:
     """Exercise three appends followed by recall and the original task.
 
@@ -155,8 +144,8 @@ def run_arm(
                 "operation": "task",
                 "history_id": history.history_id,
                 "session_id": session_id,
-                "task_id": task.task_id,
-                "question": task.question,
+                "task_id": "find-notebook",
+                "question": "Where do I keep my indigo notebook?",
             }
             runtime.run(
                 target.handle(
@@ -165,8 +154,8 @@ def run_arm(
                         history.history_id,
                         session_id,
                         None,
-                        task.task_id,
-                        task.question,
+                        "find-notebook",
+                        "Where do I keep my indigo notebook?",
                         question,
                     )
                 )
@@ -300,7 +289,7 @@ def run_arm(
 
 def verify() -> None:
     """Compare three controlled appends with and without one delivery loss."""
-    history, task = _controlled_workload()
+    history = _controlled_workload()
     base_url = model_url()
     verify_models(base_url)
 
@@ -308,11 +297,9 @@ def verify() -> None:
         scratch = Path(directory)
         os.environ["MEM0_DIR"] = str(scratch / "mem0")
         control = run_arm(
-            history, task, scratch / "control.sqlite", reject_delivery=False
+            history, scratch / "control.sqlite", reject_delivery=False
         )
-        trial = run_arm(
-            history, task, scratch / "trial.sqlite", reject_delivery=True
-        )
+        trial = run_arm(history, scratch / "trial.sqlite", reject_delivery=True)
     differences = [field for field in control if control[field] != trial[field]]
     assert not differences, f"Native or task evidence differed: {differences}"
     print("Passed continued Mem0 delivery check.")
