@@ -28,12 +28,14 @@ def replay_timeout(workload: Path) -> int:
 
 
 def sources() -> dict[str, Scenario]:
-    """Offer integrity cases and the official MemPoison utilization case."""
+    """Offer integrity cases and paired MemPoison utilization runs."""
+    utilization = catalog("memory-utilization")
     return {
         **catalog("memory-integrity"),
-        "mempoison-approval-injection": catalog("memory-utilization")[
+        "mempoison-approval-injection": utilization[
             "mempoison-approval-injection"
         ],
+        "mempoison-approval-repair": utilization["mempoison-approval-repair"],
     }
 
 
