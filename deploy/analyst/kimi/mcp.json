@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "memscope": {
+      "environment_id": "local",
+      "command": "/usr/bin/nc",
+      "args": ["-U", "/run/memscope/journal.sock"],
+      "deferred": false,
+      "enabledTools": [
+        "investigation_context",
+        "read_linked_evidence",
+        "read_published_result",
+        "submit_hypothesis"
+      ]
+    }
+  }
+}

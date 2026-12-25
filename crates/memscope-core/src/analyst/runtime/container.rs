@@ -20,14 +20,13 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const MEMORY_BYTES: u64 = 512 * 1024 * 1024;
 pub(super) const RELAY_TARGET: &str = "/run/memscope/journal.sock";
 
-/// The signed-in guest has no direct Journal socket. Offline transport
-/// fixtures have no route to a model provider.
-fn relay_target(subscription: bool) -> &'static str {
-    if subscription {
-        "/run/memscope/provider.sock"
-    } else {
-        RELAY_TARGET
-    }
+pub(super) const PROVIDER_TARGET: &str = "/run/memscope/provider.sock";
+
+/// The trusted caller selects exactly the sockets and startup script for this guest.
+pub(super) struct Profile {
+    pub mounts: Vec<(std::path::PathBuf, &'static str)>,
+    pub entrypoint: Option<&'static str>,
+    pub home_variable: &'static str,
 }
 
 /// Resolve a caller-approved relay path without accepting symlink substitution.
@@ -54,14 +53,8 @@ pub(super) async fn create(
     docker: &OsStr,
     image: &str,
     name: &str,
-    relay: &Path,
-    subscription: bool,
+    profile: &Profile,
 ) -> Result<(), AnalystRuntimeError> {
-    let mount = format!(
-        "type=bind,source={},target={},readonly",
-        relay.display(),
-        relay_target(subscription)
-    );
     let mut command = Command::new(docker);
     command
         .args([
@@ -103,8 +96,6 @@ pub(super) async fn create(
             OsStr::new("--tmpfs"),
             OsStr::new("/tmp:uid=65532,gid=65532,mode=0700,nosuid,nodev,noexec,size=16777216"),
         ])
-        .arg("--mount")
-        .arg(mount)
         .args([
             "--env=ALL_PROXY=",
             "--env=HTTP_PROXY=",
@@ -115,14 +106,14 @@ pub(super) async fn create(
             "--env=https_proxy=",
             "--env=no_proxy=",
         ]);
-    if subscription {
-        command.args([
-            "--entrypoint",
-            "/bin/sh",
-            image,
-            "-c",
-            include_str!("subscription.sh"),
-        ]);
+    for (source, target) in &profile.mounts {
+        command.arg("--mount").arg(format!(
+            "type=bind,source={},target={target},readonly",
+            source.display()
+        ));
+    }
+    if let Some(script) = profile.entrypoint {
+        command.args(["--entrypoint", "/bin/sh", image, "-c", script]);
     } else {
         command.arg(image);
     }
@@ -148,8 +139,7 @@ pub(super) async fn verify(
     docker: &OsStr,
     image: &str,
     name: &str,
-    relay: &Path,
-    subscription: bool,
+    profile: &Profile,
 ) -> Result<bool, AnalystRuntimeError> {
     let mut command = Command::new(docker);
     command
@@ -183,32 +173,38 @@ pub(super) async fn verify(
                     && mount["RW"] == false
             })
         };
-        mounts.len() == 1
-            && bound(relay, relay_target(subscription))
-            && (!subscription
-                || (config["Entrypoint"] == serde_json::json!(["/bin/sh"])
-                    && config["Cmd"] == serde_json::json!(["-c", include_str!("subscription.sh")])))
+        mounts.len() == profile.mounts.len()
+            && profile
+                .mounts
+                .iter()
+                .all(|(source, target)| bound(source, target))
+    });
+    let entrypoint_is_restricted = profile.entrypoint.is_none_or(|script| {
+        config["Entrypoint"] == serde_json::json!(["/bin/sh"])
+            && config["Cmd"] == serde_json::json!(["-c", script])
     });
     let environment_is_restricted = config["Env"].as_array().is_some_and(|environment| {
         environment.iter().all(|entry| {
             let Some(entry) = entry.as_str() else {
                 return false;
             };
-            matches!(
-                entry.split_once('='),
-                Some(("PATH" | "HOME" | "CODEX_HOME" | "HOSTNAME", _))
-                    | Some((
-                        "ALL_PROXY"
-                            | "HTTP_PROXY"
-                            | "HTTPS_PROXY"
-                            | "NO_PROXY"
-                            | "all_proxy"
-                            | "http_proxy"
-                            | "https_proxy"
-                            | "no_proxy",
-                        "",
-                    ))
-            )
+            entry == format!("{}=/state", profile.home_variable)
+                || matches!(
+                    entry.split_once('='),
+                    Some(("PATH" | "HOSTNAME", _))
+                        | Some(("HOME", "/state"))
+                        | Some((
+                            "ALL_PROXY"
+                                | "HTTP_PROXY"
+                                | "HTTPS_PROXY"
+                                | "NO_PROXY"
+                                | "all_proxy"
+                                | "http_proxy"
+                                | "https_proxy"
+                                | "no_proxy",
+                            "",
+                        ))
+                )
         })
     });
     let tmpfs = &host["Tmpfs"];
@@ -218,6 +214,7 @@ pub(super) async fn verify(
         && host["CgroupnsMode"] == "private"
         && host["NetworkMode"] == "none"
         && host["ReadonlyRootfs"] == true
+        && host["Privileged"] == false
         && host["CapDrop"]
             .as_array()
             .is_some_and(|caps| caps.iter().any(|cap| cap == "ALL"))
@@ -235,6 +232,7 @@ pub(super) async fn verify(
         && tmpfs["/state"].is_string()
         && tmpfs["/work"].is_string()
         && tmpfs["/tmp"].is_string()
+        && entrypoint_is_restricted
         && only_expected_mounts
         && environment_is_restricted)
 }

@@ -11,7 +11,10 @@ Use a local Linux host with the [development tools](../../CONTRIBUTING.md),
 Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
 in `~/.local/share/llama.cpp/models/`. Put `llama-server` and `kimi` on
-PATH and run `kimi login` with a membership that includes Kimi Code. Codex
+PATH and run `kimi login` with a membership that includes Kimi Code. The
+script builds a pinned Kimi Code image and uses a temporary copy of the
+current access credential. Rerun `kimi login` if it expires.
+Codex
 with a ChatGPT login is optional. The launcher uses loopback ports 5700 and
 5701. It starts a local model router on port 8080 or validates the pins of an
 existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.

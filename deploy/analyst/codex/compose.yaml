@@ -1,6 +1,8 @@
 services:
   analyst:
-    build: .
+    build:
+      context: ..
+      dockerfile: codex/Dockerfile
     image: memscope-local/analyst:codex-0.179.0
     network_mode: none
     cgroup: private

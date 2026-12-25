@@ -51,7 +51,7 @@ def turn(
 ) -> dict[str, object]:
     """Reserve once, dispatch the saved model and record all known usage."""
     investigation = subject["kind"] == "investigation"
-    review = None
+    review: dict[str, object] | None = None
     if investigation:
         if any(value is not None for value in (payload, instructions, schema)):
             raise ValueError(
@@ -140,63 +140,43 @@ def turn(
     start = monotonic()
     final = {**pending, "outcome": "failed"}
     try:
-        if provider == "codex":
-            grants = account_environment()
-            if investigation:
-                grants["MEMSCOPE_READ_TOKEN"] = owner.read_token
-                if owner.native_registration.is_file():
-                    grants["MEMSCOPE_NATIVE_REGISTRATION"] = str(
-                        owner.native_registration
-                    )
-            reply = dispatch(
-                WORKER,
-                "codex",
-                {"kind": "reserved", "attempt": attempt, "review": review},
-                database=owner.database,
-                connections=grants,
-                directory=owner.directory,
-                timeout=seconds + 180,
-            )
-            usage = record(reply["usage"])
-            final["rates"] = rates
-        elif investigation:
-            grant = dispatch(
-                WORKER,
-                "take_kimi_turn",
-                {"attempt": attempt},
-                database=owner.database,
-            )
-            if grant["profile"] != selected:
-                raise ValueError(
-                    "Kimi grant does not match the reserved profile"
+        grants = (
+            account_environment()
+            if provider == "codex"
+            else kimi.account_environment()
+        )
+        if investigation:
+            grants["MEMSCOPE_READ_TOKEN"] = owner.read_token
+            if owner.native_registration.is_file():
+                grants["MEMSCOPE_NATIVE_REGISTRATION"] = str(
+                    owner.native_registration
                 )
-            reply, usage = kimi.request_investigation(
-                grant,
-                database=owner.database,
-                read_token=owner.read_token,
-                directory=owner.directory,
-                native_registration=owner.native_registration,
-                model=profile.model,
-                reasoning=profile.reasoning,
-                timeout=seconds,
-            )
-            finding = record(subject["finding"])
-            proposal = owner.api(
-                f"findings/{text(finding['id'])}/{text(finding['revision'])}/proposal"
-            )
-            reply["proposal_recorded"] = bool(proposal)
+        request: dict[str, object] = {"attempt": attempt, "review": review}
+        reply = dispatch(
+            WORKER,
+            provider,
+            request,
+            database=owner.database,
+            connections=grants,
+            directory=owner.directory,
+            timeout=seconds + 180,
+        )
+        if provider == "codex":
+            final["rates"] = rates
         else:
-            if review is None:
-                raise ValueError("Missing review envelope")
-            answer, usage = kimi.request_json(
-                text(review["input"]),
-                text(review["instructions"]),
-                review["schema"],
-                model=profile.model,
-                reasoning=profile.reasoning,
-                timeout=seconds,
-            )
-            reply = {"status": "completed", "answer": answer, "tools": []}
+            if reply.get("status") == "interrupted":
+                final["outcome"] = "cancelled"
+                raise Stopped(
+                    "The Kimi turn reached its deadline. It may have consumed account allowance. Check the receipt in Settings before resuming."
+                )
+            reply = kimi.result(reply, model=profile.model, review=review)
+            if investigation:
+                finding = record(subject["finding"])
+                proposal = owner.api(
+                    f"findings/{text(finding['id'])}/{text(finding['revision'])}/proposal"
+                )
+                reply["proposal_recorded"] = bool(proposal)
+        usage = record(reply["usage"])
         cost = profile.estimate(usage)
         final.update(
             outcome="cancelled"

@@ -2,268 +2,71 @@
 
 import json
 import os
-import shutil
-import subprocess
-import tomllib
-from collections.abc import Iterator
-from contextlib import contextmanager
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from jsonschema import ValidationError, validate  # type: ignore[import-untyped]
 
-from memscope_runner.fields import integer, items, record
-from memscope_runner.worker import WORKER
+from memscope_runner.fields import integer, items, record, text
 
-_MAX_EVENT_BYTES = 2 * 1024 * 1024
-_MAX_WIRE_BYTES = 2 * 1024 * 1024
 _MAX_INVESTIGATION_STEPS = 32
-_DEPLOYMENT = Path(__file__).resolve().parents[7] / "deploy/analyst/kimi"
-_CONFIG = _DEPLOYMENT / "config.toml"
-_REVIEW_AGENT = _DEPLOYMENT / "reviewer.md"
-_INVESTIGATION_AGENT = _DEPLOYMENT / "investigator.md"
 _TOOLS = (
     "investigation_context",
     "read_linked_evidence",
     "read_published_result",
     "submit_hypothesis",
 )
-_PROVIDER_ENVIRONMENT = (
-    "PATH",
-    "HOME",
-    "XDG_RUNTIME_DIR",
-    "LANG",
-    "LC_ALL",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "https_proxy",
-    "http_proxy",
-    "all_proxy",
-    "no_proxy",
-)
 
 
-def _validate_config(config: Path) -> None:
-    """Fail closed before auto-approved print mode can inherit any tool."""
-    try:
-        parsed = tomllib.loads(config.read_text(encoding="utf-8"))
-        tools = record(parsed["tools"])
-        enabled = tools["enabled"]
-        steps = record(parsed["loop_control"])["max_steps_per_turn"]
-    except (OSError, KeyError, tomllib.TOMLDecodeError) as error:
-        raise ValueError(
-            "Kimi Code global tool allowlist is unavailable"
-        ) from error
-    if enabled != ["mcp__memscope__*"]:
-        raise ValueError("Kimi Code global tool allowlist is not restricted")
-    if steps != _MAX_INVESTIGATION_STEPS:
-        raise ValueError("Kimi Code investigation step limit is not bounded")
-    checked = subprocess.run(
-        ["kimi", "doctor", "config", str(config)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        check=False,
-        timeout=30,
-    )
-    diagnostics = f"{checked.stdout}{checked.stderr}".lower()
-    invalid = (
-        "unknown top-level key",
-        "ignored invalid config",
-        "unknown field",
-        "unrecognized key",
-    )
-    if checked.returncode or any(item in diagnostics for item in invalid):
-        raise ValueError("Kimi Code rejected the dedicated tool configuration")
-
-
-@contextmanager
-def _session() -> Iterator[tuple[Path, Path, dict[str, str]]]:
-    """Share only the OAuth credential directory with a fresh temporary home."""
-    credentials_home = Path(
-        os.environ.get("KIMI_CODE_HOME", Path.home() / ".kimi-code")
-    )
-    credentials = credentials_home / "credentials"
-    if not credentials.is_dir():
-        raise ValueError("Kimi Code OAuth login is unavailable")
-    environment = {
+def account_environment() -> dict[str, str]:
+    """Supply the owner-side image and login path to the trusted worker."""
+    return {
         key: os.environ[key]
-        for key in _PROVIDER_ENVIRONMENT
+        for key in (
+            "PATH",
+            "HOME",
+            "KIMI_CODE_HOME",
+            "XDG_RUNTIME_DIR",
+            "DOCKER_HOST",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "MEMSCOPE_KIMI_IMAGE",
+        )
         if key in os.environ
     }
-    with TemporaryDirectory(prefix="memscope-kimi-") as directory:
-        root = Path(directory)
-        work = root / "work"
-        home = root / "home"
-        work.mkdir()
-        home.mkdir()
-        shutil.copyfile(_CONFIG, home / "config.toml")
-        _validate_config(home / "config.toml")
-        (home / "credentials").symlink_to(credentials, target_is_directory=True)
-        environment.update(
-            KIMI_CODE_HOME=str(home),
-            KIMI_CODE_NO_AUTO_UPDATE="1",
-            KIMI_DISABLE_TELEMETRY="1",
-            KIMI_CODE_BUILTIN_PRODUCT_SKILLS="off",
-            KIMI_CODE_SWARM="off",
-            KIMI_CODE_WATCH="off",
-        )
-        yield root, home, environment
 
 
-def _invoke(
-    prompt: str,
-    agent: Path,
+def result(
+    response: dict[str, object],
     *,
     model: str,
-    reasoning: str,
-    timeout: int,
-    mcp: dict[str, object] | None = None,
-) -> tuple[bytes, dict[str, object]]:
-    """Start one fresh print-mode session and retain its bounded event stream."""
-    with _session() as (root, home, environment):
-        if mcp is not None:
-            (home / "mcp.json").write_text(
-                json.dumps(mcp, ensure_ascii=False), encoding="utf-8"
-            )
-        environment["KIMI_MODEL_THINKING_EFFORT"] = reasoning
-        events = root / "events.jsonl"
-        diagnostics = root / "stderr.log"
-        with events.open("wb") as output, diagnostics.open("wb") as errors:
-            call = subprocess.run(
-                [
-                    "kimi",
-                    "--model",
-                    model,
-                    "--prompt",
-                    prompt,
-                    "--agent-file",
-                    str(agent),
-                    "--output-format",
-                    "stream-json",
-                ],
-                cwd=root / "work",
-                env=environment,
-                stdout=output,
-                stderr=errors,
-                check=False,
-                timeout=timeout,
-            )
-        if call.returncode:
-            with diagnostics.open("rb") as data:
-                detail = data.read(4097).decode("utf-8", errors="replace")
-            if len(detail) > 4096:
-                detail = detail[:4096] + "…"
-            raise ValueError(
-                f"The dedicated Kimi Code turn failed: {detail.strip()}"
-            )
-        with events.open("rb") as data:
-            captured = data.read(_MAX_EVENT_BYTES + 1)
-        if len(captured) > _MAX_EVENT_BYTES:
-            raise ValueError("Kimi Code events exceed the capture limit")
-        session_id = _session_id(captured)
-        usage = _usage(home, session_id, model)
-    return captured, {
-        **usage,
-        "requested_model": model,
-        "reasoning": reasoning,
+    review: dict[str, object] | None,
+) -> dict[str, object]:
+    """Validate the one isolated turn and reconcile its remote usage."""
+    events = text(response["events"]).encode()
+    usage = _usage(text(response["wire"]).encode(), model)
+    if review is None:
+        _session_id(events)
+        return {"tools": _investigation_tools(events), "usage": usage}
+    answer, _ = _decision(events, review["schema"])
+    return {
+        "status": "completed",
+        "answer": answer,
+        "tools": [],
+        "usage": usage,
     }
-
-
-def request_json(
-    prompt: str,
-    instructions_text: str,
-    output_schema: object,
-    *,
-    model: str,
-    reasoning: str,
-    timeout: int,
-) -> tuple[dict[str, object], dict[str, object]]:
-    """Return one schema-checked, tool-free response and remote usage."""
-    request = (
-        f"Approved instructions:\n{instructions_text}\n\n"
-        "Required JSON response schema:\n"
-        f"{json.dumps(output_schema, ensure_ascii=False)}\n\n"
-        f"Bounded evidence payload (JSON):\n{prompt}"
-    )
-    events, usage = _invoke(
-        request,
-        _REVIEW_AGENT,
-        model=model,
-        reasoning=reasoning,
-        timeout=timeout,
-    )
-    answer, _ = _decision(events, output_schema)
-    return answer, usage
-
-
-def request_investigation(
-    grant: dict[str, object],
-    *,
-    database: str,
-    read_token: str,
-    directory: Path,
-    native_registration: Path,
-    model: str,
-    reasoning: str,
-    timeout: int,
-) -> tuple[dict[str, object], dict[str, object]]:
-    """Expose only the reserved Finding's four MCP tools to one Kimi session."""
-    investigation = record(grant["investigation"])
-    environment = {
-        "DATABASE_URL": database,
-        "MEMSCOPE_READ_TOKEN": read_token,
-        "MEMSCOPE_INVESTIGATION": json.dumps(
-            investigation["finding"], ensure_ascii=False
-        ),
-        "MEMSCOPE_INVESTIGATION_ROUND": str(integer(investigation["round"])),
-    }
-    if native_registration.is_file():
-        environment["MEMSCOPE_NATIVE_REGISTRATION"] = str(native_registration)
-    mcp: dict[str, object] = {
-        "mcpServers": {
-            "memscope": {
-                "command": str(
-                    WORKER.with_name("memscope-investigation").resolve()
-                ),
-                "cwd": str(directory),
-                "env": environment,
-                "deferred": False,
-                "enabledTools": list(_TOOLS),
-                "startupTimeoutMs": 30000,
-                "toolTimeoutMs": 30000,
-            }
-        }
-    }
-    events, usage = _invoke(
-        "Investigate this finding. Start with investigation_context and end after submitting the supported hypothesis.",
-        _INVESTIGATION_AGENT,
-        model=model,
-        reasoning=reasoning,
-        timeout=timeout,
-        mcp=mcp,
-    )
-    return {"tools": _investigation_tools(events)}, usage
 
 
 def _session_id(events: bytes) -> str:
-    """Require exactly one fresh session hint in a bounded event stream."""
-    session_id = None
-    for line in events.splitlines():
-        event = record(json.loads(line))
-        if (
-            event.get("role") == "meta"
-            and event.get("type") == "session.resume_hint"
-        ):
-            candidate = event.get("session_id")
-            if session_id is not None or not isinstance(candidate, str):
-                raise ValueError("Expected one fresh Kimi Code session")
-            session_id = candidate
-    if session_id is None:
-        raise ValueError("Kimi Code session identity is unavailable")
-    return session_id
+    """Require exactly one fresh session hint in the captured stream."""
+    hints = [
+        event.get("session_id")
+        for line in events.splitlines()
+        if (event := record(json.loads(line))).get("type")
+        == "session.resume_hint"
+        and event.get("role") == "meta"
+    ]
+    if len(hints) != 1 or not isinstance(hints[0], str) or not hints[0]:
+        raise ValueError("Expected one fresh Kimi Code session")
+    return hints[0]
 
 
 def _decision(
@@ -342,15 +145,8 @@ def _investigation_tools(events: bytes) -> list[str]:
     return calls
 
 
-def _usage(home: Path, session_id: str, model: str) -> dict[str, object]:
+def _usage(captured: bytes, model: str) -> dict[str, object]:
     """Sum only this ephemeral session's complete remote model requests."""
-    wires = list(home.glob(f"sessions/*/{session_id}/agents/main/wire.jsonl"))
-    if len(wires) != 1:
-        raise ValueError("Kimi Code usage evidence is unavailable")
-    with wires[0].open("rb") as data:
-        captured = data.read(_MAX_WIRE_BYTES + 1)
-    if len(captured) > _MAX_WIRE_BYTES:
-        raise ValueError("Kimi Code session evidence exceeds the capture limit")
     totals = {"other": 0, "cached": 0, "creation": 0, "output": 0}
     records = 0
     for line in captured.splitlines():

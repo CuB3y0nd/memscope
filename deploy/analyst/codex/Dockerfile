@@ -17,9 +17,9 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 RUN apk add --no-cache netcat-openbsd=1.234.1-r0 && mkdir /run/memscope
 COPY --from=codex /opt/codex /opt/codex
 RUN ln -s /opt/codex/codex-resources/bwrap /usr/local/bin/bwrap
-COPY codex.toml /etc/memscope/codex.toml
+COPY codex/codex.toml /etc/memscope/codex.toml
 COPY verify-isolation.sh /usr/local/bin/memscope-analyst-verify
-COPY entrypoint.sh /usr/local/bin/memscope-analyst-entrypoint
+COPY codex/entrypoint.sh /usr/local/bin/memscope-analyst-entrypoint
 ENV CODEX_HOME=/state HOME=/state
 USER 65532:65532
 WORKDIR /work
