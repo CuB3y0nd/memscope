@@ -24,6 +24,7 @@ from memscope_runner.workflow import Stopped
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
+from benchmarks.runner.storage import Storage
 
 MODEL_PORT = int(os.environ.get("MEMSCOPE_MODEL_PORT", "8080"))
 if not 0 < MODEL_PORT <= 65535:
@@ -193,47 +194,14 @@ class Deployment:
     """Start a fresh, independently authorized Journal for each experiment arm."""
 
     def __init__(self, directory: Path, resources: ExitStack) -> None:
-        """Allocate a unique project name before starting any services."""
+        """Prepare one storage owner before starting any services."""
         self.directory = directory
         self.resources = resources
-        self.project = f"memscope-walkthrough-{secrets.token_hex(6)}"
-        self.password = directory / "postgres-password"
-        # An automatic port in the rootless Docker namespace may already be
-        # occupied on the host. Ask the host kernel for a loopback port first.
-        with socket.socket() as host:
-            host.bind(("127.0.0.1", 0))
-            self.database_port = str(host.getsockname()[1])
-
-    def _compose(self, *args: str) -> str:
-        return subprocess.run(
-            [
-                "docker",
-                "compose",
-                "--progress",
-                "quiet",
-                "--env-file",
-                "/dev/null",
-                "--project-directory",
-                str(ROOT),
-                "--file",
-                str(ROOT / "deploy/compose.yaml"),
-                "--project-name",
-                self.project,
-                *args,
-            ],
-            env={
-                **_environment(),
-                "MEMSCOPE_POSTGRES_PASSWORD_FILE": str(self.password),
-                "MEMSCOPE_POSTGRES_PORT": self.database_port,
-            },
-            text=True,
-            stdout=subprocess.PIPE,
-            check=True,
-            timeout=120,
-        ).stdout.strip()
+        self.storage = Storage(_environment())
 
     def start(self) -> Journal:
         """Reserve one UI and launch a private PostgreSQL database and model router."""
+        self.start_storage()
         if not _available(5700):
             raise RuntimeError(
                 "Port 5700 is busy. Stop the current Workbench first."
@@ -256,18 +224,11 @@ class Deployment:
                 if not _available(MODEL_PORT):
                     break
         verify_models(f"http://127.0.0.1:{MODEL_PORT}/v1")
-        self.start_storage()
         return self.journal("intake", workbench=True, port=5700)
 
     def start_storage(self) -> None:
         """Allocate isolated Journal storage for one study or walkthrough."""
-        self.password.write_text(secrets.token_hex(24))
-        self.resources.callback(self.password.unlink, missing_ok=True)
-        self.resources.callback(self._compose, "down", "--volumes")
-        self._compose(
-            "up", "--detach", "--wait", "--wait-timeout", "60", "postgres"
-        )
-        self.address = self._compose("port", "postgres", "5432")
+        self.database = self.resources.enter_context(self.storage.start())
 
     def journal(
         self, name: str, *, workbench: bool = False, port: int = 0
@@ -276,9 +237,7 @@ class Deployment:
         folder = self.directory / name
         folder.mkdir()
         (folder / "mem0").mkdir()
-        self._compose(
-            "exec", "-T", "postgres", "createdb", "-U", "memscope", name
-        )
+        self.storage.create_database(name)
         capture = folder / _CAPTURE
         registration = folder / _NATIVE_REGISTRATION
         if workbench:
@@ -307,7 +266,7 @@ class Deployment:
         )
         self.resources.callback(capture.unlink, missing_ok=True)
         token = secrets.token_urlsafe(32)
-        database = f"postgresql://memscope:{self.password.read_text()}@{self.address}/{name}"
+        database = f"{self.database}/{name}"
         web = Path(self.resources.enter_context(TemporaryDirectory(dir=folder)))
         if workbench:
             # A rebuild of web/dist must not replace assets during a review.
