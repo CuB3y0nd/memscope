@@ -264,7 +264,7 @@ def main() -> None:
     try:
         _walk(root)
     except KeyboardInterrupt:
-        print("\nTemporary services closed.", flush=True)
+        print("\nWalkthrough stopped.", flush=True)
 
 
 if __name__ == "__main__":
