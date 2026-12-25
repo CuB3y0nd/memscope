@@ -20,8 +20,8 @@ from benchmark_agent.protocol import AnswerLimitExceeded
 from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Row, Stopped, failure_cause
-from memscope_runner.workflow.codex import account_environment
 from memscope_runner.workflow.coordinator import monitor
+from memscope_runner.workflow.providers.codex.account import account_environment
 
 from benchmarks.repair.execution import Verification
 from benchmarks.repair.workload import approve_preset

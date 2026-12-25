@@ -361,7 +361,7 @@ if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-server --example app-server-preflight
     DATABASE_URL="$database_base/memscope" \
-        run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
+        run_smoke analyst.probe "$repository/deploy/analyst/codex/compose.yaml" \
         "$cargo_target/debug/examples/app-server-preflight"
     stop_server
     write_capture_config "$capture_file" contract-source task-source both complete

@@ -9,9 +9,11 @@ from uuid import uuid4
 
 from memscope_runner.fields import integer, record, text
 from memscope_runner.worker import WORKER, dispatch, save_private
-from memscope_runner.workflow import Owner, Stopped, kimi
-from memscope_runner.workflow.codex import account_environment
-from memscope_runner.workflow.credits import KimiProfile, Profile
+from memscope_runner.workflow import Owner, Stopped
+from memscope_runner.workflow.providers.codex.account import account_environment
+from memscope_runner.workflow.providers.codex.credits import CodexProfile
+from memscope_runner.workflow.providers.kimi import runtime as kimi
+from memscope_runner.workflow.providers.kimi.profile import KimiProfile
 
 
 def _provider(model: str) -> str:
@@ -72,13 +74,15 @@ def turn(
     budget = record(status["budget"])
     selected = record(budget["analyst" if investigation else "reviewer"])
     provider = _provider(text(selected["model"]))
-    profile: Profile | KimiProfile
+    profile: CodexProfile | KimiProfile
     if provider == "kimi":
         profile = KimiProfile(
             text(selected["model"]), text(selected["reasoning"])
         )
     else:
-        profile = Profile(text(selected["model"]), text(selected["reasoning"]))
+        profile = CodexProfile(
+            text(selected["model"]), text(selected["reasoning"])
+        )
     if status["online"] != "estimated":
         reason = {
             "limit_reached": "An online request limit has been reached.",

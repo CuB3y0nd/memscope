@@ -2,6 +2,12 @@
 
 This development preflight verifies the offline App Server and exact Finding, Check, and Run reads. The [Analyst architecture](architecture.md#analyst-integration) defines the product tool contract and privileges.
 
+The [Codex deployment](../deploy/analyst/codex/) owns the App Server image
+and Compose service. The [Kimi deployment](../deploy/analyst/kimi/) owns
+its CLI configuration and role policies. Provider adapters live under
+`memscope_runner.workflow.providers`. The shared workflow reserves turns
+and records usage for both providers.
+
 The preflight opens the exact admitted Finding first and resolves its Check.
 It verifies that the rule, subject and Journal cutoff agree, then prepares a
 compact investigation handoff with the goal, immutable references and current
@@ -20,7 +26,7 @@ This check starts PostgreSQL and the Journal on disposable loopback
 addresses. It exercises permitted reads, cross-Finding denials, an
 undisclosed check, repeated requests and missing citations. It also
 negotiates the private investigation tools against a real App Server
-without a model call. The [pinned image](../deploy/analyst/Dockerfile)
+without a model call. The [pinned image](../deploy/analyst/codex/Dockerfile)
 uses the upstream 0.179.0 standalone package and verifies its archive
 digest at build time.
 
@@ -132,16 +138,16 @@ reads and proposal submission. The
 [Thread policy](../crates/memscope-core/src/analyst/thread.rs) rejects
 unexpected tools, hidden environment access and incompatible settings.
 
-The dedicated [Kimi configuration](../deploy/analyst/kimi.toml) uses a fresh
+The dedicated [Kimi configuration](../deploy/analyst/kimi/config.toml) uses a fresh
 temporary data root and session for every turn. It shares only the existing
 OAuth credential directory. The global `tools.enabled` allowlist contains
 only `mcp__memscope__*`, and provider startup validates it with `kimi doctor`.
 Startup also requires a 32-step investigation loop bound. A failed CLI turn
 reports at most 4 KiB of process diagnostics; streamed events and usage files
 remain separately bounded.
-A Reviewer uses the tool-free [Agent policy](../deploy/analyst/kimi-agent.md)
+A Reviewer uses the tool-free [Agent policy](../deploy/analyst/kimi/reviewer.md)
 and returns schema-checked JSON. An Analyst uses the separate
-[investigation policy](../deploy/analyst/kimi-investigator.md). Its temporary
+[investigation policy](../deploy/analyst/kimi/investigator.md). Its temporary
 `mcp.json` starts only `memscope-investigation`, disables deferred tools and
 allows exactly the four tools above. The stdio MCP child alone receives the
 Journal connection and exact Finding grant; the Kimi CLI environment receives

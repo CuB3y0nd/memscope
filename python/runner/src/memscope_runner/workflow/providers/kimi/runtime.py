@@ -18,10 +18,10 @@ from memscope_runner.worker import WORKER
 _MAX_EVENT_BYTES = 2 * 1024 * 1024
 _MAX_WIRE_BYTES = 2 * 1024 * 1024
 _MAX_INVESTIGATION_STEPS = 32
-_ROOT = Path(__file__).resolve().parents[5]
-_CONFIG = _ROOT / "deploy/analyst/kimi.toml"
-_REVIEW_AGENT = _ROOT / "deploy/analyst/kimi-agent.md"
-_INVESTIGATION_AGENT = _ROOT / "deploy/analyst/kimi-investigator.md"
+_DEPLOYMENT = Path(__file__).resolve().parents[7] / "deploy/analyst/kimi"
+_CONFIG = _DEPLOYMENT / "config.toml"
+_REVIEW_AGENT = _DEPLOYMENT / "reviewer.md"
+_INVESTIGATION_AGENT = _DEPLOYMENT / "investigator.md"
 _TOOLS = (
     "investigation_context",
     "read_linked_evidence",
