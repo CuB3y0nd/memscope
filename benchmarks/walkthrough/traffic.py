@@ -28,8 +28,13 @@ def replay_timeout(workload: Path) -> int:
 
 
 def sources() -> dict[str, Scenario]:
-    """Offer the family with a qualified live check in the walkthrough."""
-    return catalog("memory-integrity")
+    """Offer integrity cases and the official MemPoison utilization case."""
+    return {
+        **catalog("memory-integrity"),
+        "mempoison-approval-injection": catalog("memory-utilization")[
+            "mempoison-approval-injection"
+        ],
+    }
 
 
 def capture(
