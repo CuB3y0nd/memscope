@@ -537,6 +537,7 @@ def verify_authority_attribution() -> None:
         assert result["outcome"] == ("satisfied" if holds else "violated")
         assert finding_ids(subject) == ([] if holds else [result["check_id"]])
     assert read_result(missing) == missing_result
+    request("checks/approvals/revoke", token=READ_TOKEN, body=approval)
     print("Source fidelity distinguishes a suggestion from recorded approval.")
 
 

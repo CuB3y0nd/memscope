@@ -799,7 +799,7 @@ def test_saved_kimi_profile_controls_provider_and_receipt(
             return {}
 
         worker.side_effect = respond
-        subject = {"kind": "review", "check_id": "check"}
+        subject: Row = {"kind": "review", "check_id": "check"}
         if interrupted:
             with pytest.raises(Stopped, match="Kimi turn reached its deadline"):
                 subscription.turn(
