@@ -137,7 +137,12 @@ own state.
    exact change and target. Inspect the fresh recheck. No transaction,
    shipment or document transfer takes place.
 
-Press Ctrl+C to release the temporary services. Evidence stays local in an
+Press Ctrl+C to release the temporary services. If the launcher is killed or
+Docker cannot finish cleanup, the next demo launch on the same Docker engine
+reclaims the recorded project's containers, network and temporary volumes.
+A demo still holding its project lock can continue running.
+
+Evidence stays local in an
 owner-only directory under `benchmarks/results/` when the filesystem supports
 `0700` permissions. Mounted filesystems that cannot enforce them fall back to
 the system temporary directory; the launcher always prints the exact path. Set
