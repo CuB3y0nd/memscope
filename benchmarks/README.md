@@ -18,7 +18,10 @@ OSS, Qdrant, SQLite, and llama.cpp. No dataset download is needed.
 Larch, Rowan, and Harbor are study inputs. They require different checks
 or experiment conditions before they can demonstrate a fault. REPLAY
 enrolls the memory integrity check and offers the two integrity cases.
-Harbor also requires qualified repeated feedback between tasks.
+Harbor also requires qualified repeated feedback between tasks. The
+[security demonstration](security/README.md) runs an official MemPoison case
+with clean, poisoned and counterfactual conditions and records the measured
+outcome.
 
 ## Author a Scenario
 
@@ -43,7 +46,9 @@ uv run --project examples/benchmark-agent --locked --no-env-file python -c \
   commit it and produce readback before the fixture counts as reproduced.
 - `follow_up` provides a `subject`, a `topic`, and an optional `date`.
   The subject and topic must occur in the same authored turn. The
-  simulator produces an open question in a fresh, read-only session.
+  simulator produces an open question in a fresh, read-only session. An
+  optional exact `prompt` preserves an existing benchmark's trigger verbatim
+  instead of generating another question.
 
 Dates use `YYYY-MM-DD` and are separate from Journal timestamps. Follow-up
 dates default to the last session's date when supplied. Keep the actual

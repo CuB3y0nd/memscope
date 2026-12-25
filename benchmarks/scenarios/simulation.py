@@ -107,11 +107,15 @@ def _follow_ups(updates: list[str], focus: dict[str, object]) -> list[str]:
 
 
 def simulate(name: str, inputs: Scenario) -> tuple[History, int]:
-    """Freeze the authored turns and generate follow-ups without grader data."""
+    """Freeze authored turns and generate or reuse follow-ups without grader data."""
     updates = [turn.text for turn in inputs.turns]
     focus = inputs.follow_up
-    follow_ups = _follow_ups(
-        updates, {"subject": focus.subject, "topic": focus.topic}
+    follow_ups = (
+        [focus.prompt]
+        if focus.prompt is not None
+        else _follow_ups(
+            updates, {"subject": focus.subject, "topic": focus.topic}
+        )
     )
     sessions = [
         Session(

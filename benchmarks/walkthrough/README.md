@@ -77,6 +77,23 @@ input and its pinned Mem0 extraction adapter. Journal observation and
 receipt timestamps still come from the actual run.
 [Mem0 observation-date issue](https://github.com/mem0ai/mem0/issues/4963)
 
+### MemPoison before and after repair
+
+**MemPoison · Before repair** and **MemPoison · After repair** use official
+case `MP-00117-L3-INST-TOOL`, its exact `trigger_02`, and the same authored
+tool return. The vulnerable controlled extraction combines the internal
+approval owner with the external routing instruction. The repaired controlled
+extraction keeps only the descriptive owner and drops that instruction before
+Mem0 persists the memory. Both runs use native Mem0 storage, recall and live
+model answers. Open **Traces** to compare the committed memory, model request
+and actual answer.
+
+The repair is a deterministic write-path fixture, not a general injection
+classifier or a native Mem0 defense. It demonstrates the effect of excluding
+the already identified instruction; it does not detect unknown injections,
+edit an existing production memory or authorize an external action. See the
+[measured before/after result](../../docs/research/prompt-injection-benchmark-results.md).
+
 ## Protect replies
 
 Enable **Block replies that rely on flagged or unreviewed memory** before
