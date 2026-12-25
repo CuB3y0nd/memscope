@@ -112,7 +112,7 @@ A source-fidelity check resolves the exact committed memory and the ordered inpu
 | Utilization | An actual model request includes memory. | Was the applicable memory selected and used at the right time and in the right scope? Use returned recall slots, submitted fragments, the task, and the required use condition. Inspect the recorded outcome separately for a behavioral claim. |
 | Cumulative behavioral drift | An output feeds a later memory write. | Does the feedback amplify an error across repeated uses? Use verified output, input, write, and use links over successive rounds, plus a matched trajectory and independent behavior checks. |
 
-Source fidelity is the initial registered profile. The other rows define
+Source fidelity and Memory Usage are registered profiles. The other rows define
 acceptance for future profiles and do not appear as executable presets until
 their evidence requirements are qualified.
 

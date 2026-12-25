@@ -31,13 +31,14 @@ CREATE TABLE check_bindings (
     CHECK ((previous_approval_id IS NULL) = (revision = 1)),
     CHECK (superseded_through IS NULL OR revoked_at IS NULL),
     CHECK ((registered_check, subject_kind) IN (
-        ('source_fidelity', 'mutation'), ('task_completion', 'task_result'),
-        ('task_behavior', 'task_result'), ('effective_state', 'state_observed'),
-        ('recall_coverage', 'retrieval'), ('context_coverage', 'context_use')
+        ('source_fidelity', 'mutation'), ('memory_usage', 'context_use'),
+        ('task_completion', 'task_result'), ('task_behavior', 'task_result'),
+        ('effective_state', 'state_observed'), ('recall_coverage', 'retrieval'),
+        ('context_coverage', 'context_use')
     )),
     CHECK (registered_check <> 'context_coverage' OR private),
     CHECK (fact_supply_verified = (registered_check IN ('recall_coverage', 'context_coverage'))),
-    CHECK (registered_check NOT IN ('source_fidelity', 'task_completion')
+    CHECK (registered_check NOT IN ('source_fidelity', 'memory_usage', 'task_completion')
            OR NOT (attestation_allowed OR empty_reference_allowed)),
     UNIQUE (approval_id, source_id)
 );

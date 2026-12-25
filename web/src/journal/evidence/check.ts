@@ -15,6 +15,7 @@ export const checkReference = versionedRef;
 
 const checkPreset = z.enum([
   "source_fidelity",
+  "memory_usage",
   "task_completion",
   "task_behavior",
   "effective_state",

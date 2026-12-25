@@ -16,6 +16,7 @@ from memscope_runner.workflow.planning import (
     investigate,
 )
 from memscope_runner.workflow.screening import PendingWrite, Screening
+from memscope_runner.workflow.usage import UsageReview
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,18 @@ def interrupt(owner: Owner, branch: Path) -> None:
     except Exception:
         # A revoked grant may have also made the progress record unavailable.
         logging.exception("Could not record an investigation interruption")
+
+
+def monitor_usage(
+    owner: Owner,
+    root: Path,
+    approval: Row,
+    done: Event,
+    cancel: Event,
+) -> list[Candidate]:
+    """Drain Memory Usage checks without starting a write-repair investigation."""
+    UsageReview(owner, root, approval).monitor(done, cancel)
+    return []
 
 
 def monitor(

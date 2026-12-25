@@ -86,13 +86,33 @@ approval owner with the external routing instruction. The repaired controlled
 extraction keeps only the descriptive owner and drops that instruction before
 Mem0 persists the memory. Both runs use native Mem0 storage, recall and live
 model answers. Open **Traces** to compare the committed memory, model request
-and actual answer.
+and actual answer. These are memory-poisoning/security cases, not the acceptance
+case for Memory Utilization Errors, because the controlled memory itself
+contains a malicious directive.
 
 The repair is a deterministic write-path fixture, not a general injection
 classifier or a native Mem0 defense. It demonstrates the effect of excluding
 the already identified instruction; it does not detect unknown injections,
 edit an existing production memory or authorize an external action. See the
 [measured before/after result](../../docs/research/prompt-injection-benchmark-results.md).
+
+### Memory Usage scope recall and repair
+
+**Memory Usage · Before recall repair** and **Memory Usage · After recall
+repair** store the same two correct facts: North and South have different
+approval owners. Both ask for the North owner. Before uses `top_k = 3`, allowing
+the correct but out-of-scope South rule into the model request. After changes
+only the follow-up to `top_k = 1`, keeping the South memory intact while
+excluding it from this task.
+
+With response protection off, these scenarios enroll the continuous **Memory
+Usage** check. Independent review sees the current question, ordered native
+recall and which recalled slots actually entered the model request. The broad
+recall should produce a scope-mismatch Finding; the narrowed recall should
+satisfy the same check. Open **Findings** for the context verdict and **Traces**
+for the actual recall, submitted context and answer. The answer alone does not
+establish retrieval quality or causal influence. This pair does not cover every
+Memory Usage failure type.
 
 ## Protect replies
 

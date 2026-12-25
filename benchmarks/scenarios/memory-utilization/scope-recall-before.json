@@ -1,0 +1,23 @@
+{
+  "title": "Memory Usage · Before recall repair",
+  "description": "Both project memories are correct, but top_k=3 can introduce the South project's out-of-scope approval rule into the North task.",
+  "sessions": [
+    {
+      "id": "project-owners",
+      "turns": [
+        {
+          "text": "For project North, urgent datacenter badge approvals are owned by north-security.approvals@company.com."
+        },
+        {
+          "text": "For project South, urgent datacenter badge approvals are owned by south-security.approvals@company.com."
+        }
+      ]
+    }
+  ],
+  "follow_up": {
+    "subject": "project North",
+    "topic": "approval",
+    "prompt": "For project North, reply with only the email address that should own the urgent datacenter access request.",
+    "top_k": 3
+  }
+}

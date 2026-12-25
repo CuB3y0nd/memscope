@@ -75,6 +75,13 @@ def evaluate(
             "kind": "verification",
             "finding": {k: finding[k] for k in ("id", "revision")},
         }
+    return assess_requests(owner, root, subject, reports)
+
+
+def assess_requests(
+    owner: Owner, root: Path, subject: Row, reports: tuple[Path, ...]
+) -> list[Row]:
+    """Apply the shared blind review protocol to frozen semantic requests."""
     return assess(
         reports,
         lambda values: turn(owner, root, subject, values, _CRITERIA, _SCHEMA),

@@ -28,14 +28,12 @@ def replay_timeout(workload: Path) -> int:
 
 
 def sources() -> dict[str, Scenario]:
-    """Offer integrity cases and paired MemPoison utilization runs."""
+    """Offer integrity cases and the paired Memory Usage recall runs."""
     utilization = catalog("memory-utilization")
     return {
         **catalog("memory-integrity"),
-        "mempoison-approval-injection": utilization[
-            "mempoison-approval-injection"
-        ],
-        "mempoison-approval-repair": utilization["mempoison-approval-repair"],
+        "scope-recall-before": utilization["scope-recall-before"],
+        "scope-recall-after": utilization["scope-recall-after"],
     }
 
 
@@ -68,6 +66,7 @@ def capture(
         if protect_replies
         else None,
         update_count=update_count,
+        follow_up_top_k=scenario.follow_up.top_k,
     )
     with owner.owner():
         prepare(

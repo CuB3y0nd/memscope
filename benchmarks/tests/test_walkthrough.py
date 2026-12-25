@@ -11,6 +11,7 @@ import httpx
 import pytest
 from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.profile import PROFILE
+from memscope_runner.fields import record
 from memscope_runner.storage import cold_manifest
 from memscope_runner.workflow.coordinator import Candidate
 
@@ -177,6 +178,38 @@ def test_mempoison_repair_changes_only_the_controlled_extraction() -> None:
     for payload in (vulnerable, repaired):
         payload["title"] = payload["description"] = "controlled comparison"
     assert repaired == vulnerable
+
+
+@pytest.mark.parametrize(
+    ("name", "top_k"),
+    [("scope-recall-before", 3), ("scope-recall-after", 1)],
+)
+def test_memory_usage_repair_changes_only_recall_depth(
+    name: str, top_k: int, tmp_path: Path
+) -> None:
+    """Keep correct memories and the North task fixed while changing Top-K."""
+    scenario = walkthrough_traffic.sources()[name]
+    with patch("benchmarks.scenarios.simulation.LlamaCppModel") as model:
+        history, update_count = simulate(name, scenario)
+    model.assert_not_called()
+    assert update_count == 2
+    frames = Traffic(
+        update_count,
+        tmp_path / "conversation.jsonl",
+        follow_up_top_k=scenario.follow_up.top_k,
+    ).frames(history)
+    assert [frame["remember_input"] for frame in frames] == [True, True, False]
+    assert [record(frame["recall"])["top_k"] for frame in frames] == [
+        3,
+        3,
+        top_k,
+    ]
+    before = walkthrough_traffic.sources()["scope-recall-before"].model_dump()
+    after = walkthrough_traffic.sources()["scope-recall-after"].model_dump()
+    for payload in (before, after):
+        payload["title"] = payload["description"] = "controlled comparison"
+        payload["follow_up"]["top_k"] = None
+    assert before == after
 
 
 def test_installed_scenarios_validate_without_opening_a_model() -> None:
