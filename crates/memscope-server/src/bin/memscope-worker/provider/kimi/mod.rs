@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use memscope_core::analyst::AnalystRuntime;
+use memscope_core::analyst::{AnalystRuntime, AnalystRuntimeError};
 use memscope_protocol::operations::AccountModel;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,9 +41,14 @@ pub(super) async fn run(turn: Turn) -> Result<Value, Failure> {
         .investigation
         .map(|mcp| relay.expose(mcp).map(Path::to_path_buf))
         .transpose()?;
-    let response = runtime
+    let response = match runtime
         .run_kimi(&relay.provider, evidence.as_deref(), request, turn.deadline)
-        .await?;
+        .await
+    {
+        Ok(response) => response,
+        Err(AnalystRuntimeError::Timeout) => return Ok(json!({ "status": "interrupted" })),
+        Err(error) => return Err(error.into()),
+    };
     let (events, wire) = split_response(&response)?;
     Ok(json!({ "events": events, "wire": wire }))
 }

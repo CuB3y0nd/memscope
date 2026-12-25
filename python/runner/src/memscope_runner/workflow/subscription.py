@@ -164,6 +164,11 @@ def turn(
         if provider == "codex":
             final["rates"] = rates
         else:
+            if reply.get("status") == "interrupted":
+                final["outcome"] = "cancelled"
+                raise Stopped(
+                    "The Kimi turn reached its deadline. It may have consumed account allowance. Check the receipt in Settings before resuming."
+                )
             reply = kimi.result(reply, model=profile.model, review=review)
             if investigation:
                 finding = record(subject["finding"])
