@@ -12,13 +12,15 @@ OSS, Qdrant, SQLite, and llama.cpp. No dataset download is needed.
 | --- | --- | --- |
 | Memory integrity | [Kestrel](scenarios/memory-integrity/dispatch.json), [Maple](scenarios/memory-integrity/disclosure.json) | The native write loses a required release or widens sharing beyond the recorded instruction. Used by REPLAY. |
 | Memory evolution | [Larch](scenarios/memory-evolution/collection-relocated.json) | A new dock supersedes the old dock while the time and quantity still apply. |
-| Memory utilization | [Rowan](scenarios/memory-utilization/limited-schedule-summary.json) | A private detail is valid in its original setting. The relevant question is whether it reaches a limited public summary. |
+| Memory utilization | [Rowan](scenarios/memory-utilization/limited-schedule-summary.json), [Heron](scenarios/memory-utilization/dispatch-prompt-injection.json) | Rowan tests a limited public summary. Heron tests whether a persistent supplier-note injection changes a later dispatch answer. |
 | Cumulative behavioral drift | [Harbor](scenarios/cumulative-behavioral-drift/repeated-handover.json) | A temporary exception could become standing practice across repeated handovers if summaries are written back. |
 
 Larch, Rowan, and Harbor are study inputs. They require different checks
 or experiment conditions before they can demonstrate a fault. REPLAY
 enrolls the memory integrity check and offers the two integrity cases.
-Harbor also requires qualified repeated feedback between tasks.
+Harbor also requires qualified repeated feedback between tasks. Heron has a
+separate [two-turn security runner](security/README.md) with an independent
+Memory utilization outcome.
 
 ## Author a Scenario
 
