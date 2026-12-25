@@ -1,6 +1,7 @@
 -- Bind to an authenticated version and an inclusive knowledge cut. The
 -- last row is a lookahead for the next cursor. Parameters in order are
--- the source, version, optional cut, exclusive upper bound and fetch count.
+-- the source, version, optional cut, exclusive upper bound, fetch count and
+-- optional native identity required by a typed MemoryRef.
 SELECT usage.source_id, usage.run_id, usage.session_id, usage.context_event_id,
        usage.context_position AS position,
        COALESCE($3::bigint, watermark.position) AS through,
@@ -48,5 +49,6 @@ LEFT JOIN LATERAL (
     LIMIT $5
 ) usage ON true
 WHERE version.source_id = $1 AND version.version_id = $2
+  AND ($6::text IS NULL OR version.native_id = $6)
   AND version.position <= COALESCE($3, watermark.position)
 ORDER BY usage.context_position DESC
