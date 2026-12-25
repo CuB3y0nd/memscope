@@ -761,7 +761,7 @@ def test_saved_kimi_profile_controls_provider_and_receipt(
     with (
         patch.object(subscription, "dispatch") as worker,
         patch(
-            "memscope_runner.workflow.kimi.request_json",
+            "memscope_runner.workflow.providers.kimi.runtime.request_json",
             return_value=({"verdict": "ok"}, usage),
         ) as request,
         patch.object(subscription, "account_environment") as codex,

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import BinaryIO, cast
 
 import pytest
-from memscope_runner.workflow.kimi import (
+from memscope_runner.workflow.providers.kimi.runtime import (
     _CONFIG,
     _decision,
     _investigation_tools,
@@ -63,7 +63,9 @@ def test_validates_the_nonempty_global_tool_allowlist_at_startup(
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr("memscope_runner.workflow.kimi.subprocess.run", run)
+    monkeypatch.setattr(
+        "memscope_runner.workflow.providers.kimi.runtime.subprocess.run", run
+    )
     _validate_config(config)
     assert commands == [["kimi", "doctor", "config", str(config)]]
 
@@ -99,7 +101,9 @@ def test_rejects_ignored_kimi_configuration(
             stderr="Unknown top-level key ignored by the v2 engine: tools.",
         )
 
-    monkeypatch.setattr("memscope_runner.workflow.kimi.subprocess.run", run)
+    monkeypatch.setattr(
+        "memscope_runner.workflow.providers.kimi.runtime.subprocess.run", run
+    )
     with pytest.raises(ValueError, match="rejected"):
         _validate_config(config)
 
@@ -118,7 +122,9 @@ def test_reports_bounded_kimi_process_diagnostics(
         cast(BinaryIO, kwargs["stderr"]).write(b"MCP startup rejected")
         return SimpleNamespace(returncode=1)
 
-    monkeypatch.setattr("memscope_runner.workflow.kimi.subprocess.run", run)
+    monkeypatch.setattr(
+        "memscope_runner.workflow.providers.kimi.runtime.subprocess.run", run
+    )
     with pytest.raises(ValueError, match="MCP startup rejected"):
         _invoke(
             "Investigate.",
@@ -188,7 +194,9 @@ def test_runs_one_fresh_tool_free_turn_with_remote_usage(
         )
         return SimpleNamespace(returncode=0)
 
-    monkeypatch.setattr("memscope_runner.workflow.kimi.subprocess.run", run)
+    monkeypatch.setattr(
+        "memscope_runner.workflow.providers.kimi.runtime.subprocess.run", run
+    )
     answer, usage = request_json(
         '{"value":"ok"}',
         "Return the supplied verdict.",
@@ -276,7 +284,9 @@ def test_investigation_scopes_mcp_credentials_and_sums_remote_usage(
         )
         return SimpleNamespace(returncode=0)
 
-    monkeypatch.setattr("memscope_runner.workflow.kimi.subprocess.run", run)
+    monkeypatch.setattr(
+        "memscope_runner.workflow.providers.kimi.runtime.subprocess.run", run
+    )
     result, usage = request_investigation(
         {
             "investigation": {
