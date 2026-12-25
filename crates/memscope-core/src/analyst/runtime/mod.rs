@@ -1,6 +1,7 @@
 //! Own a restricted Analyst container for one bounded App Server operation.
 
 mod container;
+mod stdio;
 #[cfg(test)]
 mod tests;
 
@@ -146,10 +147,38 @@ impl AnalystRuntime {
             + Send
             + 'static,
     {
-        let relay = container::validate_relay(relay)?;
+        let subscription = self.subscription;
+        let profile = container::Profile {
+            mounts: vec![(
+                container::validate_relay(relay)?,
+                if subscription.is_some() {
+                    container::PROVIDER_TARGET
+                } else {
+                    container::RELAY_TARGET
+                },
+            )],
+            entrypoint: subscription.map(|_| include_str!("subscription.sh")),
+            home_variable: "CODEX_HOME",
+        };
+        self.launch(profile, move |mut attached| async move {
+            execute(&mut attached, operation, subscription).await
+        })
+        .await
+    }
+
+    async fn launch<T, F, Fut>(
+        self,
+        profile: container::Profile,
+        operation: F,
+    ) -> Result<T, AnalystRuntimeError>
+    where
+        T: Send + 'static,
+        F: FnOnce(Child) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, AnalystRuntimeError>> + Send,
+    {
         let (caller, cancelled) = oneshot::channel();
         let result =
-            tokio::spawn(async move { self.run_supervised(&relay, cancelled, operation).await })
+            tokio::spawn(async move { self.run_supervised(&profile, cancelled, operation).await })
                 .await
                 .map_err(AnalystRuntimeError::Supervision)?;
         drop(caller);
@@ -157,34 +186,19 @@ impl AnalystRuntime {
     }
 
     /// Own the full Docker lifecycle independently of the waiting caller.
-    async fn run_supervised<T, E, F>(
+    async fn run_supervised<T, F, Fut>(
         self,
-        relay: &Path,
+        profile: &container::Profile,
         mut cancelled: oneshot::Receiver<()>,
         operation: F,
     ) -> Result<T, AnalystRuntimeError>
     where
-        E: Error + Send + Sync + 'static,
-        F: for<'a> FnOnce(&'a mut AppServer<ChildStdout, ChildStdin>) -> AnalystOperation<'a, T, E>,
+        F: FnOnce(Child) -> Fut,
+        Fut: Future<Output = Result<T, AnalystRuntimeError>>,
     {
         let result = async {
-            container::create(
-                &self.docker,
-                &self.image,
-                &self.name,
-                relay,
-                self.subscription.is_some(),
-            )
-            .await?;
-            if !container::verify(
-                &self.docker,
-                &self.image,
-                &self.name,
-                relay,
-                self.subscription.is_some(),
-            )
-            .await?
-            {
+            container::create(&self.docker, &self.image, &self.name, profile).await?;
+            if !container::verify(&self.docker, &self.image, &self.name, profile).await? {
                 return Err(AnalystRuntimeError::Isolation);
             }
             if !matches!(
@@ -193,8 +207,12 @@ impl AnalystRuntime {
             ) {
                 return Err(AnalystRuntimeError::Cancelled);
             }
-            let mut attached = container::attach(&self.docker, &self.name)?;
-            execute(&mut attached, cancelled, operation, self.subscription).await
+            let attached = container::attach(&self.docker, &self.name)?;
+            tokio::select! {
+                biased;
+                _ = cancelled => Err(AnalystRuntimeError::Cancelled),
+                result = operation(attached) => result,
+            }
         }
         .await;
         let removal = container::remove(&self.docker, &self.name).await;
@@ -214,7 +232,6 @@ impl AnalystRuntime {
 /// Attach stdio, bound App Server work, and require a clean exit for success.
 async fn execute<T, E, F>(
     attached: &mut Child,
-    cancelled: oneshot::Receiver<()>,
     operation: F,
     subscription: Option<Duration>,
 ) -> Result<T, AnalystRuntimeError>
@@ -250,20 +267,18 @@ where
     };
     let mut app_server = AppServer::new(input, output, RPC_TIMEOUT, frame_limit);
 
-    let result = tokio::select! {
-        biased;
-        _ = cancelled => return Err(AnalystRuntimeError::Cancelled),
-        result = time::timeout(subscription.unwrap_or(EXECUTION_TIMEOUT), async {
-            let result = operation(&mut app_server)
-                .await
-                .map_err(|error| AnalystRuntimeError::Operation(Box::new(error)))?;
-            app_server
-                .finish()
-                .await
-                .map_err(AnalystRuntimeError::AppServer)?;
-            Ok::<T, AnalystRuntimeError>(result)
-        }) => result.map_err(|_| AnalystRuntimeError::Timeout)??,
-    };
+    let result = time::timeout(subscription.unwrap_or(EXECUTION_TIMEOUT), async {
+        let result = operation(&mut app_server)
+            .await
+            .map_err(|error| AnalystRuntimeError::Operation(Box::new(error)))?;
+        app_server
+            .finish()
+            .await
+            .map_err(AnalystRuntimeError::AppServer)?;
+        Ok::<T, AnalystRuntimeError>(result)
+    })
+    .await
+    .map_err(|_| AnalystRuntimeError::Timeout)??;
 
     match time::timeout(SHUTDOWN_TIMEOUT, attached.wait()).await {
         Ok(Ok(status)) if status.success() => Ok(result),

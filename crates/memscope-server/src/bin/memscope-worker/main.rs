@@ -41,11 +41,8 @@ enum Request {
     DiscoverModels {},
     /// An account turn admitted under one exact Journal reservation.
     Codex(Box<provider::Request>),
-    /// Consume one reserved Kimi investigation before creating its MCP peer.
-    TakeKimiTurn {
-        /// Pending receipt identity already bound to the saved Analyst profile.
-        attempt: uuid::Uuid,
-    },
+    /// An isolated Kimi Code turn admitted under one exact reservation.
+    Kimi(Box<provider::Request>),
     /// Enroll an independently approved public check for estimated dispatch.
     Enroll(memscope_protocol::check::CheckRef),
     /// Reserve a single turn on the exact budget revision before egress.
@@ -98,10 +95,8 @@ async fn dispatch() -> Result<(), Failure> {
     let request = serde_json::from_slice(&bytes)?;
     let database = env::var("DATABASE_URL").map_err(|_| "owner connection required")?;
     let result = match request {
-        Request::Codex(call) => call.run(&database).await?,
-        Request::TakeKimiTurn { attempt } => {
-            to_value(operations::take_turn(&database, attempt, "kimi").await?)?
-        }
+        Request::Codex(call) => provider::run_codex(*call, &database).await?,
+        Request::Kimi(call) => provider::run_kimi(*call, &database).await?,
         Request::Check(req) => req.run(&database).await?,
         Request::Experiment(req) => req.run(&database).await?,
         Request::Repair(req) => req.run(&database).await?,

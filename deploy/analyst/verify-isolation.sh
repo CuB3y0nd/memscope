@@ -1,10 +1,9 @@
 #!/bin/sh
-# Verify effective container policy before the pinned App Server can start.
+# Verify the effective policy before starting either provider.
 set -eu
 
 [ "$(id -u)" = 65532 ]
 [ "$(id -g)" = 65532 ]
-[ "${CODEX_HOME:-}" = /state ]
 [ "${HOME:-}" = /state ]
 [ -S "/run/memscope/${1:-journal}.sock" ]
 [ ! -e /var/run/docker.sock ]

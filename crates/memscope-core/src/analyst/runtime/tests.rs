@@ -43,6 +43,7 @@ fn fake_docker(directory: &Path, relay: &Path) -> std::ffi::OsString {
             "CgroupnsMode": "private",
             "NetworkMode": "none",
             "ReadonlyRootfs": true,
+            "Privileged": false,
             "CapDrop": ["ALL"],
             "SecurityOpt": ["no-new-privileges:true"],
             "CpuPeriod": 100000,

@@ -18,23 +18,40 @@ use uuid::Uuid;
 pub(super) struct ProviderRelay {
     directory: PathBuf,
     pub(super) provider: PathBuf,
+    evidence: Option<PathBuf>,
     tasks: JoinSet<io::Result<()>>,
 }
 
 impl ProviderRelay {
     /// Start one disposable listener for the isolated account session.
-    pub(super) fn open() -> io::Result<Self> {
+    pub(super) fn open(destinations: &'static [&'static str]) -> io::Result<Self> {
         let directory = std::env::temp_dir().join(format!("memscope-{}", Uuid::new_v4()));
         DirBuilder::new().mode(0o700).create(&directory)?;
         let mut relay = Self {
             provider: directory.join("provider.sock"),
             directory,
+            evidence: None,
             tasks: JoinSet::new(),
         };
-        let provider = UnixListener::bind(&relay.provider)?;
-        fs::set_permissions(&relay.provider, Permissions::from_mode(0o666))?;
-        relay.tasks.spawn(listen(provider, local_proxy()?));
+        let provider = listen_socket(&relay.provider)?;
+        relay
+            .tasks
+            .spawn(listen(provider, local_proxy()?, destinations));
         Ok(relay)
+    }
+    /// Attach the one already admitted MCP session to an independent local socket.
+    pub(super) fn expose(
+        &mut self,
+        session: memscope_server::InvestigationMcp,
+    ) -> io::Result<&std::path::Path> {
+        let path = self.directory.join("journal.sock");
+        let listener = listen_socket(&path)?;
+        self.tasks.spawn(async move {
+            let (stream, _) = listener.accept().await?;
+            let (input, output) = stream.into_split();
+            session.serve(input, output).await
+        });
+        Ok(self.evidence.insert(path))
     }
 }
 
@@ -42,8 +59,20 @@ impl Drop for ProviderRelay {
     fn drop(&mut self) {
         self.tasks.abort_all();
         let _ = fs::remove_file(&self.provider);
+        if let Some(path) = &self.evidence {
+            let _ = fs::remove_file(path);
+        }
         let _ = fs::remove_dir(&self.directory);
     }
+}
+
+fn listen_socket(path: &std::path::Path) -> io::Result<UnixListener> {
+    let listener = UnixListener::bind(path)?;
+    if let Err(error) = fs::set_permissions(path, Permissions::from_mode(0o666)) {
+        let _ = fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(listener)
 }
 
 /// Only the host's explicit loopback HTTP proxy may relay provider TLS.
@@ -65,14 +94,18 @@ fn local_proxy() -> io::Result<Option<SocketAddr>> {
 }
 
 /// Cap simultaneous provider connections independently of turn length.
-async fn listen(listener: UnixListener, proxy: Option<SocketAddr>) -> io::Result<()> {
+async fn listen(
+    listener: UnixListener,
+    proxy: Option<SocketAddr>,
+    destinations: &'static [&'static str],
+) -> io::Result<()> {
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
             Some(_) = connections.join_next(), if !connections.is_empty() => {},
             connection = listener.accept(), if connections.len() < 8 => {
                 let (stream, _) = connection?;
-                connections.spawn(tunnel(stream,proxy));
+                connections.spawn(tunnel(stream, proxy, destinations));
             }
         }
     }
@@ -92,24 +125,32 @@ async fn header(input: &mut (impl AsyncRead + Unpin)) -> io::Result<Vec<u8>> {
 }
 
 /// Never derive an outbound host or port from the container's request.
-async fn tunnel(mut client: UnixStream, proxy: Option<SocketAddr>) -> io::Result<()> {
+async fn tunnel(
+    mut client: UnixStream,
+    proxy: Option<SocketAddr>,
+    destinations: &[&str],
+) -> io::Result<()> {
     let mut provider = timeout(Duration::from_secs(12), async {
         let request = header(&mut client).await?;
-        if !request.starts_with(b"CONNECT chatgpt.com:443 HTTP/1.1\r\n") {
+        let Some(host) = destinations.iter().find(|host| {
+            request.starts_with(format!("CONNECT {host}:443 HTTP/1.1\r\n").as_bytes())
+        }) else {
             client.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").await?;
             return Err(io::Error::other("destination not permitted"));
-        }
+        };
         if let Some(address) = proxy {
             let mut upstream = TcpStream::connect(address).await?;
             upstream
-                .write_all(b"CONNECT chatgpt.com:443 HTTP/1.1\r\nHost: chatgpt.com:443\r\n\r\n")
+                .write_all(
+                    format!("CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n").as_bytes(),
+                )
                 .await?;
             if !header(&mut upstream).await?.starts_with(b"HTTP/1.1 200 ") {
                 return Err(io::Error::other("provider proxy refused CONNECT"));
             }
             Ok(upstream)
         } else {
-            TcpStream::connect(("chatgpt.com", 443)).await
+            TcpStream::connect((*host, 443)).await
         }
     })
     .await??;
@@ -125,13 +166,21 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn reject_other_hosts_and_ports_before_connecting() {
-        for destination in ["localhost:443", "chatgpt.com:80", "chatgpt.com.example:443"] {
+    async fn rejects_any_connect_destination_outside_the_selected_provider() {
+        let controls = [
+            (&["chatgpt.com"][..], "localhost:443"),
+            (&["chatgpt.com"][..], "chatgpt.com:80"),
+            (&["chatgpt.com"][..], "chatgpt.com.example:443"),
+            (&["api.kimi.com"][..], "chatgpt.com:443"),
+            (&["api.kimi.com"][..], "auth.kimi.com:443"),
+            (&["api.kimi.com"][..], "api.kimi.com:80"),
+        ];
+        for (host, destination) in controls {
             let (mut peer, relay) = UnixStream::pair().unwrap();
             peer.write_all(format!("CONNECT {destination} HTTP/1.1\r\n\r\n").as_bytes())
                 .await
                 .unwrap();
-            assert!(tunnel(relay, None).await.is_err());
+            assert!(tunnel(relay, None, host).await.is_err());
             assert!(
                 header(&mut peer)
                     .await

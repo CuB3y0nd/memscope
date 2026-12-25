@@ -4,7 +4,7 @@ This development preflight verifies the offline App Server and exact Finding, Ch
 
 The [Codex deployment](../deploy/analyst/codex/) owns the App Server image
 and Compose service. The [Kimi deployment](../deploy/analyst/kimi/) owns
-its CLI configuration and role policies. Provider adapters live under
+the pinned CLI image, native configuration and role policies. Provider adapters live under
 `memscope_runner.workflow.providers`. The shared workflow reserves turns
 and records usage for both providers.
 
@@ -138,24 +138,36 @@ reads and proposal submission. The
 [Thread policy](../crates/memscope-core/src/analyst/thread.rs) rejects
 unexpected tools, hidden environment access and incompatible settings.
 
-The dedicated [Kimi configuration](../deploy/analyst/kimi/config.toml) uses a fresh
-temporary data root and session for every turn. It shares only the existing
-OAuth credential directory. The global `tools.enabled` allowlist contains
-only `mcp__memscope__*`, and provider startup validates it with `kimi doctor`.
-Startup also requires a 32-step investigation loop bound. A failed CLI turn
-reports at most 4 KiB of process diagnostics; streamed events and usage files
-remain separately bounded.
-A Reviewer uses the tool-free [Agent policy](../deploy/analyst/kimi/reviewer.md)
-and returns schema-checked JSON. An Analyst uses the separate
-[investigation policy](../deploy/analyst/kimi/investigator.md). Its temporary
-`mcp.json` starts only `memscope-investigation`, disables deferred tools and
-allows exactly the four tools above. The stdio MCP child alone receives the
-Journal connection and exact Finding grant; the Kimi CLI environment receives
-neither. This is a host-mediated tool boundary, not the Codex container's
-network and filesystem isolation.
+Kimi starts a new, inspected guest under the same Docker profile as Codex.
+Both use an immutable local image ID, a non-root user, a read-only root,
+a private network namespace and bounded temporary storage and resources.
+The worker supplies a copy of the Kimi OAuth access credential over
+private stdin. The refresh credential and other host account files stay
+outside the guest. Renew the host login with `kimi login` when needed.
+The relay only permits a TLS tunnel to `api.kimi.com:443`.
 
-The worker reserves an attempt before dispatch. A Kimi investigation consumes
-that reservation once before opening its MCP peer, and the host verifies the
+The [Kimi configuration](../deploy/analyst/kimi/config.toml) restricts tools
+to MemScope's four investigation operations and disables telemetry, cloud
+instructions, built-in product skills and watch mode. The native managed
+policy excludes user hooks and plugins. The CLI starts in an empty working
+directory with an empty skills directory and no previous sessions.
+A [Reviewer](../deploy/analyst/kimi/reviewer.md) receives zero tools.
+An [Analyst](../deploy/analyst/kimi/investigator.md) receives one Unix socket
+attached to the host's exact, single-use Finding grant. The host keeps the
+database connection and read token. The guest's MCP client can only reach
+the four tools through that socket.
+The guest outputs bounded event and usage streams, and the worker verifies
+that each container has been removed.
+
+The pinned Linux amd64 CLI was exercised in the inspected guest using a
+local TLS fixture. The review request advertised no tools. The investigation
+advertised only the four allowed tools and read its granted Finding from a
+disposable Journal. Both guests were removed after completion. The CLI may
+request its own account configuration from the permitted Kimi host.
+The offline check used synthetic credentials and no subscription allowance.
+
+The worker reserves an attempt before dispatch. A Kimi review or investigation
+consumes that reservation once, and the host verifies the
 persisted proposal after the session. Kimi usage sums only complete remote
 records from the fresh session without estimating a membership charge. Codex
 reconciles cumulative usage from its exact Turn. An unresolved receipt stops

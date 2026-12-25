@@ -239,12 +239,15 @@ def verify_dispatch(
             accepted=False,
         )
     owner("reserve", {"receipt": kimi, "revision": revision}, accepted=True)
-    grant = owner("take_kimi_turn", {"attempt": kimi["attempt_id"]})
-    assert grant["profile"] == {
-        "model": "kimi-code/k3.1-pro",
-        "reasoning": "low",
-    }
-    owner("take_kimi_turn", {"attempt": kimi["attempt_id"]}, accepted=False)
+    # A screening reservation cannot open an investigation or be used again.
+    wrong_role = {"attempt": kimi["attempt_id"], "review": None}
+    owner("kimi", wrong_role, accepted=False)
+    owner(
+        "kimi",
+        wrong_role
+        | {"review": {"instructions": "Review.", "input": "{}", "schema": {}}},
+        accepted=False,
+    )
     record(
         kimi
         | {

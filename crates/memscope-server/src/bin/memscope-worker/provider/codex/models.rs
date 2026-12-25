@@ -5,23 +5,6 @@ use memscope_protocol::operations::AccountModel;
 use serde::Deserialize;
 use serde_json::json;
 
-/// Kimi aliases and efforts pinned in the dedicated provider configuration.
-pub(super) fn kimi_models() -> Vec<AccountModel> {
-    ["kimi-code/kimi-for-coding", "kimi-code/k3.1-pro"]
-        .into_iter()
-        .map(|model| AccountModel {
-            model: model.to_owned(),
-            label: if model.ends_with("k3.1-pro") {
-                "Kimi K3.1 Pro".to_owned()
-            } else {
-                "Kimi K2.8 Preview".to_owned()
-            },
-            efforts: ["low", "high", "max"].map(str::to_owned).to_vec(),
-            default_effort: "high".to_owned(),
-        })
-        .collect()
-}
-
 /// Advance the provider's cursor only for this short account discovery.
 pub(super) async fn list_models<R, W>(
     rpc: &mut AppServer<R, W>,

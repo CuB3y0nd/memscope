@@ -753,17 +753,8 @@ def test_saved_kimi_profile_controls_provider_and_receipt(
             "reviewer": {"model": "kimi-code/k3.1-pro", "reasoning": "max"},
         },
     }
-    usage = {
-        "input_tokens": 12,
-        "cached_input_tokens": 2,
-        "output_tokens": 3,
-    }
     with (
         patch.object(subscription, "dispatch") as worker,
-        patch(
-            "memscope_runner.workflow.providers.kimi.runtime.request_json",
-            return_value=({"verdict": "ok"}, usage),
-        ) as request,
         patch.object(subscription, "account_environment") as codex,
     ):
 
@@ -772,6 +763,36 @@ def test_saved_kimi_profile_controls_provider_and_receipt(
         ) -> Row:
             if operation == "reserve":
                 return {"attempt_id": record(payload["receipt"])["attempt_id"]}
+            if operation == "kimi":
+                return {
+                    "events": "\n".join(
+                        json.dumps(event)
+                        for event in (
+                            {
+                                "role": "assistant",
+                                "content": json.dumps({"verdict": "ok"}),
+                            },
+                            {
+                                "role": "meta",
+                                "type": "session.resume_hint",
+                                "session_id": "session",
+                            },
+                        )
+                    ),
+                    "wire": json.dumps(
+                        {
+                            "type": "usage.record",
+                            "agentId": "main",
+                            "model": "kimi-code/k3.1-pro",
+                            "usageScope": "turn",
+                            "usage": {
+                                "inputOther": 10,
+                                "inputCacheRead": 2,
+                                "output": 3,
+                            },
+                        }
+                    ),
+                }
             return {}
 
         worker.side_effect = respond
@@ -784,8 +805,18 @@ def test_saved_kimi_profile_controls_provider_and_receipt(
             {"type": "object"},
         )
     assert result == {"verdict": "ok"}
-    assert request.call_args.kwargs["model"] == "kimi-code/k3.1-pro"
-    assert request.call_args.kwargs["reasoning"] == "max"
+    reserved, dispatched, settled = worker.call_args_list
+    assert dispatched.args[1] == "kimi"
+    assert (
+        dispatched.args[2]["attempt"]
+        == reserved.args[2]["receipt"]["attempt_id"]
+    )
+    assert reserved.args[2]["receipt"]["reasoning"] == "max"
+    assert settled.args[2]["tokens"] == {
+        "input": "12",
+        "cached_input": "2",
+        "output": "3",
+    }
     codex.assert_not_called()
     reservation = worker.call_args_list[0].args[2]["receipt"]
     assert reservation["provider"] == "kimi"
