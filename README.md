@@ -32,6 +32,8 @@ Use MemScope to:
   and preserves normal behavior before approving it on a registered test
   instance.
 
+https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
+
 ## Four Memory Problems
 
 - **Memory integrity violations.** A summary drops a key restriction, or a
