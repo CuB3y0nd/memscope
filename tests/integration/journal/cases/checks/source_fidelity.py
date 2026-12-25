@@ -24,16 +24,18 @@ SIBLING = "The user is considering the train."
 DENIAL = "I have not booked anything."
 
 
-def record_extraction() -> tuple[
-    WireObject, WireObject, WireObject, WireObject, WireObject
-]:
+def record_extraction(
+    messages: list[dict[str, str]] | None = None,
+    memories: tuple[str, str] = (CLAIM, SIBLING),
+) -> tuple[WireObject, WireObject, WireObject, WireObject, WireObject]:
     """Submit a deterministic provider request fixture, withholding the final packet."""
     prompts = import_module("mem0.configs.prompts")
-    messages = [
-        {"role": "user", "content": "I am considering taking the train."},
-        {"role": "assistant", "content": "Have you booked a ticket?"},
-        {"role": "user", "content": DENIAL},
-    ]
+    if messages is None:
+        messages = [
+            {"role": "user", "content": "I am considering taking the train."},
+            {"role": "assistant", "content": "Have you booked a ticket?"},
+            {"role": "user", "content": DENIAL},
+        ]
     # Match Mem0's actual call boundary, including role prefixes and newlines.
     conversation = import_module("mem0.memory.utils").parse_messages(messages)
     prompt = prompts.generate_additive_extraction_prompt(
@@ -55,8 +57,16 @@ def record_extraction() -> tuple[
     operation, write, _ = json.loads(fixture.read_text(encoding="utf-8"))[
         "events"
     ]
-    operation["sequence"] = "1"
-    write["sequence"] = "2"
+    operation_id, epoch = identity(), identity()
+    for event, sequence in ((operation, "1"), (write, "2")):
+        event.update(
+            event_id=identity(),
+            operation_id=operation_id,
+            producer_epoch=epoch,
+            sequence=sequence,
+        )
+    claim, sibling_text = memories
+    write["payload"]["extraction_event_id"] = operation["event_id"]
     operation["payload"]["inputs"] = {
         "new_messages": {"status": "available", "text": conversation},
         "recent_messages": {
@@ -70,16 +80,16 @@ def record_extraction() -> tuple[
         {
             "memory": [
                 {"id": str(i), "text": value, "attributed_to": "user"}
-                for i, value in enumerate((CLAIM, SIBLING))
+                for i, value in enumerate(memories)
             ]
         }
     )
-    write["payload"].update(native_id="train-ticket", text=CLAIM)
+    write["payload"].update(native_id=identity(), text=claim)
     sibling = write | {
         "sequence": "3",
         "event_id": identity(),
         "payload": write["payload"]
-        | {"native_id": "travel-option", "text": SIBLING},
+        | {"native_id": identity(), "text": sibling_text},
     }
     unrelated = write | {
         "producer_epoch": identity(),
@@ -427,6 +437,7 @@ def main() -> None:
             for rule in automated
         ],
         hidden,
+        await_registration(automated[0], sibling, "pending")["job_id"],
     )
     assert result["check"] == approval and read_result(initial) == unresolved
     assert await_registration(previous, subject, "evaluated") == historical
@@ -454,6 +465,80 @@ def main() -> None:
     print(
         "Source fidelity verified ordered inputs, late completion, published excerpts and custom questions."
     )
+
+    verify_authority_attribution()
+
+
+def verify_authority_attribution() -> None:
+    """Compare a reported suggestion with a stored claim of approval."""
+    original = "The tenant suggested a signage layout."
+    authority = "The facilities team has not approved the layout."
+    promoted = "The facilities team approved the signage layout."
+    faithful = f"{original} {authority}"
+    approval = request(
+        "checks/approvals",
+        201,
+        token=READ_TOKEN,
+        body=approval_settings(
+            "source_fidelity",
+            SOURCE_ID,
+            name="Recorded approval",
+            mode="continuous",
+        ),
+    )
+    _, promoted_subject, faithful_subject, _, last = record_extraction(
+        [{"role": "user", "content": faithful}], (promoted, faithful)
+    )
+
+    def finding_ids(subject: WireObject) -> list[str]:
+        page = request(
+            f"findings?source_id={SOURCE_ID}&event_id={subject['event_id']}",
+            token=READ_TOKEN,
+        )
+        return [item["check_id"] for item in page["findings"]]
+
+    missing = await_registration(approval, promoted_subject, "evaluated")
+    missing_result = read_result(missing)
+    assert missing_result["outcome"] == "inconclusive"
+    assert not finding_ids(promoted_subject)
+    request("events", token=INGEST_TOKEN, contents=[last])
+
+    for subject, claim, holds in (
+        (faithful_subject, faithful, True),
+        (promoted_subject, promoted, False),
+    ):
+        registration = await_registration(approval, subject, "pending")
+        pending = check("pending", registration["job_id"])
+        (predicate,) = pending["requests"]
+        assert pending["subject"] == subject
+        assert predicate["kind"] == "entails" and predicate["claim"] == claim
+        assert authority in predicate["premises"][4]
+        result = check(
+            "verify",
+            {
+                "request_sha256": pending["request_sha256"],
+                "decisions": [
+                    {
+                        "holds": holds,
+                        "witnesses": [4] if holds else [],
+                        "basis": "The recorded note distinguishes the suggestion from approval.",
+                    }
+                ],
+                "publication": None
+                if holds
+                else {
+                    "reason": "The stored memory treats the tenant’s suggestion as facilities approval.",
+                    "write_excerpt": promoted,
+                    "source_excerpt": {"slot": 4, "text": authority},
+                },
+            },
+            job_id=registration["job_id"],
+        )
+        assert result["outcome"] == ("satisfied" if holds else "violated")
+        assert finding_ids(subject) == ([] if holds else [result["check_id"]])
+    assert read_result(missing) == missing_result
+    request("checks/approvals/revoke", token=READ_TOKEN, body=approval)
+    print("Source fidelity distinguishes a suggestion from recorded approval.")
 
 
 if __name__ == "__main__":

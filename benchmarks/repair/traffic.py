@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TextIO
 from uuid import uuid4
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from memscope_runner.fields import record, text
 
 from benchmarks.inputs import History
@@ -113,7 +114,7 @@ def send_frames(
                     (json.dumps(frame, ensure_ascii=False) + "\n").encode()
                 )
                 app.stdin.flush()
-                response = read_frame(app.stdout, timeout=180)
+                response = read_frame(app.stdout, timeout=MODEL_TIMEOUT)
                 (answer,) = correlate(response, (text(frame["request_id"]),))
                 if after_task is not None:
                     after_task(frame, answer)

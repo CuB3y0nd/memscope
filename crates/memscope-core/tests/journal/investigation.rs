@@ -101,11 +101,11 @@ async fn complete(url: &str, budget: &str, mut receipt: Value) {
     )
     .await
     .unwrap();
-    let dispatch = take_turn(url, id).await.unwrap();
+    let dispatch = take_turn(url, id, "codex").await.unwrap();
     if let Some(scope) = dispatch.investigation {
         assert_eq!(i64::from(scope.round), receipt["subject"]["round"]);
     }
-    assert!(take_turn(url, id).await.is_err());
+    assert!(take_turn(url, id, "codex").await.is_err());
     receipt["outcome"] = json!("completed");
     receipt["elapsed_ms"] = json!("1");
     receipt["charged_credits"] = json!("0.01");

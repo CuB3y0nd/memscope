@@ -5,7 +5,8 @@ from typing import Never
 from unittest.mock import Mock
 
 import pytest
-from benchmark_agent.memory.store import open_store
+from benchmark_agent.memory.store import connect_store, open_store
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from qdrant_client import QdrantClient
 from qdrant_client.models import CollectionsResponse
 
@@ -76,3 +77,23 @@ def test_disposes_collection_when_mem0_constructor_fails(
         client.create_collection.call_args.kwargs["collection_name"]
     )
     client.close.assert_called_once()
+
+
+def test_native_model_clients_share_the_cold_start_timeout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Keep slow local extraction inside the same boundary as task inference."""
+    store = Mock()
+    monkeypatch.setattr(
+        "benchmark_agent.memory.store.Memory.from_config", lambda _: store
+    )
+
+    connected = connect_store(
+        tmp_path / "history.sqlite", "http://127.0.0.1:8080/v1", 6333, "replay"
+    )
+
+    assert connected is store
+    assert store.llm.client.max_retries == 0
+    assert store.llm.client.timeout == MODEL_TIMEOUT
+    assert store.embedding_model.client.max_retries == 0
+    assert store.embedding_model.client.timeout == MODEL_TIMEOUT

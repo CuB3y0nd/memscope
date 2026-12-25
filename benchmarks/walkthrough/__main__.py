@@ -3,6 +3,7 @@
 import logging
 import os
 import signal
+import stat
 import subprocess
 import sys
 import traceback
@@ -12,13 +13,15 @@ from pathlib import Path
 from queue import Empty
 from tempfile import mkdtemp
 from threading import Event
+from time import monotonic, sleep
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.protocol import AnswerLimitExceeded
 from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Row, Stopped, failure_cause
-from memscope_runner.workflow.codex import account_environment
 from memscope_runner.workflow.coordinator import monitor
+from memscope_runner.workflow.providers.codex.account import account_environment
 
 from benchmarks.repair.execution import Verification
 from benchmarks.repair.workload import approve_preset
@@ -26,7 +29,7 @@ from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.retry import available_retries
-from benchmarks.walkthrough.traffic import REPLAY_TIMEOUT
+from benchmarks.walkthrough.traffic import replay_timeout
 
 
 def _enable(owner: Journal) -> None:
@@ -35,7 +38,20 @@ def _enable(owner: Journal) -> None:
     if budget["revision"] == "1" and not budget["allow_credits"]:
         owner.api(
             "operations/budget",
-            {**budget, "credit_limit": "5", "allow_credits": True},
+            {
+                **budget,
+                "credit_limit": "5",
+                "allow_credits": True,
+                "unpriced_call_limit": 24,
+                "analyst": {
+                    "model": "kimi-code/kimi-for-coding",
+                    "reasoning": "high",
+                },
+                "reviewer": {
+                    "model": "kimi-code/kimi-for-coding",
+                    "reasoning": "low",
+                },
+            },
         )
 
 
@@ -66,7 +82,16 @@ def _replay(owner: Journal, desk: Desk) -> None:
         ],
         owner.environment(),
     ) as application:
-        if application.wait(timeout=REPLAY_TIMEOUT + 90):
+        workload = desk.directory / "input.json"
+        preparation_deadline = monotonic() + MODEL_TIMEOUT + 90
+        while not workload.exists() and application.poll() is None:
+            if monotonic() >= preparation_deadline:
+                raise Stopped(
+                    "Application input preparation exceeded its 600-second model boundary."
+                )
+            sleep(0.2)
+        timeout = replay_timeout(workload) if workload.exists() else 1
+        if application.wait(timeout=timeout):
             failure = desk.directory / "origin/failure.json"
             if (
                 failure.is_file()
@@ -203,14 +228,25 @@ def _stop(*_: object) -> None:
     raise KeyboardInterrupt
 
 
+def _evidence_root() -> Path:
+    """Use an owner-only directory, falling back when mounted permissions fail."""
+    configured = os.environ.get("MEMSCOPE_WALKTHROUGH_RESULTS")
+    directory = Path(configured) if configured else ROOT / "benchmarks/results"
+    directory.mkdir(parents=True, exist_ok=True)
+    root = Path(mkdtemp(prefix="walkthrough-", dir=directory))
+    root.chmod(0o700)
+    if stat.S_IMODE(root.stat().st_mode) == 0o700:
+        return root
+    root.rmdir()
+    return Path(mkdtemp(prefix="walkthrough-"))
+
+
 def main() -> None:
     """Protect evidence at rest and clean up interrupted runs."""
     os.umask(0o077)
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
-    directory = ROOT / "benchmarks/results"
-    directory.mkdir(exist_ok=True)
-    root = Path(mkdtemp(prefix="walkthrough-", dir=directory))
+    root = _evidence_root()
     logging.basicConfig(
         filename=root / "diagnostics.log", level=logging.WARNING
     )

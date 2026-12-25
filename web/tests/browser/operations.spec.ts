@@ -27,6 +27,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   const initial = operations.parse(await (await page.request.get(url)).json());
   expect(initial.budget.allow_credits).toBe(false);
   expect(initial.budget.credit_limit).toBe("0");
+  expect(initial.budget.unpriced_call_limit).toBe(0);
   expect(initial.budget.analyst).toEqual({
     model: "gpt-6.1-terra",
     reasoning: "medium",
@@ -45,6 +46,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
     name: /Allow spending credits/i,
   });
   const deadline = panel.getByLabel("Deadline in seconds");
+  const unpriced = panel.getByLabel("Unpriced call limit");
   await edit.click();
   await expect(allowed).not.toBeChecked();
   await allowed.check();
@@ -61,12 +63,19 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await deadline.fill("901");
   await expect(save).toBeDisabled();
   await deadline.fill("45");
+  await unpriced.fill("65");
+  await expect(save).toBeDisabled();
+  await unpriced.fill("2");
   await chooseOption(panel.getByLabel("Analyst model"), "Account test model");
   const effort = panel.getByLabel("Analyst reasoning");
   await expect(effort).toHaveText("Max");
   await effort.click();
   await expect(page.getByRole("option")).toHaveText(["Max", "Persistent"]);
   await page.getByRole("option", { name: "Persistent" }).click();
+  await chooseOption(panel.getByLabel("Analyst model"), "Kimi K3.1 Pro");
+  await effort.click();
+  await expect(page.getByRole("option")).toHaveText(["Low", "High", "Max"]);
+  await page.getByRole("option", { name: "Max", exact: true }).click();
   await panel.getByLabel("Reviewer reasoning").click();
   await expect(page.getByRole("option")).toHaveText(["Low", "Medium", "High"]);
   await page.keyboard.press("Escape");
@@ -81,12 +90,14 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   expect(updated.budget).toMatchObject({
     allow_credits: false,
     credit_limit: "0",
+    unpriced_call_limit: 2,
     deadline_seconds: 45,
-    analyst: { model: "account-test-model", reasoning: "persistent" },
+    analyst: { model: "kimi-code/k3.1-pro", reasoning: "max" },
     reviewer: initial.budget.reviewer,
   });
   expect(updated.budget.revision).not.toBe(initial.budget.revision);
   await edit.click();
+  await unpriced.fill("0");
   await deadline.fill("180");
   await chooseOption(panel.getByLabel("Analyst model"), "GPT-6.1 Terra");
   await save.click();
@@ -103,6 +114,7 @@ test("detects stale budgets", async ({ page }) => {
       reviewer: { model: "gpt-6.1-terra", reasoning: "medium" },
       credit_limit: "0",
       allow_credits: false,
+      unpriced_call_limit: 0,
     },
     online: "pending_receipt",
     models: [],

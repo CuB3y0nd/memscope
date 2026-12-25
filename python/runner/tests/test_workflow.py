@@ -734,3 +734,109 @@ def test_cancelled_intake_cannot_reserve_another_turn(tmp_path: Path) -> None:
             )
         worker.assert_not_called()
     assert not (tmp_path / "meter").exists()
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_saved_kimi_profile_controls_provider_and_receipt(
+    tmp_path: Path, interrupted: bool
+) -> None:
+    """Kimi keeps its selected role, known usage and interrupted receipts."""
+    owner = Mock()
+    owner.database = "postgresql://owner"
+    owner.api.return_value = {
+        "online": "estimated",
+        "usage": [],
+        "budget": {
+            "revision": "4",
+            "allow_credits": False,
+            "unpriced_call_limit": 3,
+            "deadline_seconds": 60,
+            "reviewer": {"model": "kimi-code/k3.1-pro", "reasoning": "max"},
+        },
+    }
+    with (
+        patch.object(subscription, "dispatch") as worker,
+        patch.object(subscription, "account_environment") as codex,
+    ):
+
+        def respond(
+            _binary: Path, operation: str, payload: Row, **_kwargs: object
+        ) -> Row:
+            if operation == "reserve":
+                return {"attempt_id": record(payload["receipt"])["attempt_id"]}
+            if operation == "kimi":
+                if interrupted:
+                    return {"status": "interrupted"}
+                return {
+                    "events": "\n".join(
+                        json.dumps(event)
+                        for event in (
+                            {
+                                "role": "assistant",
+                                "content": json.dumps({"verdict": "ok"}),
+                            },
+                            {
+                                "role": "meta",
+                                "type": "session.resume_hint",
+                                "session_id": "session",
+                            },
+                        )
+                    ),
+                    "wire": json.dumps(
+                        {
+                            "type": "usage.record",
+                            "agentId": "main",
+                            "model": "kimi-code/k3.1-pro",
+                            "usageScope": "turn",
+                            "usage": {
+                                "inputOther": 10,
+                                "inputCacheRead": 2,
+                                "output": 3,
+                            },
+                        }
+                    ),
+                }
+            return {}
+
+        worker.side_effect = respond
+        subject: Row = {"kind": "review", "check_id": "check"}
+        if interrupted:
+            with pytest.raises(Stopped, match="Kimi turn reached its deadline"):
+                subscription.turn(
+                    owner,
+                    tmp_path,
+                    subject,
+                    {},
+                    "Return a verdict.",
+                    {"type": "object"},
+                )
+        else:
+            result = subscription.turn(
+                owner,
+                tmp_path,
+                subject,
+                {},
+                "Return a verdict.",
+                {"type": "object"},
+            )
+            assert result == {"verdict": "ok"}
+    reserved, dispatched, settled = worker.call_args_list
+    assert dispatched.args[1] == "kimi"
+    assert (
+        dispatched.args[2]["attempt"]
+        == reserved.args[2]["receipt"]["attempt_id"]
+    )
+    assert reserved.args[2]["receipt"]["reasoning"] == "max"
+    assert settled.args[2]["outcome"] == (
+        "cancelled" if interrupted else "completed"
+    )
+    assert settled.args[2]["tokens"] == (
+        None
+        if interrupted
+        else {"input": "12", "cached_input": "2", "output": "3"}
+    )
+    codex.assert_not_called()
+    reservation = worker.call_args_list[0].args[2]["receipt"]
+    assert reservation["provider"] == "kimi"
+    assert reservation["model"] == "kimi-code/k3.1-pro"
+    assert worker.call_args_list[-1].args[1] == "usage"

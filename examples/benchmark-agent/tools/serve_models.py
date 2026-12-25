@@ -18,15 +18,21 @@ def main() -> int:
         default=Path.home() / ".local/share/llama.cpp/models",
     )
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument(
+        "--threads", type=int, default=min(4, os.cpu_count() or 1)
+    )
     args = parser.parse_args()
     if not 0 < args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
+    if not 1 <= args.threads <= 64:
+        parser.error("--threads must be between 1 and 64")
 
     with TemporaryDirectory(prefix="memscope-llama-") as directory:
         workspace = Path(directory)
         sections = [
             "version = 1",
-            "[*]\nparallel = 1\ncontext-shift = false\ncache-prompt = false\ncache-ram = 0",
+            "[*]\nparallel = 1\ncontext-shift = false\ncache-prompt = false\ncache-ram = 0\n"
+            f"threads = {args.threads}",
         ]
         try:
             for model in MODELS:

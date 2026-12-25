@@ -1,0 +1,4 @@
+auto_session_title = false
+
+[upgrade]
+auto_install = false

@@ -1,13 +1,47 @@
 """Verify that a cold-copy Qdrant attempt cleans up ambiguous startup."""
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from benchmarks.runner.mem0.qdrant import vector_store
+from benchmarks.runner.mem0.qdrant import _storage_user, vector_store
 
 _CONTAINER = "b" * 64
+
+
+def test_maps_disposable_storage_to_the_host_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Docker Desktop must not leave root-owned files in host scratch space."""
+    monkeypatch.setattr(os, "getuid", lambda: 1000)
+    monkeypatch.setattr(os, "getgid", lambda: 1001)
+
+    def docker(command: list[str], **_options: object) -> object:
+        assert command[:1] == ["info"]
+        return subprocess.CompletedProcess(
+            command, 0, stdout=b'["name=seccomp"]'
+        )
+
+    monkeypatch.setattr("benchmarks.runner.mem0.qdrant.docker", docker)
+    assert _storage_user() == ["--user", "1000:1001"]
+
+
+def test_keeps_rootless_storage_owned_by_the_host_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rootless container root already maps to the host scratch owner."""
+    monkeypatch.setattr(os, "getuid", lambda: 1000)
+    monkeypatch.setattr(os, "getgid", lambda: 1001)
+
+    def docker(command: list[str], **_options: object) -> object:
+        return subprocess.CompletedProcess(
+            command, 0, stdout=b'["name=rootless"]'
+        )
+
+    monkeypatch.setattr("benchmarks.runner.mem0.qdrant.docker", docker)
+    assert _storage_user() == []
 
 
 @pytest.mark.parametrize("timeout_operation", ["create", "start"])
@@ -23,6 +57,10 @@ def test_cleans_up_qdrant_when_docker_startup_times_out(
     ) -> subprocess.CompletedProcess[bytes]:
         nonlocal owned, allocated
         assert command[0] == "docker"
+        if command[1] == "info":
+            return subprocess.CompletedProcess(
+                command, 0, stdout=b'["name=rootless"]'
+            )
         if command[1] == "create":
             owned = command[command.index("--label") + 1]
             allocated = True

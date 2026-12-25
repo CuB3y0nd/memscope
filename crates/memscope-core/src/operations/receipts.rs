@@ -294,7 +294,7 @@ impl UsageReceipt {
             value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
         };
         if self.attempt_id.is_nil()
-            || !matches!(self.provider.as_str(), "codex" | "local")
+            || !matches!(self.provider.as_str(), "codex" | "kimi" | "local")
             || invalid_label(&self.model)
             || self.speed.as_deref().is_some_and(invalid_label)
             || self.reasoning.as_deref().is_some_and(invalid_label)
@@ -367,7 +367,7 @@ impl UsageReceipt {
 /// mismatched evidence and duplicate work, including partially overlapping batches.
 pub async fn reserve_turn(url: &str, revision: &str, receipt: UsageReceipt) -> Result<Uuid, Error> {
     if receipt.outcome != Outcome::Pending
-        || receipt.provider != "codex"
+        || !matches!(receipt.provider.as_str(), "codex" | "kimi")
         || receipt.tokens.is_some()
         || receipt.elapsed_ms != 0
         || receipt.speed.as_deref() != Some("standard")
@@ -393,7 +393,7 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     receipt.validate()?;
     let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
     let mut tx = pool.begin().await?;
-    if receipt.provider == "codex" {
+    if matches!(receipt.provider.as_str(), "codex" | "kimi") {
         sqlx::query("LOCK TABLE review_budgets IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *tx)
             .await?;
@@ -401,15 +401,40 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     receipt.subject.authorize(&mut tx).await?;
     if let Some(revision) = reserve {
         let status = super::summary(&mut tx).await?;
-        let profile = if matches!(receipt.subject, Work::Investigation { .. }) {
+        let investigation = matches!(receipt.subject, Work::Investigation { .. });
+        let profile = if investigation {
             &status.budget.analyst
         } else {
             &status.budget.reviewer
         };
+        let supported = receipt.provider == profile.provider()
+            && status.models.iter().any(|model| model.supports(profile))
+            && receipt.model == profile.model
+            && receipt.reasoning.as_deref().unwrap_or_default() == profile.reasoning;
+        let provider_allowed = match receipt.provider.as_str() {
+            "codex" => {
+                status.budget.allow_credits
+                    && !sqlx::query_scalar::<_, bool>(
+                        "SELECT coalesce(sum(coalesce(charged_credits,estimate)), 0)
+                            >= $1::text::numeric FROM measured_work WHERE provider = 'codex'",
+                    )
+                    .bind(&status.budget.credit_limit)
+                    .fetch_one(&mut *tx)
+                    .await?
+            }
+            "kimi" => {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM measured_work WHERE provider = 'kimi'",
+                )
+                .fetch_one(&mut *tx)
+                .await?
+                    < i64::from(status.budget.unpriced_call_limit)
+            }
+            _ => false,
+        };
         if status.budget.revision != revision
-            || !status.models.iter().any(|model| model.supports(profile))
-            || receipt.model != profile.model
-            || receipt.reasoning.as_deref().unwrap_or_default() != profile.reasoning
+            || !supported
+            || !provider_allowed
             || !matches!(
                 status.online,
                 memscope_protocol::operations::OnlineReview::Estimated
@@ -466,6 +491,7 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
 
 /// One non-replayable authorization. The owner chooses a reservation, never
 /// a different model, reasoning level or MCP subject at launch.
+#[derive(Serialize)]
 pub struct Dispatch {
     /// Current model and effort matching the reservation.
     pub profile: memscope_protocol::operations::ModelProfile,
@@ -476,6 +502,7 @@ pub struct Dispatch {
 }
 
 /// Scope and planning round admitted by a consumed reservation.
+#[derive(Serialize)]
 pub struct InvestigationGrant {
     /// Exact current Finding.
     pub finding: FindingRef,
@@ -489,7 +516,10 @@ pub struct InvestigationGrant {
 /// # Errors
 /// Rejects stale budgets or evidence, detached usage reports, repeated
 /// launches and unsupported model choices before any evidence leaves the host.
-pub async fn take_turn(url: &str, attempt: Uuid) -> Result<Dispatch, Error> {
+pub async fn take_turn(url: &str, attempt: Uuid, provider: &str) -> Result<Dispatch, Error> {
+    if !matches!(provider, "codex" | "kimi") {
+        return Err(Error::InvalidEvidenceRequest);
+    }
     let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
     let mut tx = pool.begin().await?;
     sqlx::query("LOCK TABLE review_budgets IN SHARE ROW EXCLUSIVE MODE")
@@ -498,17 +528,30 @@ pub async fn take_turn(url: &str, attempt: Uuid) -> Result<Dispatch, Error> {
     let status = super::summary(&mut tx).await?;
     let Json(receipt) = sqlx::query_scalar::<_, Json<UsageReceipt>>(
         "UPDATE work_receipts SET dispatched_at = clock_timestamp()
-         WHERE attempt_id = $1 AND provider = 'codex' AND NOT final
-           AND reserved_revision::text = $2 AND dispatched_at IS NULL
+         WHERE attempt_id = $1 AND provider = $2 AND NOT final
+           AND reserved_revision::text = $3 AND dispatched_at IS NULL
            AND EXISTS (SELECT FROM reserved_work WHERE attempt_id = $1)
          RETURNING receipt",
     )
     .bind(attempt)
+    .bind(provider)
     .bind(&status.budget.revision)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::Conflict)?;
     receipt.subject.authorize_dispatch(&mut tx).await?;
+    let provider_allowed = match provider {
+        "codex" => status.budget.allow_credits,
+        "kimi" => {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM measured_work WHERE provider = 'kimi'",
+            )
+            .fetch_one(&mut *tx)
+            .await?
+                <= i64::from(status.budget.unpriced_call_limit)
+        }
+        _ => unreachable!(),
+    };
     let (profile, investigation) = match receipt.subject {
         Work::Investigation { finding, round } => (
             status.budget.analyst,
@@ -516,7 +559,10 @@ pub async fn take_turn(url: &str, attempt: Uuid) -> Result<Dispatch, Error> {
         ),
         _ => (status.budget.reviewer, None),
     };
-    if !status.budget.allow_credits || !status.models.iter().any(|model| model.supports(&profile)) {
+    if !provider_allowed
+        || profile.provider() != provider
+        || !status.models.iter().any(|model| model.supports(&profile))
+    {
         return Err(Error::Conflict);
     }
     tx.commit().await?;

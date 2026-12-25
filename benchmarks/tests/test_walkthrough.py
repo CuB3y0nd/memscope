@@ -1,25 +1,32 @@
 """Exercise the two untrusted inputs to a desktop simulation."""
 
 import json
+from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 import httpx
 import pytest
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.profile import PROFILE
 from memscope_runner.storage import cold_manifest
 from memscope_runner.workflow.coordinator import Candidate
 
-from benchmarks.inputs import read_conversation
+from benchmarks.inputs import History, Message, Session, read_conversation
+from benchmarks.repair import traffic as repair_traffic
 from benchmarks.repair.comparison.execution import AppliedTarget
 from benchmarks.repair.execution import Offer, Verification
 from benchmarks.repair.traffic import Traffic
+from benchmarks.runner import deployment
+from benchmarks.runner.deployment import Journal
 from benchmarks.runner.gateway import CHAT
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
+from benchmarks.runner.model_recording import record_model_calls
 from benchmarks.scenarios import FAMILIES, Scenario, catalog
 from benchmarks.scenarios.simulation import _questions, simulate
+from benchmarks.walkthrough import traffic as walkthrough_traffic
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
 from benchmarks.walkthrough.retry import available_retries
 
@@ -77,6 +84,11 @@ def test_simulation_requires_a_follow_up_about_its_main_subject(
             {},
         )
         history, update_count = simulate("returns", scenario)
+        model.assert_called_once_with(
+            PROFILE["extraction"]["name"],
+            PROFILE["extraction"]["sha256"],
+            timeout=600,
+        )
         workload = tmp_path / "input.json"
         workload.write_text(json.dumps(asdict(history)))
         assert read_conversation(workload) == history
@@ -361,3 +373,111 @@ def test_answer_markdown_renders_text_without_active_html_or_images() -> None:
     assert "<img " not in output
     assert 'href="javascript:' not in output
     assert "&lt;img" in output
+
+
+def test_alternate_model_port_reaches_simulator_and_target(
+    tmp_path: Path,
+) -> None:
+    """Every local model consumer uses the router port validated at startup."""
+    owner = Journal(tmp_path, "http://127.0.0.1:5700", "read", "database")
+    with patch.object(deployment, "MODEL_PORT", 18080):
+        environment = owner.environment()
+    assert environment["MEMSCOPE_MODEL_URL"] == "http://127.0.0.1:18080/v1"
+
+    mocked_owner = Mock()
+    mocked_owner.owner.return_value = nullcontext()
+    history = History(
+        "scenario",
+        "history",
+        (Session("session", None, (Message("message", "text"),)),),
+    )
+    with (
+        patch.object(
+            walkthrough_traffic,
+            "sources",
+            return_value={"case": Mock(turns=[])},
+        ),
+        patch.object(
+            walkthrough_traffic, "simulate", return_value=(history, 0)
+        ),
+        patch.object(
+            walkthrough_traffic,
+            "model_url",
+            return_value="http://127.0.0.1:18080/v1",
+        ),
+        patch.object(walkthrough_traffic, "prepare") as prepare,
+    ):
+        walkthrough_traffic.capture(mocked_owner, tmp_path, "case")
+    assert prepare.call_args.args[4] == 18080
+
+
+def test_walkthrough_outer_deadline_scales_with_frozen_frames(
+    tmp_path: Path,
+) -> None:
+    """Apply the native per-task boundary to every authored and generated turn."""
+    history = History(
+        "scenario",
+        "history",
+        (
+            Session(
+                "session",
+                None,
+                tuple(Message(str(index), "text") for index in range(13)),
+            ),
+        ),
+    )
+    workload = tmp_path / "input.json"
+    workload.write_text(json.dumps(asdict(history)))
+    assert walkthrough_traffic.replay_timeout(workload) == 13 * 600 + 90
+
+
+def test_replay_reader_uses_the_native_task_timeout(tmp_path: Path) -> None:
+    """A valid cold response is not cut off by an earlier replay reader."""
+    app = MagicMock()
+    app.__enter__.return_value = app
+    app.wait.return_value = 0
+    app.poll.return_value = 0
+    app.stdout.read.return_value = b""
+    frame: dict[str, object] = {
+        "request_id": "request",
+        "session_id": "session",
+        "operation": "task",
+        "question": "Question?",
+    }
+    with (
+        patch("benchmarks.repair.traffic.subprocess.Popen", return_value=app),
+        patch.object(
+            repair_traffic, "read_frame", return_value=b"reply"
+        ) as read,
+        patch.object(
+            repair_traffic, "correlate", return_value=({"answer": "ok"},)
+        ),
+    ):
+        repair_traffic.send_frames(
+            ["target"], {}, tmp_path, [frame], tmp_path / "conversation.jsonl"
+        )
+    assert read.call_args.kwargs["timeout"] == 600
+
+
+def test_model_recording_waits_for_the_native_model_timeout() -> None:
+    """Do not cut off a slow original response inside the recording proxy."""
+    provider = MagicMock()
+    reply = provider.getresponse.return_value.__enter__.return_value
+    reply.status = 200
+    reply.read.return_value = b"{}"
+    with (
+        patch(
+            "benchmarks.runner.model_recording.HTTPConnection",
+            return_value=provider,
+        ) as upstream,
+        record_model_calls(18080) as (url, recording),
+    ):
+        recording.begin()
+        response = httpx.post(
+            f"{url}{CHAT.removeprefix('/v1')}",
+            json={"model": PROFILE["extraction"]["name"]},
+            timeout=5,
+        )
+        assert response.status_code == 200
+        recording.end()
+    upstream.assert_called_once_with("127.0.0.1", 18080, timeout=MODEL_TIMEOUT)

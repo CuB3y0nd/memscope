@@ -1,0 +1,8 @@
+[mcp]
+allowed_servers = ["memscope"]
+
+[hooks]
+allow_managed_only = true
+
+[plugins]
+allow_managed_only = true

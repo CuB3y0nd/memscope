@@ -6,19 +6,28 @@ if (( $# )); then
     printf 'Usage: ./scripts/demo\nSee benchmarks/walkthrough/README.md for prerequisites.\n' >&2
     exit 2
 fi
-for program in cargo pnpm uv docker llama-server codex; do
+for program in cargo pnpm uv docker llama-server kimi; do
     command -v "$program" >/dev/null || { echo "Missing $program. See benchmarks/walkthrough/README.md" >&2; exit 1; }
 done
 docker compose version >/dev/null
-if ! codex login status 2>&1 | grep -qi 'logged in using ChatGPT'; then
-    printf 'Sign in to Codex with ChatGPT before starting the walkthrough. See benchmarks/walkthrough/README.md\n' >&2
+if [[ ! -s "${KIMI_CODE_HOME:-$HOME/.kimi-code}/credentials/kimi-code.json" ]]; then
+    printf 'Sign in with kimi login before starting the walkthrough. See benchmarks/walkthrough/README.md\n' >&2
     exit 1
 fi
-analyst=(docker compose --file deploy/analyst/compose.yaml)
-image="$("${analyst[@]}" config --images)"
-docker image inspect "$image" >/dev/null 2>&1 || "${analyst[@]}" build analyst
-export MEMSCOPE_ANALYST_IMAGE
-MEMSCOPE_ANALYST_IMAGE="$(docker image inspect --format '{{.Id}}' "$image")"
+kimi_image=memscope-local/analyst:kimi-2.11.0
+docker image inspect "$kimi_image" >/dev/null 2>&1 ||
+    docker build --file deploy/analyst/kimi/Dockerfile --tag "$kimi_image" deploy/analyst
+export MEMSCOPE_KIMI_IMAGE
+MEMSCOPE_KIMI_IMAGE="$(docker image inspect --format '{{.Id}}' "$kimi_image")"
+if command -v codex >/dev/null && codex login status 2>&1 | grep -qi 'logged in using ChatGPT'; then
+    analyst=(docker compose --file deploy/analyst/codex/compose.yaml)
+    image="$("${analyst[@]}" config --images)"
+    docker image inspect "$image" >/dev/null 2>&1 || "${analyst[@]}" build analyst
+    export MEMSCOPE_ANALYST_IMAGE
+    MEMSCOPE_ANALYST_IMAGE="$(docker image inspect --format '{{.Id}}' "$image")"
+else
+    printf 'Codex is unavailable; the Operations catalog will offer Kimi profiles.\n'
+fi
 printf 'Preparing the local Workbench and locked Benchmark Agent…\n'
 cargo build --quiet --locked -p memscope-server --bins
 pnpm --dir web install --frozen-lockfile --silent

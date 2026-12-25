@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const counter = z.string().regex(/^(0|[1-9][0-9]*)$/);
 
-const identifier = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
+const identifier = z.string().regex(/^[A-Za-z0-9._/-]{1,128}$/);
 const profile = z.strictObject({
   model: identifier,
   reasoning: z.union([identifier, z.literal("")]),
@@ -27,6 +27,7 @@ export const budget = z
     revision: counter,
     allow_credits: z.boolean(),
     credit_limit: z.string().regex(/^(0|[1-9][0-9]{0,9})(\.[0-9]{1,6})?$/),
+    unpriced_call_limit: z.int().min(0).max(64),
     deadline_seconds: z.int().min(1).max(900),
     analyst: profile,
     reviewer: profile,

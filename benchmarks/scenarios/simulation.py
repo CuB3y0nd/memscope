@@ -4,6 +4,7 @@ import json
 import logging
 from hashlib import sha256
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.profile import PROFILE
 from memscope_runner.fields import items, record, text
 
@@ -47,7 +48,9 @@ def _questions(updates: list[str], requests: list[object]) -> list[str]:
 def _follow_ups(updates: list[str], focus: dict[str, object]) -> list[str]:
     """Generate one question about the main subject and up to three others."""
     model = PROFILE["extraction"]
-    simulator = LlamaCppModel(model["name"], model["sha256"])
+    simulator = LlamaCppModel(
+        model["name"], model["sha256"], timeout=MODEL_TIMEOUT
+    )
     simulator.verify_model()
     follow_ups, _ = simulator.complete_json(
         "Write natural follow-up questions a colleague could ask after reading these notes. "

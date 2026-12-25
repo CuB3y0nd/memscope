@@ -6,9 +6,11 @@ from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.profile import model_url
 from memscope_runner.worker import read, save_private
 
+from benchmarks.inputs import read_conversation
 from benchmarks.repair.prepare import prepare
 from benchmarks.repair.traffic import Traffic
 from benchmarks.runner.deployment import Journal
@@ -17,7 +19,12 @@ from benchmarks.runner.mem0.qdrant import require_port
 from benchmarks.scenarios import Scenario, catalog
 from benchmarks.scenarios.simulation import simulate
 
-REPLAY_TIMEOUT = 900
+
+def replay_timeout(workload: Path) -> int:
+    """Bound each frozen Target frame independently and retain cleanup time."""
+    history = read_conversation(workload)
+    frames = sum(len(session.messages) for session in history.sessions)
+    return MODEL_TIMEOUT * frames + 90
 
 
 def sources() -> dict[str, Scenario]:
@@ -48,7 +55,7 @@ def capture(
         )
     traffic = Traffic(
         transcript=root / "conversation.jsonl",
-        timeout=REPLAY_TIMEOUT,
+        timeout=replay_timeout(workload),
         extraction=extraction,
         protection_check=read(root / "approval.json")
         if protect_replies

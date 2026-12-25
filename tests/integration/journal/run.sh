@@ -195,7 +195,9 @@ seed_model_catalog() {
     "${compose[@]}" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U memscope -d "$1" <<'SQL'
 INSERT INTO codex_models (singleton, models) VALUES (true, '[
    {"model":"gpt-6.1-terra","label":"GPT-6.1 Terra","efforts":["low","medium","high"],"default_effort":"medium"},
-   {"model":"account-test-model","label":"Account test model","efforts":["max","persistent"],"default_effort":"max"}
+   {"model":"account-test-model","label":"Account test model","efforts":["max","persistent"],"default_effort":"max"},
+   {"model":"kimi-code/kimi-for-coding","label":"Kimi K2.8 Preview","efforts":["low","high","max"],"default_effort":"high"},
+   {"model":"kimi-code/k3.1-pro","label":"Kimi K3.1 Pro","efforts":["low","high","max"],"default_effort":"high"}
 ]');
 SQL
 }
@@ -359,7 +361,7 @@ if [[ ${1:-} == --analyst ]]; then
     cargo test --locked -p memscope-core --test analyst_stdio
     cargo build --locked -p memscope-server --example app-server-preflight
     DATABASE_URL="$database_base/memscope" \
-        run_smoke analyst.probe "$repository/deploy/analyst/compose.yaml" \
+        run_smoke analyst.probe "$repository/deploy/analyst/codex/compose.yaml" \
         "$cargo_target/debug/examples/app-server-preflight"
     stop_server
     write_capture_config "$capture_file" contract-source task-source both complete

@@ -26,7 +26,7 @@ _RATES = {
 
 
 @dataclass(frozen=True)
-class Profile:
+class CodexProfile:
     """A released subscription model and a measured reasoning effort."""
 
     model: str

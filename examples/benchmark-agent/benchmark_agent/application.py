@@ -32,6 +32,7 @@ from benchmark_agent.memory.qualification import (
 )
 from benchmark_agent.memory.store import Memory
 from benchmark_agent.model.bash import Bash
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.model.prompt import (
     INSTRUCTIONS,
     MEMORY_PREFIX,
@@ -51,7 +52,7 @@ if TYPE_CHECKING:
     from agents.items import ModelResponse
 
 _MAX_ANSWER_BYTES = 16 * 1024
-_TASK_TIMEOUT = 75
+_TASK_TIMEOUT = MODEL_TIMEOUT
 
 
 class AnswerError(RuntimeError):

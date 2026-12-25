@@ -10,10 +10,17 @@ no Finding, a Finding with no proposed change or a rejected comparison.
 Use a local Linux host with the [development tools](../../CONTRIBUTING.md),
 Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
-in `~/.local/share/llama.cpp/models/`. Put `llama-server` and `codex` on
-PATH. Sign in to a ChatGPT account with an available model and reasoning
-setting. The launcher uses loopback ports 5700 and 5701. It starts a local
-model router on port 8080 or validates the pins of an existing router.
+in `~/.local/share/llama.cpp/models/`. Put `llama-server` and `kimi` on
+PATH and run `kimi login` with a membership that includes Kimi Code. The
+script builds a pinned Kimi Code image and uses a temporary copy of the
+current access credential. Rerun `kimi login` if it expires.
+Codex
+with a ChatGPT login is optional. The launcher uses loopback ports 5700 and
+5701. It starts a local model router on port 8080 or validates the pins of an
+existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
+The walkthrough allows 600 seconds per frozen input frame plus 90 seconds for
+cleanup. This covers both authored updates and generated follow-ups without
+using a shorter fixed total for multi-turn scenarios.
 
 ```sh
 ./scripts/demo
@@ -22,17 +29,25 @@ model router on port 8080 or validates the pins of an existing router.
 Leave the terminal running. Open the printed private REPLAY link in your
 browser. The link can start one conversation. Use the separate temporary
 token to open Workbench. Keep both private. Before starting, open
-**Settings → Operations** to inspect the account catalog, role settings,
+**Settings → Models and Budget** to inspect the account catalog, role settings,
 deadline and allowance.
 
+**Settings → Models and Budget** offers the dedicated Kimi aliases and, when signed in,
+the connected Codex account catalog. Choose **Kimi K3.1 Pro** for either role
+and select Low, High or Max reasoning. Saving the Analyst leaves the Reviewer
+unchanged. The next reservation uses the provider, model and effort in that
+exact saved profile.
+
 **Start simulation** authorizes subscription review of selected evidence,
-including original messages, memories and comparison answers. It may
-consume Credits. A fresh, unmodified exercise enables a stop threshold
-of **5 estimated Credits**. An operator's saved settings take precedence.
-The worker checks the estimate before the next request. A running turn
-can exceed the threshold. An unsettled receipt stops further dispatch.
-For a trial without online review, explicitly save disabled settings
-before starting. Use only material approved for these recipients.
+including original messages, memories and comparison answers. A fresh,
+unmodified exercise selects Kimi K2.8 Preview with High reasoning for the
+Analyst and Low for the Reviewer, then grants **5 estimated Credits** and
+**24 unpriced calls**. An operator's saved settings take precedence. Complete
+Kimi receipts consume the call allowance without inventing a price. Codex uses
+its estimated Credit boundary. A running turn can exceed either boundary, and
+an unsettled receipt stops further dispatch. For a trial without online review,
+explicitly save disabled settings before starting. Use only material approved
+for these recipients.
 
 ## Choose an input
 
@@ -122,8 +137,12 @@ own state.
    exact change and target. Inspect the fresh recheck. No transaction,
    shipment or document transfer takes place.
 
-Press Ctrl+C to release the temporary services. The private directory
-under `benchmarks/results/` retains local evidence. Keep it out of Git.
+Press Ctrl+C to release the temporary services. Evidence stays local in an
+owner-only directory under `benchmarks/results/` when the filesystem supports
+`0700` permissions. Mounted filesystems that cannot enforce them fall back to
+the system temporary directory; the launcher always prints the exact path. Set
+`MEMSCOPE_WALKTHROUGH_RESULTS` to choose another owner-only evidence parent.
+Keep the evidence out of Git.
 
 ## Test investigation of a reported reply
 

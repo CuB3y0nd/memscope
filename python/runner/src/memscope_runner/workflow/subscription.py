@@ -10,8 +10,16 @@ from uuid import uuid4
 from memscope_runner.fields import integer, record, text
 from memscope_runner.worker import WORKER, dispatch, save_private
 from memscope_runner.workflow import Owner, Stopped
-from memscope_runner.workflow.codex import account_environment
-from memscope_runner.workflow.credits import Profile
+from memscope_runner.workflow.providers.codex.account import account_environment
+from memscope_runner.workflow.providers.codex.credits import CodexProfile
+from memscope_runner.workflow.providers.kimi import runtime as kimi
+from memscope_runner.workflow.providers.kimi.profile import KimiProfile
+
+
+def _provider(model: str) -> str:
+    """Resolve the same alias boundary enforced by Core."""
+    return "kimi" if model.startswith("kimi-code/") else "codex"
+
 
 MAX_REVIEW_INPUT_BYTES = 64 * 1024
 
@@ -41,13 +49,9 @@ def turn(
     *,
     cancel: Event | None = None,
 ) -> dict[str, object]:
-    """Reserve once, send no identifiers, record all known usage even on failure.
-
-    Subscription timeouts only bound local waiting. An unmatched receipt
-    prevents further estimated dispatch until the owner reconciles it.
-    """
+    """Reserve once, dispatch the saved model and record all known usage."""
     investigation = subject["kind"] == "investigation"
-    review = None
+    review: dict[str, object] | None = None
     if investigation:
         if any(value is not None for value in (payload, instructions, schema)):
             raise ValueError(
@@ -68,31 +72,46 @@ def turn(
         }
     status = owner.api("operations")
     budget = record(status["budget"])
-    if status["online"] != "estimated" or not budget["allow_credits"]:
+    selected = record(budget["analyst" if investigation else "reviewer"])
+    provider = _provider(text(selected["model"]))
+    profile: CodexProfile | KimiProfile
+    if provider == "kimi":
+        profile = KimiProfile(
+            text(selected["model"]), text(selected["reasoning"])
+        )
+    else:
+        profile = CodexProfile(
+            text(selected["model"]), text(selected["reasoning"])
+        )
+    if status["online"] != "estimated":
         reason = {
-            "limit_reached": "The estimated Credit limit has been reached.",
+            "limit_reached": "An online request limit has been reached.",
             "pending_receipt": "A previous request still needs a usage receipt.",
             "manual_only": "This deployment has no active online enrollment.",
         }.get(text(status["online"]), "Online work is turned off.")
         raise Stopped(
-            f"{reason} No new call was started. See Setup → Operations."
+            f"{reason} No new call was started. See Settings → Models and Budget."
         )
-    selected = record(
-        budget["analyst" if subject["kind"] == "investigation" else "reviewer"]
-    )
-    profile = Profile(text(selected["model"]), text(selected["reasoning"]))
+    if provider == "codex" and not budget["allow_credits"]:
+        raise Stopped(
+            "Credit spending is turned off. No new call was started. See Settings → Models and Budget."
+        )
     try:
         rates = profile.rates()
     except KeyError as error:
         raise Stopped(
             "Credit pricing is unavailable for the selected model."
         ) from error
+    except ValueError as error:
+        raise Stopped(
+            "The selected Kimi model or reasoning is unavailable."
+        ) from error
     seconds = integer(budget["deadline_seconds"])
     attempt = str(uuid4())
     pending: dict[str, object] = {
         "subject": subject,
         "attempt_id": attempt,
-        "provider": "codex",
+        "provider": provider,
         "model": profile.model,
         "reasoning": profile.reasoning or None,
         "speed": "standard",
@@ -121,41 +140,64 @@ def turn(
     start = monotonic()
     final = {**pending, "outcome": "failed"}
     try:
-        grants = account_environment()
+        grants = (
+            account_environment()
+            if provider == "codex"
+            else kimi.account_environment()
+        )
         if investigation:
             grants["MEMSCOPE_READ_TOKEN"] = owner.read_token
             if owner.native_registration.is_file():
                 grants["MEMSCOPE_NATIVE_REGISTRATION"] = str(
                     owner.native_registration
                 )
+        request: dict[str, object] = {"attempt": attempt, "review": review}
         reply = dispatch(
             WORKER,
-            "codex",
-            {"kind": "reserved", "attempt": attempt, "review": review},
+            provider,
+            request,
             database=owner.database,
             connections=grants,
             directory=owner.directory,
             timeout=seconds + 180,
         )
+        if provider == "codex":
+            final["rates"] = rates
+        else:
+            if reply.get("status") == "interrupted":
+                final["outcome"] = "cancelled"
+                raise Stopped(
+                    "The Kimi turn reached its deadline. It may have consumed account allowance. Check the receipt in Settings before resuming."
+                )
+            reply = kimi.result(reply, model=profile.model, review=review)
+            if investigation:
+                finding = record(subject["finding"])
+                proposal = owner.api(
+                    f"findings/{text(finding['id'])}/{text(finding['revision'])}/proposal"
+                )
+                reply["proposal_recorded"] = bool(proposal)
         usage = record(reply["usage"])
         cost = profile.estimate(usage)
         final.update(
             outcome="cancelled"
-            if reply["status"] == "interrupted"
+            if reply.get("status") == "interrupted"
             else "failed",
-            rates=rates,
             tokens={
                 k: str(integer(usage[k + "_tokens"]))
                 for k in ("input", "cached_input", "output")
             },
         )
+        price = (
+            f"{cost:.4f} estimated Credits"
+            if cost is not None
+            else "price unavailable; counted against the unpriced call limit"
+        )
         print(
             f"{text(subject['kind'])} · {profile.model} {profile.reasoning} · "
-            f"{usage['input_tokens']} in / {usage['output_tokens']} out · "
-            f"{cost:.4f} estimated Credits",
+            f"{usage['input_tokens']} in / {usage['output_tokens']} out · {price}",
             flush=True,
         )
-        if reply["status"] != "completed":
+        if reply.get("status", "completed") != "completed":
             raise Stopped(
                 "The provider turn did not complete. Check its usage receipt."
             )
@@ -174,11 +216,11 @@ def turn(
     except subprocess.TimeoutExpired as error:
         final["outcome"] = "cancelled"
         raise Stopped(
-            f"The Codex request reached its {seconds}-second deadline. It may have consumed Credits. Check the receipt in Settings before resuming."
+            f"The {provider} request reached its {seconds}-second deadline. It may have consumed account allowance. Check the receipt in Settings before resuming."
         ) from error
     except (ValueError, OSError, KeyError) as error:
         raise Stopped(
-            "Codex did not return a usable response with complete usage. Check account access and Setup → Operations before resuming."
+            f"{provider} did not return a usable response with complete usage. Check account access and Settings → Models and Budget before resuming."
         ) from error
     finally:
         final["elapsed_ms"] = str(round((monotonic() - start) * 1000))

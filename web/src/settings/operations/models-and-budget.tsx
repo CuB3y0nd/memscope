@@ -18,7 +18,7 @@ const onlineStatus = {
   pending_receipt: "Waiting for a receipt",
 };
 
-/** Manage the two Codex roles with the same deadline and spending policy. */
+/** Manage both subscription roles with the same deadline and spending policy. */
 export function ModelsAndBudget() {
   const status = useQuery({
     queryKey: ["operations"],
@@ -51,7 +51,7 @@ function OperationsSummary({ data }: { data: Operations }) {
     <>
       <div className="settings-panel-head">
         <div>
-          <h3>Codex</h3>
+          <h3>Subscriptions</h3>
           <p>{onlineStatus[data.online]}</p>
         </div>
         {!editing && (
@@ -95,6 +95,14 @@ function OperationsSummary({ data }: { data: Operations }) {
             <dt>Credit Spending</dt>
             <dd>
               {saved.allow_credits ? `${saved.credit_limit} Credits` : "Off"}
+            </dd>
+          </div>
+          <div>
+            <dt>Unpriced Calls</dt>
+            <dd>
+              {saved.unpriced_call_limit > 0
+                ? `${String(saved.unpriced_call_limit)} calls`
+                : "Off"}
             </dd>
           </div>
           <div>

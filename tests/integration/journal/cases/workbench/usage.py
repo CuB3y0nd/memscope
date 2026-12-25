@@ -131,6 +131,7 @@ def verify_dispatch(
     checks: list[WireObject],
     jobs: list[str],
     hidden: WireObject,
+    independent_job: str,
 ) -> None:
     """Check enrollment, one reservation per job, reconciliation and stale grants."""
     owner("enroll", hidden, accepted=False)
@@ -195,3 +196,70 @@ def verify_dispatch(
     )
     record(second | {"outcome": "cancelled", "charged_credits": "0.9"})
     assert request("operations", token=READ_TOKEN)["online"] == "limit_reached"
+
+    budget = request("operations", token=READ_TOKEN)["budget"]
+    request(
+        "operations/budget",
+        token=READ_TOKEN,
+        body=budget | {"allow_credits": True, "credit_limit": "100"},
+    )
+    revision = request("operations", token=READ_TOKEN)["budget"]["revision"]
+    assert initial["unpriced_call_limit"] == 0
+    kimi = {
+        "subject": {"kind": "screening", "jobs": [independent_job]},
+        "attempt_id": str(uuid4()),
+        "provider": "kimi",
+        "model": "kimi-code/k3.1-pro",
+        "speed": "standard",
+        "reasoning": "low",
+        "outcome": "pending",
+        "elapsed_ms": "0",
+    }
+    owner("reserve", {"receipt": kimi, "revision": revision}, accepted=False)
+    budget = request("operations", token=READ_TOKEN)["budget"]
+    request(
+        "operations/budget",
+        token=READ_TOKEN,
+        body=budget
+        | {
+            "allow_credits": False,
+            "credit_limit": "0",
+            "unpriced_call_limit": 1,
+            "reviewer": {"model": "kimi-code/k3.1-pro", "reasoning": "low"},
+        },
+    )
+    revision = request("operations", token=READ_TOKEN)["budget"]["revision"]
+    for mismatch in ({"model": "gpt-6.1-terra"}, {"reasoning": "medium"}):
+        owner(
+            "reserve",
+            {
+                "receipt": kimi | mismatch | {"attempt_id": str(uuid4())},
+                "revision": revision,
+            },
+            accepted=False,
+        )
+    owner("reserve", {"receipt": kimi, "revision": revision}, accepted=True)
+    # A screening reservation cannot open an investigation or be used again.
+    wrong_role = {"attempt": kimi["attempt_id"], "review": None}
+    owner("kimi", wrong_role, accepted=False)
+    owner(
+        "kimi",
+        wrong_role
+        | {"review": {"instructions": "Review.", "input": "{}", "schema": {}}},
+        accepted=False,
+    )
+    record(
+        kimi
+        | {
+            "outcome": "completed",
+            "elapsed_ms": "2500",
+            "tokens": {"input": "123", "cached_input": "20", "output": "9"},
+        }
+    )
+    result = request("operations", token=READ_TOKEN)
+    assert result["online"] == "limit_reached"
+    owner(
+        "reserve",
+        {"receipt": kimi | {"attempt_id": str(uuid4())}, "revision": revision},
+        accepted=False,
+    )

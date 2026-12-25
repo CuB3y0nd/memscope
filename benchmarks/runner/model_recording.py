@@ -10,6 +10,7 @@ from pathlib import Path
 from socketserver import UnixStreamServer
 from threading import Thread
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.profile import PROFILE
 from memscope_runner.fields import items, record, text
 
@@ -186,7 +187,7 @@ def record_model_calls(
                 )
                 return 200, body
         with closing(
-            HTTPConnection("127.0.0.1", provider_port, timeout=135)
+            HTTPConnection("127.0.0.1", provider_port, timeout=MODEL_TIMEOUT)
         ) as connection:
             connection.request(
                 "POST", route, raw, {"Content-Type": "application/json"}

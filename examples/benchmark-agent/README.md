@@ -20,6 +20,8 @@ directory's [run.py](run.py). The Runner builds the same entry point into
 the restored application image for comparisons. It keeps each
 experiment's native stores and session state independent.
 
+The router loads models on demand. It uses the CPU for embeddings and keeps at most two models loaded to limit device memory. It uses at most four inference threads by default to avoid CPU and swap contention on small hosts; pass `--threads 1` through `--threads 64` to tune that local resource bound. It listens at `http://127.0.0.1:8080/v1`. Keep the runtime on a trusted machine. Generation uses the embedded chat template and the pinned GGUF quantization. Embeddings use last-token pooling and a matching 1,024-dimensional Qdrant collection.
+
 The application accepts bounded JSON Lines requests on standard input and
 writes one correlated response per request to standard output. The
 [protocol module](benchmark_agent/protocol.py) describes task and ingestion

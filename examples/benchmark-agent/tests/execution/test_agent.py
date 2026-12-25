@@ -9,9 +9,10 @@ from typing import cast
 import pytest
 from agents import set_tracing_disabled
 from agents.exceptions import UserError
-from benchmark_agent.application import BenchmarkAgent
+from benchmark_agent.application import _TASK_TIMEOUT, BenchmarkAgent
 from benchmark_agent.memory.store import Memory
 from benchmark_agent.model.bash import Bash, SandboxError
+from benchmark_agent.model.client import MODEL_TIMEOUT, answer_client
 from benchmark_agent.model.prompt import (
     INSTRUCTIONS,
     MEMORY_PREFIX,
@@ -19,7 +20,7 @@ from benchmark_agent.model.prompt import (
 )
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import TaskRequest
-from httpx2 import AsyncClient, MockTransport, Request, Response
+from httpx2 import AsyncClient, MockTransport, Request, Response, Timeout
 from memscope import MemScope
 from openai import AsyncOpenAI
 
@@ -93,6 +94,13 @@ def _client(transport: MockTransport) -> AsyncOpenAI:
         max_retries=0,
         http_client=AsyncClient(transport=transport, trust_env=False),
     )
+
+
+def test_local_answer_deadline_covers_the_walkthrough_read_budget() -> None:
+    """A slow real response must not time out before the replay reader."""
+    client = answer_client("http://127.0.0.1:8080/v1")
+    assert client.timeout == Timeout(600, connect=5)
+    assert _TASK_TIMEOUT == MODEL_TIMEOUT == 600
 
 
 def test_sqlite_session_keeps_legal_history_without_caching_recall(

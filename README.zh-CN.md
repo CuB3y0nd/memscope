@@ -48,7 +48,7 @@
 
 - 在 Linux 上准备 Docker Engine（含 Compose）、Rust、Node.js、pnpm 和 uv。[开发工具版本](CONTRIBUTING.md#contribute-to-memscope)
 - 安装 llama.cpp 的 `llama-server`，把指定的三个 GGUF 模型文件放到 `~/.local/share/llama.cpp/models/`。[模型下载](examples/benchmark-agent/README.md#before-you-begin)
-- 安装 Codex CLI，运行 `codex login` 登录 ChatGPT。[演示准备说明](benchmarks/walkthrough/README.md#start)
+- 安装 Kimi Code CLI，运行 `kimi login` 登录。如果还想使用 Codex 模型，可以再安装 Codex CLI 并登录 ChatGPT。[演示准备说明](benchmarks/walkthrough/README.md#start)
 
 ### 启动演示
 
@@ -58,8 +58,8 @@
 ./scripts/demo
 ```
 
-1. 打开 **Workbench**，用终端里的令牌登录。
-2. 在 **REPLAY** 选一段对话，点 **Start simulation**。这一步会用你在 Codex CLI 登录的账号在线复核选中的证据，可能消耗 Credits。默认估算用到 **5 Credits** 就停止发送新请求，已经发出的请求仍可能让总用量超出这个数。
+1. 打开 **Workbench**，用终端里的令牌登录。在 **Settings → Models and Budget** 里可以独立选择 Analyst 和 Reviewer 的模型与 reasoning，其中 Analyst 可以选择 **Kimi K3.1 Pro**。
+2. 在 **REPLAY** 选一段对话，点 **Start simulation**。这一步会用保存的模型配置在线复核选中的证据。演示初始额度为 **5 估算 Credits** 和 **24 次未定价 Kimi 调用**，已经发出的请求仍可能让总用量超出边界。
 3. 在 **REPLAY** 看对话，在 Workbench 的 **Traces** 里查观测记录。如果出现 **Finding**，点进去看证据和补丁建议。对照实验通过后，可以点 **Approve and apply**，把补丁应用到已经停止写入的测试实例。
 
 在运行脚本的终端按 Ctrl+C 可以停止演示。[完整演示指南](benchmarks/walkthrough/README.md)

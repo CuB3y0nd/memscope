@@ -37,10 +37,12 @@ enum Request {
     Experiment(Box<comparisons::Request>),
     /// Registration or execution of an already approved change.
     Repair(Box<repairs::Request>),
-    /// Read picker choices from the owner's connected Codex account.
+    /// Read picker choices from the owner's connected subscription accounts.
     DiscoverModels {},
     /// An account turn admitted under one exact Journal reservation.
     Codex(Box<provider::Request>),
+    /// An isolated Kimi Code turn admitted under one exact reservation.
+    Kimi(Box<provider::Request>),
     /// Enroll an independently approved public check for estimated dispatch.
     Enroll(memscope_protocol::check::CheckRef),
     /// Reserve a single turn on the exact budget revision before egress.
@@ -93,7 +95,8 @@ async fn dispatch() -> Result<(), Failure> {
     let request = serde_json::from_slice(&bytes)?;
     let database = env::var("DATABASE_URL").map_err(|_| "owner connection required")?;
     let result = match request {
-        Request::Codex(call) => call.run(&database).await?,
+        Request::Codex(call) => provider::run_codex(*call, &database).await?,
+        Request::Kimi(call) => provider::run_kimi(*call, &database).await?,
         Request::Check(req) => req.run(&database).await?,
         Request::Experiment(req) => req.run(&database).await?,
         Request::Repair(req) => req.run(&database).await?,

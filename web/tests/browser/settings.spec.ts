@@ -26,8 +26,12 @@ test("opens Settings after the SDK connects without submitting a task", async ({
 
   await page.goto(`${baseUrl}/settings`);
   await signIn(page);
-  // This Journal is healthy and already contains a local snapshot import.
-  await expect(page).toHaveURL(`${baseUrl}/settings/connect`);
+  // Model settings remain available before the first SDK connection.
+  await expect(page).toHaveURL(`${baseUrl}/settings`);
+  await expect(
+    page.getByRole("region", { name: "Models and Budget" }),
+  ).toBeVisible();
+  await page.goto(`${baseUrl}/settings/connect`);
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),
   ).toBeVisible();

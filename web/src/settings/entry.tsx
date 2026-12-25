@@ -8,7 +8,7 @@ const ConnectSdk = lazy(async () => ({
   default: (await import("./integration/guide")).ConnectSdk,
 }));
 
-/** Open the connection guide until a registered source reaches the Journal. */
+/** Keep model settings available before the first SDK connection. */
 export function SettingsEntry() {
   return <SettingsGate guide={false} />;
 }
@@ -49,7 +49,7 @@ function SettingsGate({ guide }: { guide: boolean }) {
     ) : (
       <SettingsPage deployment={deployment} />
     );
-  if (!guide) return <Navigate to="/settings/connect" replace />;
+  if (!guide) return <SettingsPage deployment={deployment} />;
 
   return (
     <Suspense fallback={null}>

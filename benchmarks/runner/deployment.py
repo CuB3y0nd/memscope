@@ -25,6 +25,9 @@ from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
 
+MODEL_PORT = int(os.environ.get("MEMSCOPE_MODEL_PORT", "8080"))
+if not 0 < MODEL_PORT <= 65535:
+    raise ValueError("MEMSCOPE_MODEL_PORT must be between 1 and 65535")
 _AGENT = ROOT / "examples/benchmark-agent"
 _CAPTURE = "memscope-capture.json"
 _NATIVE_REGISTRATION = "memscope-native-write.json"
@@ -45,6 +48,7 @@ def _environment() -> dict[str, str]:
             "PYTHONPATH",
             "MEM0_TELEMETRY",
             "MEMSCOPE_WORKER",
+            "MEMSCOPE_MODEL_PORT",
             "OPENAI_AGENTS_DISABLE_TRACING",
             "XDG_RUNTIME_DIR",
             "DOCKER_HOST",
@@ -180,6 +184,7 @@ class Journal:
             "MEM0_DIR": str(self.directory / "mem0"),
             "MEMSCOPE_URL": self.url,
             "MEMSCOPE_READ_TOKEN": self.read_token,
+            "MEMSCOPE_MODEL_URL": f"http://127.0.0.1:{MODEL_PORT}/v1",
             "DATABASE_URL": self.database,
         }
 
@@ -233,19 +238,24 @@ class Deployment:
             raise RuntimeError(
                 "Port 5700 is busy. Stop the current Workbench first."
             )
-        if _available(8080):
+        if _available(MODEL_PORT):
             child = self.resources.enter_context(
                 process(
                     self.directory,
                     "models",
-                    [sys.executable, str(_AGENT / "tools/serve_models.py")],
+                    [
+                        sys.executable,
+                        str(_AGENT / "tools/serve_models.py"),
+                        "--port",
+                        str(MODEL_PORT),
+                    ],
                     _environment(),
                 )
             )
             for _ in _ready(child, self.directory / "models.log"):
-                if not _available(8080):
+                if not _available(MODEL_PORT):
                     break
-        verify_models("http://127.0.0.1:8080/v1")
+        verify_models(f"http://127.0.0.1:{MODEL_PORT}/v1")
         self.start_storage()
         return self.journal("intake", workbench=True, port=5700)
 
