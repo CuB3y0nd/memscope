@@ -50,13 +50,33 @@ pub struct InvestigationSettings {
 #[serde(deny_unknown_fields)]
 pub struct InvestigationEvidence {
     /// The exact relationship requested from this Finding.
-    pub kind: InvestigationEvidenceKind,
+    pub kind: evidence::LinkedEvidenceKind,
     /// The event that recorded the content, when the relation resolves.
     pub event: Option<EventRef>,
     /// Bounded literal evidence, absent when the relation or text is unavailable.
     pub text: Option<String>,
     /// The returned text represents only a portion of the recorded field.
     pub truncated: bool,
+}
+
+/// Optional exact reply an engineer asked the Analyst to investigate.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvestigationPreparation {
+    /// A captured task result that received the reviewed memory version.
+    pub task_result: Option<EventRef>,
+}
+
+/// An authorized completed task that received the reviewed memory version.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvestigationTask {
+    /// Exact recorded reply selected when preparing the investigation.
+    pub result: EventRef,
+    /// A bounded excerpt of the recorded task input.
+    pub input: Option<String>,
+    /// Time the Journal received the completed task result.
+    pub recorded_at: String,
 }
 
 /// Preview the actual startup evidence at the stated Journal cutoff.
@@ -71,6 +91,10 @@ pub struct InvestigationPreview {
     pub through: JournalPosition,
     /// Preparation is recorded. Model dispatch has separate authority and budgeting.
     pub prepared: bool,
+    /// The explicitly selected reply, if preparation was report-driven.
+    pub focused_task: Option<InvestigationTask>,
+    /// Up to eight completed tasks with verified use, newest first.
+    pub available_tasks: Vec<InvestigationTask>,
     /// Exactly the selected startup evidence, including unavailable selections.
     pub initial_evidence: Vec<InvestigationEvidence>,
 }

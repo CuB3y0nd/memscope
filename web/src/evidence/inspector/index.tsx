@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -17,6 +18,7 @@ import {
 import { runEvidence } from "../../journal/evidence/run";
 import { captureRole, type CaptureSources } from "../../journal/settings";
 import { Loading, ReadError } from "../../ui/status";
+import { useMediaQuery } from "../../ui/use-media-query";
 import { RunCheckButton } from "../../checks/run/selection";
 import { eventTitle } from "../activity/event-title";
 import { ReceiptTime } from "../activity/receipt-time";
@@ -24,6 +26,7 @@ import { EvidenceLink } from "../links";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event/detail";
 import { MemoryDetail } from "./memory-detail";
+import { EventData } from "./event-data";
 import { RunDetail } from "./run-detail";
 
 const kinds = {
@@ -47,12 +50,13 @@ export default function Inspector({
   checkedFinding: FindingDetail | undefined;
   close: () => void;
 }) {
+  const narrow = useMediaQuery("(max-width: 960px)");
   const title = useRef<HTMLHeadingElement>(null);
   const path = referencePath(reference);
   const referenceId = reference.id;
   useEffect(() => {
     title.current?.focus();
-  }, [path, referenceId]);
+  }, [narrow, path, referenceId]);
   const evidence = useQuery({
     queryKey: ["inspector", path],
     queryFn:
@@ -87,10 +91,6 @@ export default function Inspector({
   const selected = evidence.isSuccess ? evidence.data : undefined;
   const event = selected?.kind === "event" ? selected.value : undefined;
   const payload = event?.observation.payload;
-  const write =
-    payload?.kind === "mutation" && payload.change === "write"
-      ? event
-      : undefined;
   const invalidPosition =
     reference.kind === "run" &&
     reference.through !== undefined &&
@@ -102,32 +102,46 @@ export default function Inspector({
       ? selected.value.subject.source_id
       : selected?.value.source_id;
 
-  return (
+  const panel = (
     <aside className="inspector" aria-label="Evidence Inspector">
       <div className="inspector-head">
         <div>
           <h2 ref={title} tabIndex={-1}>
-            {write ? eventTitle(write.observation.payload) : "Inspector"}
+            {payload ? eventTitle(payload) : kinds[reference.kind]}
           </h2>
-          <p className="text-muted">
-            {write ? (
-              <ReceiptTime value={write.received_at} />
-            ) : (
-              <>
-                {kinds[reference.kind]}
-                {source && <> · {captureRole(source, registration)}</>}
-              </>
-            )}
-          </p>
+          {event ? (
+            <p className="text-muted">
+              <ReceiptTime value={event.received_at} />
+              {event.observation.session_id && (
+                <> · {event.observation.session_id}</>
+              )}
+            </p>
+          ) : source ? (
+            <p className="text-muted">{captureRole(source, registration)}</p>
+          ) : null}
         </div>
-        <button
-          type="button"
-          className="button quiet icon-button"
-          onClick={close}
-          aria-label="Close Inspector"
-        >
-          <X size={19} aria-hidden="true" />
-        </button>
+        <div className="inspector-actions">
+          {selected?.kind === "event" && (
+            <EventData key={path} record={selected.value} />
+          )}
+          {selected?.kind === "memory" && (
+            <EventData
+              key={path}
+              record={{
+                source: selected.value.source_id,
+                id: selected.value.captured_by,
+              }}
+            />
+          )}
+          <button
+            type="button"
+            className="button quiet icon-button"
+            onClick={close}
+            aria-label="Close Inspector"
+          >
+            <X size={19} aria-hidden="true" />
+          </button>
+        </div>
       </div>
       <div className="inspector-body">
         {invalidPosition && (
@@ -154,7 +168,7 @@ export default function Inspector({
           <ReadError error={evidence.error} />
         )}
         {evidence.isSuccess && (
-          <>
+          <div className="detail-stack" key={path}>
             {evidence.data.kind === "check" && (
               <CheckDetail key={path} check={evidence.data.value} />
             )}
@@ -204,9 +218,38 @@ export default function Inspector({
             {evidence.data.kind === "run" && (
               <RunDetail key={path} run={evidence.data.value} />
             )}
-          </>
+          </div>
         )}
       </div>
     </aside>
+  );
+
+  if (!narrow) return panel;
+
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="sheet-overlay inspector-sheet-overlay" />
+        <Dialog.Content
+          className="sheet inspector-sheet"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            title.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+          }}
+        >
+          <Dialog.Title className="sr-only">Evidence Inspector</Dialog.Title>
+          {panel}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

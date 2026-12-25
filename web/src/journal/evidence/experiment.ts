@@ -47,23 +47,26 @@ const recoveryEvidence = z.strictObject({
   normal: comparedAnswers,
 });
 
+/** Workflow state of an authorized native repair. */
+export const repairState = z.enum([
+  "approved",
+  "expired",
+  "stale",
+  "applying",
+  "rejected",
+  "partial",
+  "unknown",
+  "committed",
+  "rechecking",
+  "verified",
+  "failed",
+]);
+
 const repairApproval = z
   .strictObject({
     target_label: z.string(),
     expires_at: z.string().regex(/^[1-9][0-9]{0,11}$/),
-    state: z.enum([
-      "approved",
-      "expired",
-      "stale",
-      "applying",
-      "rejected",
-      "partial",
-      "unknown",
-      "committed",
-      "rechecking",
-      "verified",
-      "failed",
-    ]),
+    state: repairState,
     recheck: z
       .strictObject({
         state: outcome,
@@ -89,15 +92,18 @@ export const comparisonReference = z.strictObject({
   revision: z.string().regex(/^[1-9][0-9]{0,18}$/),
 });
 
+/** Recorded decision for an isolated comparison. */
+export const verificationOutcome = z.enum([
+  "passed",
+  "control_not_reproduced",
+  "not_met",
+  "inconclusive",
+]);
+
 const comparison = z.strictObject({
   reference: comparisonReference,
   goal: z.enum(["preservation", "recovery"]),
-  outcome: z.enum([
-    "passed",
-    "control_not_reproduced",
-    "not_met",
-    "inconclusive",
-  ]),
+  outcome: verificationOutcome,
   control: experimentArm.nullable(),
   treatment: experimentArm.nullable(),
   recovery: recoveryEvidence.optional(),

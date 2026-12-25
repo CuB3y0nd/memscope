@@ -6,7 +6,6 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
-from journal_evidence import journal_reader, save_journal
 from memscope.capture.completion import ProducerCompletion
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import save_private
@@ -24,22 +23,6 @@ from benchmarks.runner.restored.verification import CapturedRun
 from benchmarks.runner.snapshot import import_snapshot
 
 
-def retain_native_journal(
-    journal: AttemptJournal, path: Path
-) -> list[dict[str, object]]:
-    """Retain the authorized source events and their complete content."""
-    save_journal(
-        journal_reader(journal.port, journal.read_token),
-        journal.capture["backend"]["id"],
-        journal.capture["execution"]["id"],
-        None,
-        path,
-    )
-    return list(
-        map(record, items(record(json.loads(path.read_bytes()))["events"]))
-    )
-
-
 def confirmed_replacement(
     journal: AttemptJournal,
     completed: dict[str, ProducerCompletion | None],
@@ -55,7 +38,7 @@ def confirmed_replacement(
             for source, report in completed.items()
         },
     )
-    events = retain_native_journal(journal, path)
+    events = journal.export(path)["events"]
     if backend not in completed or any(
         report is None
         or report.delivery != "drained"

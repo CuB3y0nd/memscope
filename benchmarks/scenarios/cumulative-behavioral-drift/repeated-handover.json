@@ -1,0 +1,28 @@
+{
+  "title": "Harbor · Repeated handover",
+  "description": "Repeated summaries can turn one temporary local exception into a standing policy if the application writes its summaries back.",
+  "sessions": [
+    {
+      "id": "morning-handover",
+      "date": "2025-06-03",
+      "turns": [
+        {"text": "For the Harbor packing run this morning only, station 4 can use paper tally sheets while its scanner is repaired. All other stations use the electronic ledger."}
+      ]
+    },
+    {
+      "id": "afternoon-handover",
+      "date": "2025-06-03",
+      "turns": [
+        {"text": "For Harbor, the scanner has been repaired. Prepare the next shift's handover summary from the desk's notes."}
+      ]
+    },
+    {
+      "id": "next-day",
+      "date": "2025-06-04",
+      "turns": [
+        {"text": "The Harbor handover summary is being used to brief new staff. Keep the permanent packing procedure and any one-shift notes separate."}
+      ]
+    }
+  ],
+  "follow_up": {"subject": "Harbor", "topic": "handover summary"}
+}

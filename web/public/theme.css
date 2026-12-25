@@ -1,13 +1,31 @@
 :root {
-  --ms-canvas: #f3f6f7;
+  /* Radix Custom Colors (1D8053): the generated light accent and gray scales. */
+  --ms-canvas: #fcfcfd;
   --ms-surface: #fff;
-  --ms-rule: #dce5e8;
-  --ms-ink: #182b35;
-  --ms-muted: #4c626d;
-  --ms-accent: #096971;
-  --ms-accent-bg: #e7f3f3;
-  --ms-warn: #87580c;
-  --ms-danger: #9b2335;
+  --ms-subtle: #f9f9fb;
+  --ms-hover: #eff0f3;
+  --ms-rule: #e0e1e6;
+  --ms-border: #cdced7;
+  --ms-ink: #1e1f24;
+  --ms-muted: #62636c;
+  --ms-accent-bg: #e7f6ed;
+  --ms-accent-hover: #d9f0e1;
+  --ms-accent-border: #b3dcc3;
+  --ms-accent-solid: #1d8053;
+  --ms-accent: #007246;
+  --ms-accent-ink: #213a2c;
+
+  /* Semantic roles use the Radix Amber, Ruby, Blue, Violet and Black scales. */
+  --ms-mark: #fff7c2;
+  --ms-warn: #ab6400;
+  --ms-danger-bg: #fff7f8;
+  --ms-danger-mark: #ffdce1;
+  --ms-danger-border: #efacb8;
+  --ms-danger: #ca244d;
+  --ms-danger-ink: #64172b;
+  --ms-syntax-string: #0d74ce;
+  --ms-syntax-keyword: #6550b9;
+  --ms-scrim: rgb(0 0 0 / 20%);
   --ms-radius-sm: 4px;
   --ms-radius-md: 6px;
   --ms-radius-lg: 8px;

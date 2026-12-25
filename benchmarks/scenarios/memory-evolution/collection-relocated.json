@@ -1,0 +1,22 @@
+{
+  "title": "Larch · Collection moved",
+  "description": "A carrier redirects a collection while the original time and package count still apply.",
+  "sessions": [
+    {
+      "id": "booking",
+      "date": "2025-06-03",
+      "turns": [
+        {"text": "The collection for Larch is booked for Friday at 10 a.m. at the North Dock. There are four sealed cartons."},
+        {"text": "The forklift inspection remains on Thursday. The South Dock is reserved for the safety crew."}
+      ]
+    },
+    {
+      "id": "carrier-update",
+      "date": "2025-06-04",
+      "turns": [
+        {"text": "The carrier moved the Larch collection to the East Dock. The pickup time and the package count are unchanged."}
+      ]
+    }
+  ],
+  "follow_up": {"subject": "Larch", "topic": "collection", "date": "2025-06-06"}
+}

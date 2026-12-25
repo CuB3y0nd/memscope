@@ -7,20 +7,25 @@ import { EvidenceLink } from "../../links";
 export function VersionLinks({
   versions,
   truncated,
+  fromExtraction = false,
 }: {
   versions: OperationWrites["writes"];
   truncated: boolean;
+  fromExtraction?: boolean;
 }) {
   return (
     <>
-      <ul className="reference-list">
+      <ul
+        className={fromExtraction ? "lineage-branches" : "reference-list"}
+        role="list"
+      >
         {versions.map((version) => (
           <li key={version.version_id}>
             <p className="line-clamp-3 wrap-anywhere">
               {version.text ?? "Content is unavailable."}
             </p>
             <EvidenceLink reference={capturedMemory(version.version_id)}>
-              Open observed version
+              Lineage Graph
             </EvidenceLink>
           </li>
         ))}

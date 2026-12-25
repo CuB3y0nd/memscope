@@ -23,7 +23,7 @@ const INBOX_LIMIT: u16 = 32;
 /// Read visible checks, experiment links and the approved reason in one query.
 /// The reason was verified at publication. Check whether its immutable inputs
 /// still exist without downloading, reconstructing or parsing their bodies.
-const FINDING_QUERY: &str = "
+pub(crate) const FINDING_QUERY: &str = "
     SELECT f.finding_id, f.revision, f.result, f.current, b.subject_kind,
         EXISTS (
             SELECT 1 FROM finding_experiments e
@@ -86,9 +86,10 @@ pub(crate) async fn record(
 
 /// One authorized row with the original result and the related publication state.
 #[derive(FromRow)]
-struct FindingRow {
+pub(crate) struct FindingRow {
     finding_id: String,
-    revision: i64,
+    /// Journal revision used to join the priority projection at the same cut.
+    pub(crate) revision: i64,
     result: Json<CheckResult>,
     current: bool,
     subject_kind: String,
@@ -122,7 +123,7 @@ impl FindingRow {
     }
 
     /// Expose the approved explanation only on the inbox projection.
-    fn inbox_entry(mut self) -> FindingInboxEntry {
+    pub(crate) fn inbox_entry(mut self) -> FindingInboxEntry {
         let summary = self.summary.take();
         FindingInboxEntry {
             finding: self.finding(),

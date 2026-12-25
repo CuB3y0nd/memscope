@@ -13,7 +13,9 @@ from pathlib import Path
 from queue import Empty
 from tempfile import mkdtemp
 from threading import Event
+from time import monotonic, sleep
 
+from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.protocol import AnswerLimitExceeded
 from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
@@ -27,7 +29,7 @@ from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.retry import available_retries
-from benchmarks.walkthrough.traffic import sources
+from benchmarks.walkthrough.traffic import replay_timeout
 
 
 def _enable(owner: Journal) -> None:
@@ -67,7 +69,6 @@ def _discover_models(owner: Journal) -> None:
 
 def _replay(owner: Journal, desk: Desk) -> None:
     """Publish only the application transcript and end of input."""
-    selection = sources()[desk.name]
     with process(
         owner.directory,
         "capture",
@@ -81,7 +82,16 @@ def _replay(owner: Journal, desk: Desk) -> None:
         ],
         owner.environment(),
     ) as application:
-        if application.wait(timeout=selection.timeout + 90):
+        workload = desk.directory / "input.json"
+        preparation_deadline = monotonic() + MODEL_TIMEOUT + 90
+        while not workload.exists() and application.poll() is None:
+            if monotonic() >= preparation_deadline:
+                raise Stopped(
+                    "Application input preparation exceeded its 600-second model boundary."
+                )
+            sleep(0.2)
+        timeout = replay_timeout(workload) if workload.exists() else 1
+        if application.wait(timeout=timeout):
             failure = desk.directory / "origin/failure.json"
             if (
                 failure.is_file()
@@ -98,7 +108,13 @@ def _replay(owner: Journal, desk: Desk) -> None:
     desk.finish()
 
 
-def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
+def _launch(
+    deployment: Deployment,
+    owner: Journal,
+    desk: Desk,
+    *,
+    manual_investigation: bool,
+) -> None:
     """Enroll an actual trigger and run its normal worker alongside the application."""
     root = desk.directory
     root.mkdir(mode=0o700)
@@ -109,8 +125,9 @@ def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
             WORKER,
             "source_fidelity",
             owner.attempt.capture["backend"]["id"],
+            name="Memory Integrity",
             continuous=True,
-            investigate=True,
+            investigate=not manual_investigation,
         )
         dispatch(WORKER, "enroll", approval)
     save_private(root / "approval.json", approval)
@@ -118,7 +135,13 @@ def _launch(deployment: Deployment, owner: Journal, desk: Desk) -> None:
     cancel = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:
         background = pool.submit(
-            monitor, owner, root, approval, finished, cancel
+            monitor,
+            owner,
+            root,
+            approval,
+            finished,
+            cancel,
+            wait_for_preparation=manual_investigation,
         )
         try:
             _replay(owner, desk)
@@ -156,6 +179,9 @@ def _retry(desk: Desk, deployment: Deployment, *, wait: bool) -> None:
 
 def _walk(root: Path) -> None:
     """Own all temporary services until the local operator closes the walkthrough."""
+    manual_investigation = (
+        os.environ.get("MEMSCOPE_REPLAY_MANUAL_INVESTIGATION") == "1"
+    )
     with ExitStack() as resources:
         deployment = Deployment(root, resources)
         owner = deployment.start()
@@ -172,7 +198,12 @@ def _walk(root: Path) -> None:
         )
         desk.ready.wait()
         try:
-            _launch(deployment, owner, desk)
+            _launch(
+                deployment,
+                owner,
+                desk,
+                manual_investigation=manual_investigation,
+            )
         except Exception as error:
             # Task groups can wrap a single MCP or billing failure. Only show
             # known explanations. Process errors may include sensitive paths.

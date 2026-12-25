@@ -1,3 +1,4 @@
+import { DetailDialog } from "../../ui/detail-dialog";
 import type { CapturedText } from "../../journal/evidence/schema";
 import { Unknown } from "../../ui/status";
 import { describeTaskInput } from "../task-input";
@@ -23,15 +24,14 @@ export function TaskInput({ value }: { value: CapturedText }) {
       ) : summary.request === undefined ? (
         <p className="text-muted">Structured input recorded.</p>
       ) : (
-        <p className="whitespace-pre-wrap wrap-anywhere">
+        <p className="max-w-[72ch] text-base leading-relaxed whitespace-pre-wrap wrap-anywhere">
           {summary.request || "Empty."}
         </p>
       )}
       {(!summary || summary.encoded) && (
-        <details className="content-field">
-          <summary>View recorded input</summary>
+        <DetailDialog title="Recorded Task Input" action="View recorded input">
           <CapturedValue value={value} />
-        </details>
+        </DetailDialog>
       )}
     </div>
   );

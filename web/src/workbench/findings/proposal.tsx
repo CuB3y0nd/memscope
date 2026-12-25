@@ -1,18 +1,20 @@
+import { Disclosure } from "../../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { EvidenceLink } from "../../evidence/links";
 import { readJournal } from "../../journal/client";
 import {
   analystProposal,
+  type AnalystProposal,
   type ProposalOrigin,
 } from "../../journal/evidence/proposal";
 import { capturedEvent } from "../../journal/evidence/references";
-import { ReadError } from "../../ui/status";
-import { investigationEvidenceLabels } from "./investigation-labels";
+import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
 
-/** Only display a suggestion returned by the authorized read. Never infer a repair from a proposal. */
-export function FindingProposal({ selection }: { selection: string }) {
-  const result = useQuery({
+/** Read the proposal in the same Finding revision as its investigation status. */
+export function useFindingProposal(selection: string, current: boolean) {
+  return useQuery({
+    enabled: current,
     queryKey: ["findings", selection, "proposal"],
     queryFn: ({ signal }) =>
       readJournal(
@@ -21,8 +23,16 @@ export function FindingProposal({ selection }: { selection: string }) {
         signal,
       ),
   });
-  if (result.isError) return <ReadError error={result.error} />;
-  if (!result.data) return null;
+}
+
+/** Show the Analyst's hypothesis and supporting proposal from the authorized read. */
+export function FindingProposal({
+  selection,
+  proposal,
+}: {
+  selection: string;
+  proposal: AnalystProposal;
+}) {
   const {
     hypothesis,
     affected_task,
@@ -31,58 +41,58 @@ export function FindingProposal({ selection }: { selection: string }) {
     replacement,
     citations,
     through,
-  } = result.data;
+  } = proposal;
   const sources = new Map(
     citations.map(({ origin }) => [sourceKey(origin), origin]),
   );
   return (
     <section
-      className="detail-stack border-t border-rule pt-4 wrap-anywhere"
-      aria-label="Analyst hypothesis"
+      className="finding-hypothesis wrap-anywhere"
+      aria-labelledby="finding-hypothesis"
     >
-      <h3>Analyst hypothesis</h3>
-      <p className="whitespace-pre-wrap">{hypothesis}</p>
-      {replacement && (
-        <div className="detail-stack">
-          <h4 className="font-medium">Suggested wording</h4>
-          <blockquote className="border-l-2 border-rule pl-3 whitespace-pre-wrap">
-            {replacement}
-          </blockquote>
+      <h2 id="finding-hypothesis">Analyst Hypothesis</h2>
+      <p className="finding-rationale">{hypothesis}</p>
+      <Disclosure label="Experiment Proposal">
+        <div className="proposal-details">
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <dt className="text-sm font-medium text-muted">Affected Task</dt>
+              <dd className="mt-1 whitespace-pre-wrap">{affected_task}</dd>
+            </div>
+            <div>
+              <dt className="text-sm font-medium text-muted">Normal Task</dt>
+              <dd className="mt-1 whitespace-pre-wrap">{normal_task}</dd>
+            </div>
+          </dl>
+          {replacement && (
+            <div className="detail-stack">
+              <h3 className="text-sm font-medium">Proposed Wording</h3>
+              <blockquote className="border-s-2 border-rule ps-3 whitespace-pre-wrap">
+                {replacement}
+              </blockquote>
+            </div>
+          )}
+          <div className="detail-stack">
+            <h3 className="text-sm font-medium">Expected Effect</h3>
+            <p className="max-w-[72ch]">{prediction}</p>
+          </div>
+          {sources.size > 0 && (
+            <nav
+              aria-label="Analyst Sources"
+              className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm"
+            >
+              {Array.from(sources, ([key, origin]) => (
+                <Source
+                  key={key}
+                  origin={origin}
+                  through={through}
+                  selection={selection}
+                />
+              ))}
+            </nav>
+          )}
         </div>
-      )}
-      <div className="detail-stack">
-        <h4 className="font-medium">Proposed experiment</h4>
-        <dl className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <dt className="text-sm text-muted">Test the suspected impact</dt>
-            <dd className="mt-1 whitespace-pre-wrap">{affected_task}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-muted">
-              Check what should stay the same
-            </dt>
-            <dd className="mt-1 whitespace-pre-wrap">{normal_task}</dd>
-          </div>
-        </dl>
-        <p>
-          <span className="font-medium">Prediction </span>
-          {prediction}
-        </p>
-      </div>
-      <nav
-        aria-label="Analyst sources"
-        className="flex flex-wrap items-center gap-x-4 gap-y-1"
-      >
-        <span className="text-muted">Based on</span>
-        {Array.from(sources, ([key, origin]) => (
-          <Source
-            key={key}
-            origin={origin}
-            through={through}
-            selection={selection}
-          />
-        ))}
-      </nav>
+      </Disclosure>
     </section>
   );
 }
@@ -113,7 +123,7 @@ function Source({
         <Link
           className="evidence-link"
           to="/findings"
-          search={{ view: "summary", finding: selection }}
+          search={{ finding: selection }}
           hash="finding-assessment"
         >
           Published review
@@ -124,7 +134,7 @@ function Source({
         <Link
           className="evidence-link"
           to="/findings"
-          search={{ view: "verification", finding: selection }}
+          search={{ finding: selection }}
           hash={`comparison-${origin.reference.id}`}
         >
           Published comparison

@@ -1,0 +1,87 @@
+@layer components {
+  .list-toolbar {
+    @apply flex items-center gap-2 border-b border-rule bg-subtle px-3 py-2.5;
+  }
+
+  .surface {
+    @apply overflow-hidden rounded-lg border border-rule bg-surface;
+  }
+
+  .search-field {
+    @apply flex min-w-48 flex-1 items-center gap-2 rounded-md border border-rule bg-surface px-3 text-muted focus-within:border-accent;
+  }
+
+  .search-field input {
+    @apply min-h-9 w-full min-w-0 text-sm text-ink outline-none;
+  }
+
+  .section-head {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-3;
+  }
+
+  .section-head p,
+  .section-foot {
+    @apply text-sm text-muted;
+  }
+
+  .section-body {
+    @apply p-4;
+  }
+
+  .section-foot {
+    @apply flex flex-wrap items-center justify-between gap-3 border-t border-rule px-4 py-3;
+  }
+
+  .mono {
+    @apply font-mono text-xs tabular-nums;
+  }
+
+  .detail-stack {
+    @apply flex min-w-0 flex-col gap-3;
+  }
+
+  .detail-stack > section + section {
+    @apply border-t border-rule pt-3;
+  }
+
+  .details {
+    @apply my-2 flex flex-col gap-1.5 text-sm;
+  }
+
+  .details div {
+    @apply grid grid-cols-[minmax(6.5em,0.7fr)_minmax(0,1.3fr)] gap-x-2 gap-y-0.5;
+  }
+
+  .details dt {
+    @apply text-muted;
+  }
+
+  .details dd {
+    @apply font-mono text-xs wrap-anywhere;
+  }
+
+  .content-part,
+  .search-results {
+    @apply mt-2;
+  }
+
+  .notice {
+    @apply flex items-start gap-2 rounded-md border border-rule bg-subtle px-3 py-2 text-sm text-muted;
+  }
+
+  .notice svg {
+    @apply mt-0.5 shrink-0;
+  }
+
+  .notice.error {
+    @apply border-danger-border bg-danger-bg text-danger;
+  }
+
+  @media (max-width: 640px) {
+    .field input,
+    .field textarea,
+    .search-field input {
+      @apply text-base;
+    }
+  }
+}

@@ -3,14 +3,8 @@ import { findingSelection } from "../journal/evidence/finding";
 import { opaqueReference } from "../journal/evidence/references";
 import { journalPosition } from "../journal/evidence/schema";
 
-/** Investigation tabs that require a selected Finding. */
-export const findingSection = z.enum(["summary", "evidence", "verification"]);
-
 const searchParams = z.object({
-  view: z
-    .enum(["activity", ...findingSection.options])
-    .optional()
-    .catch(undefined),
+  view: z.literal("activity").optional().catch(undefined),
   trace: z.enum(["tasks", "memory"]).optional().catch(undefined),
   finding: findingSelection.optional().catch(undefined),
   observation: opaqueReference.optional().catch(undefined),
@@ -50,7 +44,6 @@ export function readWorkbenchSearch(
     return {
       ...reference,
       finding,
-      view: view === "activity" ? undefined : view,
     };
   }
   return {

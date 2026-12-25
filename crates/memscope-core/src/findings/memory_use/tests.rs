@@ -8,10 +8,13 @@ use memscope_protocol::check::{
 };
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::investigation::evidence::{Citation, Origin, Passage, ReadLinkedEvidence};
+use memscope_protocol::investigation::evidence::{
+    Citation, Direction, LinkedEvidenceKind, Origin, Passage, ReadLinkedEvidence,
+};
 use memscope_protocol::investigation::proposal::SubmitHypothesis;
 use memscope_protocol::investigation::{
-    InvestigationEvidenceKind, InvestigationSettings, InvestigationTrigger,
+    InvestigationEvidenceKind, InvestigationPreparation, InvestigationSettings,
+    InvestigationTrigger,
 };
 use memscope_protocol::observation::EventBatch;
 use memscope_protocol::sdk::ExecutionCapture;
@@ -123,6 +126,164 @@ fn model_request(fragment: &str) -> Value {
         "status": "available",
         "text": json!({ "messages": [{ "role": "user", "content": fragment }] }).to_string()
     })
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "run scripts/check journal for isolated PostgreSQL"]
+async fn investigates_the_selected_reply_when_a_version_was_used_twice(pool: PgPool) {
+    let journal = open_journal(&pool).await;
+    let mut rule = check(false);
+    rule.investigation.trigger = InvestigationTrigger::Manual;
+    let approval = journal.approve_registered_check(READ, rule).await.unwrap();
+    let source: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/contracts/extraction-observations.json"
+    ))
+    .unwrap();
+    let mut extraction = source["events"][0].clone();
+    extraction["payload"]["inputs"]["request"] = model_request("I might move the notebook.");
+    extraction["sequence"] = json!("1");
+    let mut write = source["events"][1].clone();
+    write["sequence"] = json!("2");
+    write["payload"]["text"] = json!(BODY);
+    let mut native: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/contracts/registration/revision-scope.json"
+    ))
+    .unwrap();
+    native["position"] = json!("1");
+    write["payload"]["native_write"] = native.clone();
+    submit(&journal, WRITE, &extraction).await;
+    submit(&journal, WRITE, &write).await;
+    store_review(
+        &pool,
+        &write["event_id"],
+        approval,
+        CheckOutcome::Violated,
+        false,
+    )
+    .await;
+    let finding = journal
+        .findings(READ)
+        .await
+        .unwrap()
+        .findings
+        .remove(0)
+        .finding;
+    let reference = FindingRef {
+        id: finding.id,
+        revision: finding.revision,
+    };
+
+    async fn task(
+        journal: &Journal,
+        native: Option<&Value>,
+        answer: &str,
+        delayed_context: bool,
+    ) -> EventRef {
+        let (recall, mut context) = recorded_use(native, BODY);
+        context["sequence"] = json!("2");
+        let observation = |payload: Value, sequence: &str| {
+            json!({
+                "event_id": Uuid::new_v4(), "producer_id": context["producer_id"],
+                "producer_epoch": context["producer_epoch"], "run_id": context["run_id"],
+                "sequence": sequence,
+                "session_id": context["session_id"], "payload": payload,
+            })
+        };
+        let input = observation(
+            json!({
+                "kind": "task_started",
+                "input": {"status":"available","text":"Where is the notebook for the next shift?"}
+            }),
+            "1",
+        );
+        let result = observation(
+            json!({
+                "kind": "task_result", "outcome":"completed", "output": answer
+            }),
+            "3",
+        );
+        submit(journal, EXECUTE, &input).await;
+        submit(journal, WRITE, &recall).await;
+        if delayed_context {
+            submit(journal, EXECUTE, &result).await;
+            submit(journal, EXECUTE, &context).await;
+        } else {
+            submit(journal, EXECUTE, &context).await;
+            submit(journal, EXECUTE, &result).await;
+        }
+        EventRef {
+            source_id: "execution-source".into(),
+            event_id: result["event_id"].as_str().unwrap().into(),
+        }
+    }
+
+    let first = task(&journal, Some(&native), "First shift: locker A", false).await;
+    let reported = task(&journal, Some(&native), "Reported answer: locker A", true).await;
+    let unrelated = task(&journal, None, "Unqualified result", false).await;
+    let _ = witnesses(&journal).await;
+
+    assert!(
+        journal
+            .prepare_investigation(
+                READ,
+                &reference,
+                &InvestigationPreparation {
+                    task_result: Some(unrelated),
+                }
+            )
+            .await
+            .is_err()
+    );
+    let selected = InvestigationPreparation {
+        task_result: Some(reported.clone()),
+    };
+    assert!(
+        journal
+            .prepare_investigation(WRITE, &reference, &selected)
+            .await
+            .is_err()
+    );
+    let prepared = journal
+        .prepare_investigation(READ, &reference, &selected)
+        .await
+        .unwrap();
+    assert_eq!(prepared.focused_task.unwrap().result, reported);
+    assert!(
+        journal
+            .prepare_investigation(
+                READ,
+                &reference,
+                &InvestigationPreparation {
+                    task_result: Some(first),
+                }
+            )
+            .await
+            .is_err()
+    );
+
+    let _ = task(&journal, Some(&native), "A later reply: locker A", false).await;
+    let mut peer = journal
+        .open_investigation(READ, reference, 1)
+        .await
+        .unwrap();
+    let start = peer.initial().await.unwrap();
+    assert_eq!(start.through, prepared.through);
+    assert!(start.initial_evidence.iter().any(|field| {
+        field.kind == LinkedEvidenceKind::TaskAnswer
+            && matches!(&field.passage, Passage::Read { text: Some(text), .. } if text == "Reported answer: locker A")
+    }));
+    let submitted = peer
+        .read(ReadLinkedEvidence {
+            question: "What did the model receive for this reply?".into(),
+            kind: LinkedEvidenceKind::TaskModelRequest,
+            continuation: None,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        submitted.passage,
+        Passage::Read { text: Some(text), .. } if text.contains(BODY)
+    ));
 }
 
 /// Freeze the independent result for the fixture write. The signal tests start
@@ -441,6 +602,11 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     let (mut recall, mut context) = recorded_use(Some(&first["payload"]["native_write"]), BODY);
     recall["session_id"] = Value::Null;
     context["session_id"] = Value::Null;
+    recall["payload"]["hits"].as_array_mut().unwrap().insert(
+        0,
+        json!({"native_id": "unrelated", "text": "A folder is in locker B"}),
+    );
+    context["payload"]["memories"][0]["sources"][0]["position"] = json!(1);
     let mut partial = context.clone();
     partial["event_id"] = json!(Uuid::new_v4());
     partial["payload"]["invocation_id"] = json!(Uuid::new_v4());
@@ -517,15 +683,34 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         .unwrap();
     assert_eq!(witnessed.context.event_id, expected[0].0);
     assert!(witnessed.through.get() > finding.through.get());
-    let actual_use = || ReadLinkedEvidence {
-        kind: InvestigationEvidenceKind::ModelUse,
+    sqlx::query(
+        "UPDATE journal_events SET received_at = received_at - interval '90 seconds'
+         WHERE source_id = $1 AND event_id = $2",
+    )
+    .bind(&witnessed.context.source_id)
+    .bind(&witnessed.context.event_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let dashboard = journal.overview(READ, "Asia/Shanghai", 7).await.unwrap();
+    assert_eq!(dashboard.use_timing.len(), 1);
+    let timing = &dashboard.use_timing[0];
+    assert_eq!(timing.finding.revision, finding.revision);
+    assert_eq!(timing.evidence, witnessed);
+    assert!(timing.seconds.parse::<i64>().unwrap() < 0);
+    let read = |kind| ReadLinkedEvidence {
+        kind,
         question: "Was that version included in a model request?".into(),
         continuation: None,
     };
     for session in [&mut earlier, &mut before_witness] {
         session.initial().await.unwrap();
         assert!(matches!(
-            session.read(actual_use()).await.unwrap().passage,
+            session
+                .read(read(LinkedEvidenceKind::ModelUse))
+                .await
+                .unwrap()
+                .passage,
             Passage::Unavailable
         ));
     }
@@ -538,7 +723,10 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         &start.initial_evidence[0].passage,
         Passage::Read { citation: 1, text: Some(text), .. } if text == BODY
     ));
-    let use_evidence = investigation.read(actual_use()).await.unwrap();
+    let use_evidence = investigation
+        .read(read(LinkedEvidenceKind::ModelUse))
+        .await
+        .unwrap();
     assert!(matches!(
         use_evidence.passage,
         Passage::Read {
@@ -548,8 +736,122 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             ..
         }
     ));
-    // Only the text was shared. The second handle must still resolve to the
-    // model input in Workbench, even though the peer never received its ID.
+    assert!(matches!(
+        investigation
+            .read(read(LinkedEvidenceKind::RecallSlot))
+            .await
+            .unwrap()
+            .passage,
+        Passage::Read {
+            citation: 3,
+            text: None,
+            same_text_as: Some(1),
+            recall_position: Some(2),
+            ..
+        }
+    ));
+    let mut terminal = json!({
+        "event_id": Uuid::new_v4(), "run_id": Uuid::new_v4(), "session_id": "question-session",
+        "producer_id": context["producer_id"], "producer_epoch": context["producer_epoch"],
+        "payload": { "kind": "task_result", "outcome": "completed", "output": "Unrelated answer." }
+    });
+    submit(&journal, EXECUTE, &terminal).await;
+    let mut before_answer = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
+    before_answer.initial().await.unwrap();
+    assert!(matches!(
+        before_answer
+            .read(read(LinkedEvidenceKind::TaskAnswer))
+            .await
+            .unwrap()
+            .passage,
+        Passage::Unavailable
+    ));
+
+    terminal["event_id"] = json!(Uuid::new_v4());
+    terminal["run_id"] = context["run_id"].clone();
+    terminal["session_id"] = Value::Null;
+    terminal["payload"]["output"] = Value::Null;
+    let answer = format!("The notebook is in locker A. {}", "Details. ".repeat(300));
+    let body = json!(answer).to_string();
+    let digest: String = Sha256::digest(body.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = json!({
+        "kind": "manifest", "event_id": terminal["event_id"], "field": "task_output",
+        "byte_length": body.len().to_string(), "chunks": 1, "sha256": digest,
+    });
+    let chunk = json!({
+        "kind": "chunk", "event_id": terminal["event_id"], "field": "task_output",
+        "index": 0, "text": body,
+    });
+    submit_records(
+        &journal,
+        EXECUTE,
+        std::slice::from_ref(&terminal),
+        &[manifest],
+    )
+    .await;
+    let mut incomplete = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
+    incomplete.initial().await.unwrap();
+    assert!(matches!(
+        incomplete
+            .read(read(LinkedEvidenceKind::TaskAnswer))
+            .await
+            .unwrap()
+            .passage,
+        Passage::Unavailable
+    ));
+    submit_records(&journal, EXECUTE, &[], &[chunk]).await;
+    for session in [&mut before_answer, &mut investigation] {
+        assert!(matches!(
+            session
+                .read(read(LinkedEvidenceKind::TaskAnswer))
+                .await
+                .unwrap()
+                .passage,
+            Passage::Unavailable
+        ));
+    }
+    let mut investigation = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
+    investigation.initial().await.unwrap();
+    investigation
+        .read(read(LinkedEvidenceKind::ModelUse))
+        .await
+        .unwrap();
+    investigation
+        .read(read(LinkedEvidenceKind::RecallSlot))
+        .await
+        .unwrap();
+    let first_answer = investigation
+        .read(read(LinkedEvidenceKind::TaskAnswer))
+        .await
+        .unwrap();
+    assert!(matches!(
+        first_answer.passage, Passage::Read { citation: 4, text: Some(text), later: true, .. }
+            if text == answer[..2048]
+    ));
+    let remainder = investigation
+        .read(ReadLinkedEvidence {
+            continuation: Some(Direction::Later),
+            ..read(LinkedEvidenceKind::TaskAnswer)
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        remainder.passage, Passage::Read { citation: 5, text: Some(text), later: false, .. }
+            if text == answer[2048..]
+    ));
+    // Shared text does not merge citations to separate observations.
     investigation
         .submit(SubmitHypothesis {
             hypothesis: "The submitted locker location may affect the answer.".into(),
@@ -557,7 +859,7 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             normal_task: "What is the opening time?".into(),
             prediction: "Only the first answer names locker A.".into(),
             replacement: None,
-            citations: vec![2],
+            citations: vec![2, 3, 4],
         })
         .await
         .unwrap();
@@ -571,7 +873,14 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         [Citation {
             origin: Origin::Recording { event, slot: Some(_), .. },
             ..
-        }] if event == &witnessed.context
+        }, Citation {
+            origin: Origin::Recording { field: LinkedEvidenceKind::RecallSlot, event: recall_event, slot: Some(1), .. },
+            ..
+        }, Citation {
+            origin: Origin::Recording { field: LinkedEvidenceKind::TaskAnswer, event: answer_event, slot: None, .. },
+            ..
+        }] if event == &witnessed.context && recall_event.event_id == recall["event_id"]
+             && answer_event.event_id == terminal["event_id"]
     ));
 
     let (later_recall, later_context) = recorded_use(Some(&first["payload"]["native_write"]), BODY);

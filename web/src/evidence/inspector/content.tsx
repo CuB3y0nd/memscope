@@ -1,3 +1,4 @@
+import { DetailDialog } from "../../ui/detail-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -6,6 +7,7 @@ import {
 } from "../../journal/evidence/content";
 import type { CapturedText } from "../../journal/evidence/schema";
 import { Loading, ReadError, Unknown } from "../../ui/status";
+import { RecordViewer } from "./record-viewer";
 
 /** Keep a routing alias distinct from the identity of the serving model. */
 export function RequestedModel({ name }: { name: string | null | undefined }) {
@@ -22,10 +24,25 @@ export function RecordedText({ text }: { text: string | undefined | null }) {
   if (text === null) return <Unknown>Content is unavailable.</Unknown>;
   if (text === undefined) return <Unknown>Content was not observed.</Unknown>;
   if (!text) return <p className="text-muted">Empty.</p>;
+  let value: unknown;
+  if (/^\s*[[{]/u.test(text)) {
+    try {
+      value = JSON.parse(text);
+    } catch {
+      // A captured preview or one content part can end inside a value.
+    }
+  }
+  if (value && typeof value === "object")
+    return <RecordViewer value={value} original={text} />;
   return (
-    <pre className="recorded-text" aria-label="Recorded content" tabIndex={0}>
-      <code>{text}</code>
-    </pre>
+    <div
+      className="recorded-prose"
+      aria-label="Recorded content"
+      role="region"
+      tabIndex={0}
+    >
+      {text}
+    </div>
   );
 }
 
@@ -85,63 +102,67 @@ function ContentField({
   event: string;
   summary: ContentSummary;
 }) {
-  const [open, setOpen] = useState(false);
+  return (
+    <DetailDialog title={contentLabels[summary.field]}>
+      <ContentParts source={source} event={event} summary={summary} />
+    </DetailDialog>
+  );
+}
+
+function ContentParts({
+  source,
+  event,
+  summary,
+}: {
+  source: string;
+  event: string;
+  summary: ContentSummary;
+}) {
   const [index, setIndex] = useState(0);
   const part = useQuery({
     queryKey: ["content", source, event, summary.field, index],
     queryFn: ({ signal }) =>
       readContentPart(source, event, summary.field, index, signal),
-    enabled: open,
   });
 
   return (
-    <details
-      className="content-field"
-      onToggle={(event) => {
-        setOpen(event.currentTarget.open);
-      }}
-    >
-      <summary>{contentLabels[summary.field]}</summary>
-      {open && (
-        <div className="content-part">
-          {summary.status === "partial" && (
-            <Unknown>
-              Capture incomplete. Received {summary.received} of{" "}
-              {summary.chunks} parts.
-            </Unknown>
-          )}
-          {summary.chunks > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-muted">
-                Part {index + 1} of {summary.chunks}
-              </p>
-              <div className="flex gap-2">
-                <button
-                  className="button"
-                  disabled={index === 0}
-                  onClick={() => {
-                    setIndex(index - 1);
-                  }}
-                >
-                  Previous part
-                </button>
-                <button
-                  className="button"
-                  disabled={index + 1 === summary.chunks}
-                  onClick={() => {
-                    setIndex(index + 1);
-                  }}
-                >
-                  Next part
-                </button>
-              </div>
-            </div>
-          )}
-          {part.isPending && <Loading>Loading the authorized part…</Loading>}
-          {part.isError && <ReadError error={part.error} />}
-          {part.isSuccess && <RecordedText text={part.data} />}
+    <div className="content-part">
+      {summary.status === "partial" && (
+        <Unknown>
+          Capture incomplete. Received {summary.received} of {summary.chunks}{" "}
+          parts.
+        </Unknown>
+      )}
+      {summary.chunks > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-muted">
+            Part {index + 1} of {summary.chunks}
+          </p>
+          <div className="flex gap-2">
+            <button
+              className="button"
+              disabled={index === 0}
+              onClick={() => {
+                setIndex(index - 1);
+              }}
+            >
+              Previous part
+            </button>
+            <button
+              className="button"
+              disabled={index + 1 === summary.chunks}
+              onClick={() => {
+                setIndex(index + 1);
+              }}
+            >
+              Next part
+            </button>
+          </div>
         </div>
       )}
-    </details>
+      {part.isPending && <Loading>Loading the authorized part…</Loading>}
+      {part.isError && <ReadError error={part.error} />}
+      {part.isSuccess && <RecordedText text={part.data} />}
+    </div>
   );
 }

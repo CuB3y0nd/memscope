@@ -11,6 +11,7 @@ from memscope_runner.workflow.kimi import (
     _CONFIG,
     _decision,
     _investigation_tools,
+    _invoke,
     _usage,
     _validate_config,
     request_investigation,
@@ -74,6 +75,14 @@ def test_validates_the_nonempty_global_tool_allowlist_at_startup(
     with pytest.raises(ValueError, match="global tool allowlist"):
         _validate_config(config)
     assert len(commands) == 1
+    config.write_text(
+        _CONFIG.read_text().replace(
+            "max_steps_per_turn = 32", "max_steps_per_turn = 1"
+        )
+    )
+    with pytest.raises(ValueError, match="step limit"):
+        _validate_config(config)
+    assert len(commands) == 1
 
 
 def test_rejects_ignored_kimi_configuration(
@@ -93,6 +102,31 @@ def test_rejects_ignored_kimi_configuration(
     monkeypatch.setattr("memscope_runner.workflow.kimi.subprocess.run", run)
     with pytest.raises(ValueError, match="rejected"):
         _validate_config(config)
+
+
+def test_reports_bounded_kimi_process_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep an MCP startup failure actionable without capturing unbounded logs."""
+    login = tmp_path / "login"
+    (login / "credentials").mkdir(parents=True)
+    monkeypatch.setenv("KIMI_CODE_HOME", str(login))
+
+    def run(command: list[str], **kwargs: object) -> SimpleNamespace:
+        if command[:2] == ["kimi", "doctor"]:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        cast(BinaryIO, kwargs["stderr"]).write(b"MCP startup rejected")
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr("memscope_runner.workflow.kimi.subprocess.run", run)
+    with pytest.raises(ValueError, match="MCP startup rejected"):
+        _invoke(
+            "Investigate.",
+            tmp_path / "agent.md",
+            model=_MODEL,
+            reasoning="high",
+            timeout=30,
+        )
 
 
 def test_runs_one_fresh_tool_free_turn_with_remote_usage(

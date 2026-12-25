@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import { useState } from "react";
 import { quoteError, type Excerpt, type ReviewField } from "./review";
 import { fieldLabel } from "../preview";
@@ -84,10 +85,10 @@ export function Passage({
         )}
       </p>
       {choose && (
-        <details className="mt-2 text-sm">
-          <summary>
-            {highlight ? "Adjust excerpt" : "Paste an exact excerpt"}
-          </summary>
+        <Disclosure
+          className="mt-2 text-sm"
+          label={highlight ? "Adjust excerpt" : "Paste an exact excerpt"}
+        >
           <label className="field mt-2">
             {label} excerpt
             <textarea
@@ -99,7 +100,7 @@ export function Passage({
               }}
             />
           </label>
-        </details>
+        </Disclosure>
       )}
       {error && choose && (
         <p role="alert" className="mt-1 text-sm text-danger">

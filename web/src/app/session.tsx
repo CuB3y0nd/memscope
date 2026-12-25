@@ -5,7 +5,7 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { LockKeyhole, LogOut } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -279,33 +279,27 @@ function SessionScope({
   return (
     <SessionContext.Provider value={{ ...session, end: onEnd }}>
       <QueryClientProvider client={queryClient}>
-        <div className="app-session">
-          <header className="product-header">
-            <WorkbenchNavigation />
+        <div className="workbench-shell">
+          <WorkbenchNavigation
+            signingOut={busy}
+            signOut={() => {
+              void signOut();
+            }}
+          />
+          <div className="app-content">
             {updatesDisconnected && (
-              <p className="updates-status" role="status">
+              <p className="notice session-notice" role="status">
                 Live updates disconnected. Reads remain available when the
                 Journal responds.
               </p>
             )}
-            <div className="session-actions">
-              {error && (
-                <p role="alert" className="text-danger">
-                  {error}
-                </p>
-              )}
-              <button
-                className="button quiet"
-                disabled={busy}
-                onClick={() => {
-                  void signOut();
-                }}
-              >
-                <LogOut aria-hidden="true" size={15} /> Sign out
-              </button>
-            </div>
-          </header>
-          <div className="app-content">{children}</div>
+            {error && (
+              <p className="notice error session-notice" role="alert">
+                {error}
+              </p>
+            )}
+            {children}
+          </div>
         </div>
       </QueryClientProvider>
     </SessionContext.Provider>

@@ -11,9 +11,11 @@ use rmcp::service::RunningService;
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
 
-/// A new private MCP tool requires explicit admission before model exposure.
-const TOOLS: [&str; 4] = [
-    "investigation_context",
+/// The host resolves this MCP call before mounting the model's tools.
+const INITIAL_CONTEXT: &str = "investigation_context";
+
+/// The model can only request follow-up evidence or submit a proposal.
+const TOOLS: [&str; 3] = [
     "read_linked_evidence",
     "read_published_result",
     "submit_hypothesis",
@@ -28,26 +30,38 @@ pub struct InvestigationBridge {
 }
 
 impl InvestigationBridge {
-    /// Discover the actual server surface. Unexpected additions or missing
-    /// tools prevent the Turn from starting.
+    /// Discover the actual server surface and read the approved starting
+    /// context into the same citation ledger before any model call.
     ///
     /// # Errors
-    /// Rejects a failed handshake or an unrecognized tool catalog.
-    pub async fn connect(server: InvestigationMcp) -> io::Result<Self> {
+    /// Rejects a failed handshake, unexpected catalog or unavailable context.
+    pub async fn connect(server: InvestigationMcp) -> io::Result<(Self, Value)> {
         let (host, transport) = tokio::io::duplex(16 * 1024);
         let (input, output) = tokio::io::split(host);
         tokio::spawn(server.serve(input, output));
         let peer = ().serve(transport).await.map_err(io::Error::other)?;
         let tools = peer.list_all_tools().await.map_err(io::Error::other)?;
-        if tools.len() != TOOLS.len()
+        if tools.len() != TOOLS.len() + 1
             || !TOOLS
-                .iter()
-                .all(|name| tools.iter().any(|t| t.name == *name))
+                .into_iter()
+                .chain(std::iter::once(INITIAL_CONTEXT))
+                .all(|name| tools.iter().any(|t| t.name == name))
         {
             return Err(io::Error::other("unexpected investigation tool set"));
         }
+        let initial = peer
+            .call_tool(
+                CallToolRequestParams::new(INITIAL_CONTEXT).with_arguments(Default::default()),
+            )
+            .await
+            .map_err(io::Error::other)?;
+        let context = initial
+            .structured_content
+            .filter(|_| initial.is_error != Some(true))
+            .ok_or_else(|| io::Error::other("investigation context unavailable"))?;
         let declarations = tools
             .into_iter()
+            .filter(|tool| tool.name != INITIAL_CONTEXT)
             .map(|tool| {
                 json!({
                     "type":"function", "name":tool.name, "description":tool.description,
@@ -55,11 +69,14 @@ impl InvestigationBridge {
                 })
             })
             .collect();
-        Ok(Self {
-            peer,
-            calls: BTreeSet::new(),
-            declarations,
-        })
+        Ok((
+            Self {
+                peer,
+                calls: BTreeSet::new(),
+                declarations,
+            },
+            context,
+        ))
     }
 
     /// Return the negotiated schemas without duplicating the MCP definitions.

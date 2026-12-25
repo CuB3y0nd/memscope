@@ -58,7 +58,7 @@
 ./scripts/demo
 ```
 
-1. 打开 **Workbench**，用终端里的令牌登录。在 **Setup → Operations** 里可以独立选择 Analyst 和 Reviewer 的模型与 reasoning，其中 Analyst 可以选择 **Kimi K3.1 Pro**。
+1. 打开 **Workbench**，用终端里的令牌登录。在 **Settings → Models and Budget** 里可以独立选择 Analyst 和 Reviewer 的模型与 reasoning，其中 Analyst 可以选择 **Kimi K3.1 Pro**。
 2. 在 **REPLAY** 选一段对话，点 **Start simulation**。这一步会用保存的模型配置在线复核选中的证据。演示初始额度为 **5 估算 Credits** 和 **24 次未定价 Kimi 调用**，已经发出的请求仍可能让总用量超出边界。
 3. 在 **REPLAY** 看对话，在 Workbench 的 **Traces** 里查观测记录。如果出现 **Finding**，点进去看证据和补丁建议。对照实验通过后，可以点 **Approve and apply**，把补丁应用到已经停止写入的测试实例。
 

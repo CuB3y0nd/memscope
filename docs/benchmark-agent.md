@@ -6,9 +6,12 @@ The Benchmark Agent qualifies memory evidence on a pinned Mem0 OSS, Qdrant, SQLi
 
 Development and demonstration use the application's JSON Lines task entry. The application accepts bounded request objects on standard input, returns a response with the request ID on standard output, and writes diagnostics to standard error. The MemScope Runner uses this entry from an independently restored cold baseline. The approved artifact identifies the application and its startup configuration. Worker-issued request IDs correlate task steps with captured root Runs after the Journal verifies both identity and scope. The model receives only the business inputs it needs. [Runner design](architecture.md#validate-and-apply-a-repair) · [Runner acceptance](https://github.com/CuB3y0nd/memscope/issues/6)
 
-Trusted preparation supplies HaluMem-Medium and STALE history, task dates where permitted, and the original conversation up to the declared cutoff. Historical ingestion preserves original messages, order, role, speaker, and known time. Static question answering stays separate from writing back a generated answer. Initial memory supplied by a protocol requires qualified exact native creation. For interactive workloads, preserve one arm's native state across steps and write back only the real answers or feedback that its approved protocol permits. A new arm, repetition, or attempt starts from its own restored baseline. [Benchmark evidence policy](benchmark-evaluation.md#prepare-a-real-workload)
-
-The qualified restore starts at the end of historical ingestion with a fresh task session. Within an attempt, SQLiteSession retains only that history and session's conversation. Restoring a baseline that includes an ongoing task conversation also requires capturing and admitting its session database.
+The local scenario supplies ordered user turns, session boundaries and optional
+business dates. REPLAY generates follow-up questions from subject and topic.
+The example application executes live replies and writes only the authored
+user updates. Restored attempts use the same entry point and their own
+Qdrant, Mem0 history and SQLiteSession state.
+[Scenario format](../benchmarks/README.md#author-a-scenario)
 
 ## Observe application boundaries
 

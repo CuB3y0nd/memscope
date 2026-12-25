@@ -1,5 +1,6 @@
 import type { ReviewPage } from "../../checks/pending/queue";
 import { ReviewLink } from "../../checks/pending/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { readJournal } from "../../journal/client";
@@ -16,29 +17,39 @@ import { Loading, ReadError, Unknown } from "../../ui/status";
 import { eventPreview, eventTitle } from "./event-title";
 import { ReceiptTime } from "./receipt-time";
 import { EvidenceLink } from "../links";
+import { ActivityFindingLinks, useActivityFindings } from "./findings";
+import { useActivityPageSize } from "./page-size";
 
 /** A bounded window onto real observations, ordered by Journal receipt. */
 export function Activity({
   queue,
   focus,
+  findingsAvailable,
 }: {
   queue: ReviewPage | undefined;
   focus: { source: string; id: string } | undefined;
+  findingsAvailable: boolean;
 }) {
-  const [pages, setPages] = useState<string[]>([]);
+  const [paging, setPaging] = useState<{ limit: number; cursors: string[] }>();
+  const pages = paging?.cursors ?? [];
   const cursor = pages.at(-1);
   const observationItem = useRef<HTMLLIElement>(null);
   const activity = useRef<HTMLElement>(null);
+  const size = useActivityPageSize(activity);
+  const limit = paging?.limit ?? size;
   const page = useQuery({
-    queryKey: ["activity", cursor],
-    queryFn: ({ signal }) => {
-      const args = new URLSearchParams({
-        include_snapshots: "false",
-        limit: "12",
-      });
-      if (cursor) args.set("after", cursor);
-      return readJournal(`events?${args.toString()}`, eventPage, signal);
-    },
+    queryKey: ["activity", limit, cursor],
+    queryFn:
+      limit === undefined
+        ? skipToken
+        : ({ signal }) => {
+            const args = new URLSearchParams({
+              include_snapshots: "false",
+              limit: String(limit),
+            });
+            if (cursor) args.set("after", cursor);
+            return readJournal(`events?${args.toString()}`, eventPage, signal);
+          },
   });
   const next = page.isSuccess ? page.data.next_cursor : null;
   const onPage = page.data?.events.find(
@@ -67,17 +78,19 @@ export function Activity({
   }, [selectedPosition]);
   const observed = page.data?.events ?? [];
   const visible = pinned ? [pinned, ...observed] : observed;
+  const findingsFor = useActivityFindings(visible, findingsAvailable);
   const move = (target: string | null) => {
-    setPages((history) =>
-      target === null ? history.slice(0, -1) : [...history, target],
-    );
+    if (limit === undefined) return;
+    const cursors = target === null ? pages.slice(0, -1) : [...pages, target];
+    setPaging(cursors.length ? { limit, cursors } : undefined);
     activity.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
   };
   return (
     <section
       ref={activity}
       tabIndex={-1}
-      className="surface activity-panel"
+      className="activity-panel"
       aria-label="Recorded activity"
     >
       {path && linked.isError && <ReadError error={linked.error} />}
@@ -99,6 +112,7 @@ export function Activity({
                     ? payload.inputs.new_messages.text
                     : eventPreview(payload);
                 const label = previewLabel(payload);
+                const title = eventTitle(payload);
                 const focused = event === selected;
                 return (
                   <li
@@ -108,30 +122,36 @@ export function Activity({
                     aria-current={focused ? "true" : undefined}
                   >
                     {event === pinned && (
-                      <p className="text-xs font-medium text-accent">
-                        Linked observation
-                      </p>
+                      <p className="activity-link-label">Linked observation</p>
                     )}
-                    <div className="activity-entry-heading">
-                      <EvidenceLink
-                        reference={capturedEvent(event.source_id, id)}
-                      >
-                        {eventTitle(payload)}
-                      </EvidenceLink>
-                      <ReceiptTime value={event.received_at} />
+                    <EvidenceLink
+                      reference={capturedEvent(event.source_id, id)}
+                      row={{ label: title, description: preview }}
+                    >
+                      <span className="activity-operation">{title}</span>
+                      <span className="activity-receipt">
+                        <ReceiptTime value={event.received_at} compact />
+                      </span>
+                      {preview && (
+                        <span className="activity-preview">
+                          {label && (
+                            <span className="activity-preview-label">
+                              {label}
+                            </span>
+                          )}
+                          <span className="record-preview">{preview}</span>
+                        </span>
+                      )}
+                    </EvidenceLink>
+                    <div className="activity-actions">
+                      <ActivityFindingLinks
+                        findings={findingsFor(event.source_id, id)}
+                      />
+                      <ReviewLink
+                        page={queue}
+                        subject={{ source_id: event.source_id, event_id: id }}
+                      />
                     </div>
-                    {preview && (
-                      <div className="grid gap-0.5">
-                        {label && <p className="text-xs text-muted">{label}</p>}
-                        <p className="line-clamp-2 max-w-[72ch] wrap-anywhere text-muted">
-                          {preview}
-                        </p>
-                      </div>
-                    )}
-                    <ReviewLink
-                      page={queue}
-                      subject={{ source_id: event.source_id, event_id: id }}
-                    />
                   </li>
                 );
               })}
@@ -141,18 +161,20 @@ export function Activity({
       )}
       {(pages.length > 0 || next !== null) && (
         <nav
-          className="section-foot flex flex-wrap items-center gap-3"
+          className="section-foot activity-pagination"
           aria-label="Observation pages"
         >
           <button
             className="button"
             type="button"
+            aria-label="Previous page"
             disabled={!cursor}
             onClick={() => {
               move(null);
             }}
           >
-            Previous page
+            <ChevronLeft size={16} aria-hidden="true" />
+            <span>Previous page</span>
           </button>
           <span className="text-sm text-muted" role="status">
             Page {pages.length + 1}
@@ -160,12 +182,14 @@ export function Activity({
           <button
             className="button"
             type="button"
+            aria-label="Next page"
             disabled={next === null}
             onClick={() => {
               if (next) move(next);
             }}
           >
-            Next page
+            <span>Next page</span>
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         </nav>
       )}
@@ -180,12 +204,6 @@ function previewLabel(
   switch (payload.kind) {
     case "operation":
       return payload.name === "extract" ? "Conversation input" : undefined;
-    case "mutation":
-      return "Stored memory";
-    case "task_started":
-      return "Task input";
-    case "task_result":
-      return "Task output";
     case "retrieval":
       return "Search query";
     default:

@@ -4,7 +4,7 @@
 //! document, including uncited ones, before displaying free text to an operator.
 
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::investigation::InvestigationEvidenceKind as Kind;
+use memscope_protocol::investigation::evidence::LinkedEvidenceKind as Kind;
 use memscope_protocol::investigation::evidence::{Origin, Publication, RevisionFeedback};
 use memscope_protocol::investigation::proposal::{
     AnalystProposal, ProposalReceipt, SubmitHypothesis,
@@ -72,6 +72,17 @@ impl Investigation {
                 return Err(Error::InvalidEvidenceRequest);
             }
             citations.push(seen);
+        }
+        if self.cut.task_result_position.is_some()
+            && [Kind::TaskInput, Kind::ModelUse, Kind::TaskAnswer]
+                .iter()
+                .any(|required| {
+                    !citations.iter().any(|item| {
+                        matches!(item.location.origin, Origin::Recording { field, .. } if field == *required)
+                    })
+                })
+        {
+            return Err(Error::InvalidEvidenceRequest);
         }
         if let Some(text) = &request.replacement {
             validate_edit(text, &citations)?;
@@ -211,6 +222,7 @@ impl Journal {
         let cut = EvidenceCut {
             through: proposal.through,
             model_use_position: scope.model_use_position,
+            task_result_position: scope.task_result_position,
         };
         if !scope.prepared
             || scope.through < cut.through.get()

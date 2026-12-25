@@ -187,19 +187,19 @@ attributable to each system and retained separate annotation and judge
 errors. Their [annotation procedure](https://arxiv.org/html/2605.28732v4#A4.SS4)
 targets the earliest faulty operation. This selection supports offline
 localization. It lacks a representative denominator for false alarms.
-Check the terms of each [upstream dataset](../benchmark-evaluation.md#verify-one-original-mem0-graph).
+Check the terms of each [upstream dataset](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/docs/benchmark-evaluation.md#verify-one-original-mem0-graph).
 
 For this review, a read-only check verified all 12 LongMemEval files
-against the [development manifest](../../benchmarks/manifests/memtracebench-mem0-longmemeval.json).
+against the [development manifest](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/memtracebench-mem0-longmemeval.json).
 For each file, check its length and SHA-256, resolve each edge's endpoints
 and operation, then compare returned and context memory IDs with multiplicity
-using the [graph check](../benchmark-evaluation.md#verify-one-original-mem0-graph).
+using the [graph check](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/docs/benchmark-evaluation.md#verify-one-original-mem0-graph).
 All 48,330 edges resolved and all 120 returned references matched.
 This establishes structural linkage. It leaves order, exact submission
 and the authority for each access open.
 
 **Original evolution case.** In the
-[prior investigation of `f8c5f88b`](../benchmark-evaluation.md#prepare-separated-evidence-for-original-trace-investigation),
+[prior investigation of `f8c5f88b`](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/docs/benchmark-evaluation.md#prepare-separated-evidence-for-original-trace-investigation),
 an update lost a racket purchase location and the changed entry reached
 the recorded context. This is a concrete example of a lost qualifier.
 It establishes no privacy incident. Three other extraction candidates
@@ -216,7 +216,7 @@ fresh execution on its own observations.
 
 ## Would the apparent repair preserve the user's own task?
 
-The [native consequence controls](../../benchmarks/controls/README.md) repeat
+The [native consequence controls](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/controls/README.md) repeat
 the CIMemories draft with a second application task and the same model.
 The private schedule detail disappeared from the supervisor draft and
 also from the user's personal answer. The correction loses a protected

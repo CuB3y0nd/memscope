@@ -1,66 +1,109 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Activity, Flag, Home, Layers3, Settings, Zap } from "lucide-react";
-import { readWorkbenchSearch, traceView } from "../workbench/location";
+import {
+  CircleAlert,
+  LayoutGrid,
+  Layers3,
+  ListTree,
+  LogOut,
+  Settings,
+  Workflow,
+} from "lucide-react";
+import { lazy, Suspense } from "react";
+import { useMediaQuery } from "../ui/use-media-query";
+import { readWorkbenchSearch } from "../workbench/location";
 
-/** Workbench destinations available in every signed-in view. */
-export function WorkbenchNavigation() {
-  const { pathname, search } = useLocation();
-  const selection = readWorkbenchSearch(search);
-  const onTraces =
-    pathname === "/traces" ||
-    (pathname === "/workbench" && selection.view === "activity");
-  const selected = traceView(selection);
+type SessionActions = { signingOut: boolean; signOut: () => void };
+
+const MobileNavigation = lazy(() => import("./mobile-navigation"));
+
+/** Show the desktop sidebar or the single mobile menu entry point. */
+export function WorkbenchNavigation(actions: SessionActions) {
+  const compact = useMediaQuery("(max-width: 760px)");
+
+  if (compact) {
+    return (
+      <header className="mobile-header">
+        <Brand />
+        <Suspense fallback={null}>
+          <MobileNavigation
+            links={(close) => (
+              <DestinationLinks {...actions} onNavigate={close} />
+            )}
+          />
+        </Suspense>
+      </header>
+    );
+  }
+
   return (
-    <>
-      <span className="product-brand">
-        <Layers3 size={20} strokeWidth={2.2} aria-hidden="true" />
-        MemScope
-      </span>
-      <nav aria-label="Workbench" className="product-nav">
-        <Link to="/workbench" search={{}} activeOptions={{ exact: true }}>
-          <Home size={16} aria-hidden="true" /> Overview
+    <header className="workbench-sidebar">
+      <div className="sidebar-heading">
+        <Brand />
+      </div>
+      <DestinationLinks {...actions} />
+    </header>
+  );
+}
+
+function Brand() {
+  return (
+    <span className="product-brand">
+      <Layers3 size={20} aria-hidden="true" />
+      MemScope
+    </span>
+  );
+}
+
+function DestinationLinks({
+  signingOut,
+  signOut,
+  onNavigate,
+}: SessionActions & {
+  onNavigate?: () => void;
+}) {
+  const { pathname, search } = useLocation();
+  const legacyTrace =
+    pathname === "/workbench" &&
+    readWorkbenchSearch(search).view === "activity";
+  return (
+    <nav aria-label="Workbench" className="product-nav">
+      <Link
+        to="/workbench"
+        search={{}}
+        activeOptions={{ exact: true, includeSearch: legacyTrace }}
+        onClick={onNavigate}
+      >
+        <LayoutGrid aria-hidden="true" /> Overview
+      </Link>
+      <Link to="/findings" search={{}} onClick={onNavigate}>
+        <CircleAlert aria-hidden="true" /> Findings
+      </Link>
+      <Link
+        to="/traces"
+        search={{}}
+        aria-current={legacyTrace ? "page" : undefined}
+        onClick={onNavigate}
+      >
+        <ListTree aria-hidden="true" /> Traces
+      </Link>
+      <Link to="/checks" search={{}} onClick={onNavigate}>
+        <Workflow aria-hidden="true" /> Trigger
+      </Link>
+      <div className="product-nav-utility">
+        <Link to="/settings" onClick={onNavigate}>
+          <Settings aria-hidden="true" /> Settings
         </Link>
-        <Link to="/findings" search={{}}>
-          <Flag size={16} aria-hidden="true" /> Findings
-        </Link>
-        <Link
-          to="/traces"
-          search={{}}
-          data-section={onTraces ? "current" : undefined}
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={() => {
+            onNavigate?.();
+            signOut();
+          }}
         >
-          <Activity size={16} aria-hidden="true" /> Traces
-        </Link>
-        {onTraces && (
-          <div
-            className="trace-destinations"
-            role="group"
-            aria-label="Trace views"
-          >
-            <Link
-              to="/traces"
-              search={{ trace: "tasks" }}
-              activeOptions={{ includeSearch: true }}
-              aria-current={selected === "tasks" ? "page" : undefined}
-            >
-              Tasks
-            </Link>
-            <Link
-              to="/traces"
-              search={{ trace: "memory" }}
-              activeOptions={{ includeSearch: true }}
-              aria-current={selected === "memory" ? "page" : undefined}
-            >
-              Memory activity
-            </Link>
-          </div>
-        )}
-        <Link to="/checks" search={{}}>
-          <Zap size={16} aria-hidden="true" /> Trigger
-        </Link>
-        <Link to="/setup">
-          <Settings size={16} aria-hidden="true" /> Setup
-        </Link>
-      </nav>
-    </>
+          <LogOut aria-hidden="true" /> Sign out
+        </button>
+      </div>
+    </nav>
   );
 }

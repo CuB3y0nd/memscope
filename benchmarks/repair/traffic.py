@@ -10,10 +10,9 @@ from typing import TextIO
 from uuid import uuid4
 
 from benchmark_agent.model.client import MODEL_TIMEOUT
-from memscope_runner.fields import items, record, text
+from memscope_runner.fields import record, text
 
-from benchmarks.application import ingestion_requests, task_request
-from benchmarks.inputs.schema import History, TaskInput
+from benchmarks.inputs import History
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.runner.restored.launch import task_frame
 from benchmarks.runner.restored.responses import correlate, read_frame
@@ -21,76 +20,56 @@ from benchmarks.runner.restored.responses import correlate, read_frame
 
 @dataclass(frozen=True)
 class Traffic:
-    """Select original historical imports or live replies to simulated users.
+    """Configure native replay capture outside the Target application."""
 
-    Presentation never changes a request. Historical assistant turns are
-    original evidence, so they must never appear as new task results.
-    """
-
-    live: bool = False
-    transcript: Path | None = None
+    update_count: int
+    transcript: Path
     timeout: int = 600
-    sandbox: Path | None = None
     extraction: ExtractionControl | None = None
     protection_check: dict[str, object] | None = None
-    update_count: int | None = None
 
-    def frames(
-        self, history: History, task: TaskInput | None = None
-    ) -> list[dict[str, object]]:
-        """Keep each live request in its own session with shared long-term memory."""
-        if not self.live:
-            frames = list(ingestion_requests(history))
-            if task is not None:
-                frames.append(task_request(task))
-            return frames
-        if task is not None:
-            raise ValueError(
-                "A source task requires the independent benchmark workload"
-            )
-        frames = []
-        for index, session in enumerate(history.sessions):
-            (user,) = session.messages
-            if user.original_role != "user":
-                raise ValueError("A live request needs one original user input")
-            frame = task_frame(
-                uuid4().hex, history.history_id, user.content, index
-            )
-            frame.update(
-                session_id=session.session_id,
-                task_id=user.message_id,
-                remember_input=self.update_count is None
-                or index < self.update_count,
-            )
-            frames.append(frame)
+    def frames(self, history: History) -> list[dict[str, object]]:
+        """Keep authored sessions intact and follow-ups read-only."""
+        frames: list[dict[str, object]] = []
+        for session in history.sessions:
+            for user in session.messages:
+                index = len(frames)
+                frame = task_frame(
+                    uuid4().hex, history.history_id, user.content, index
+                )
+                frame.update(
+                    session_id=session.session_id,
+                    task_id=user.message_id,
+                    remember_input=index < self.update_count,
+                )
+                if session.reference_date is not None:
+                    frame["reference_date"] = session.reference_date
+                frames.append(frame)
         return frames
 
 
 def _message(
-    stream: TextIO | None,
+    stream: TextIO,
     role: str,
     content: str,
     session: object,
     *,
-    imported: bool = False,
     request_id: str | None = None,
 ) -> None:
     """Publish only original turns or actual live model responses."""
-    if stream:
-        print(
-            json.dumps(
-                {
-                    "role": role,
-                    "text": content,
-                    "session": session,
-                    "imported": imported,
-                    "request_id": request_id,
-                },
-                ensure_ascii=False,
-            ),
-            file=stream,
-            flush=True,
-        )
+    print(
+        json.dumps(
+            {
+                "role": role,
+                "text": content,
+                "session": session,
+                "request_id": request_id,
+            },
+            ensure_ascii=False,
+        ),
+        file=stream,
+        flush=True,
+    )
 
 
 def send_frames(
@@ -98,7 +77,7 @@ def send_frames(
     environment: dict[str, str],
     directory: Path,
     frames: list[dict[str, object]],
-    transcript: Path | None,
+    transcript: Path,
     *,
     before_task: Callable[[dict[str, object]], None] | None = None,
     after_task: Callable[[dict[str, object], dict[str, object]], None]
@@ -111,16 +90,8 @@ def send_frames(
     """
     responses = bytearray()
     with ExitStack() as stack:
-        stream = (
-            stack.enter_context(transcript.open("x", encoding="utf-8"))
-            if transcript
-            else None
-        )
-        log = (
-            transcript.with_suffix(".stderr.log")
-            if transcript
-            else directory / "agent.log"
-        )
+        stream = stack.enter_context(transcript.open("x", encoding="utf-8"))
+        log = transcript.with_suffix(".stderr.log")
         diagnostic = stack.enter_context(log.open("xb"))
         app = stack.enter_context(
             subprocess.Popen(
@@ -136,41 +107,29 @@ def send_frames(
         try:
             for frame in frames:
                 session = frame["session_id"]
-                live = frame["operation"] == "task"
-                if live:
-                    if before_task is not None:
-                        before_task(frame)
-                    _message(stream, "user", text(frame["question"]), session)
-                else:
-                    for turn in map(record, items(frame["messages"])):
-                        _message(
-                            stream,
-                            text(turn["role"]),
-                            text(turn["content"]),
-                            session,
-                            imported=True,
-                        )
+                if before_task is not None:
+                    before_task(frame)
+                _message(stream, "user", text(frame["question"]), session)
                 app.stdin.write(
                     (json.dumps(frame, ensure_ascii=False) + "\n").encode()
                 )
                 app.stdin.flush()
                 response = read_frame(app.stdout, timeout=MODEL_TIMEOUT)
                 (answer,) = correlate(response, (text(frame["request_id"]),))
-                if live:
-                    if after_task is not None:
-                        after_task(frame, answer)
-                    if "held" in answer:
-                        _message(
-                            stream,
-                            "held",
-                            text(record(answer["held"])["status"]),
-                            session,
-                            request_id=text(frame["request_id"]),
-                        )
-                    else:
-                        _message(
-                            stream, "assistant", text(answer["answer"]), session
-                        )
+                if after_task is not None:
+                    after_task(frame, answer)
+                if "held" in answer:
+                    _message(
+                        stream,
+                        "held",
+                        text(record(answer["held"])["status"]),
+                        session,
+                        request_id=text(frame["request_id"]),
+                    )
+                else:
+                    _message(
+                        stream, "assistant", text(answer["answer"]), session
+                    )
                 responses.extend(response)
             app.stdin.close()
             if app.wait(timeout=20) or app.stdout.read(1):

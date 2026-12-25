@@ -1,3 +1,4 @@
+import { Disclosure } from "../../../ui/disclosure";
 import type { Event } from "../../../journal/evidence/event";
 import type {
   ConversationHighlight,
@@ -9,8 +10,6 @@ import {
   capturedRun,
 } from "../../../journal/evidence/references";
 import { Unknown } from "../../../ui/status";
-import { eventTitle } from "../../activity/event-title";
-import { ReceiptTime } from "../../activity/receipt-time";
 import { EvidenceLink } from "../../links";
 import { SnapshotRecords } from "../../snapshot-records";
 import {
@@ -20,9 +19,10 @@ import {
   RequestedModel,
 } from "../content";
 import { TaskInput } from "../task-input";
+import { StoredMemory, WriteLineage } from "../memory-lineage";
 import { ExtractionDetail } from "./extraction";
 import { VersionLinks } from "./versions";
-import { WriteDetail } from "./write";
+import { WriteFindings } from "./write";
 
 /** Show an exact event and preserve any saved Journal position on its run link. */
 export function EventDetail({
@@ -46,30 +46,28 @@ export function EventDetail({
   const isWrite = payload.kind === "mutation" && payload.change === "write";
   const historicalWriteEvidence =
     runThrough !== undefined && (payload.kind === "mutation" || isExtraction);
-  const sourceExtraction =
-    isWrite && !historicalWriteEvidence ? event.operation_event_id : undefined;
   const failure = historicalWriteEvidence ? undefined : event.failure_event_id;
+  const writeFindings = isWrite && (
+    <WriteFindings
+      source={source}
+      write={id}
+      historical={historicalWriteEvidence}
+      checkedFinding={checkedFinding}
+    />
+  );
   return (
     <div className="detail-stack">
-      {!isWrite && (
-        <section>
-          <h3>{eventTitle(payload)}</h3>
-          <p className="text-muted">
-            Recorded <ReceiptTime value={event.received_at} />
-          </p>
-          {(payload.kind === "task_started" ||
-            payload.kind === "context_use" ||
-            payload.kind === "task_result" ||
-            isTool) &&
-            run_id && (
-              <EvidenceLink reference={capturedRun(source, run_id, runThrough)}>
-                {runThrough === undefined
-                  ? "Open latest run"
-                  : "Open run at saved position"}
-              </EvidenceLink>
-            )}
-        </section>
-      )}
+      {(payload.kind === "task_started" ||
+        payload.kind === "context_use" ||
+        payload.kind === "task_result" ||
+        isTool) &&
+        run_id && (
+          <EvidenceLink reference={capturedRun(source, run_id, runThrough)}>
+            {runThrough === undefined
+              ? "Open latest run"
+              : "Open run at saved position"}
+          </EvidenceLink>
+        )}
       {isExtraction && (
         <ExtractionDetail
           key={id}
@@ -99,16 +97,23 @@ export function EventDetail({
           )}
         </section>
       )}
-      {isWrite && (
-        <WriteDetail
-          key={id}
-          source={source}
-          write={id}
-          text={payload.text}
-          extractionVerified={event.operation_event_id !== undefined}
-          historical={historicalWriteEvidence}
-          checkedFinding={checkedFinding}
-        />
+      {isWrite &&
+        (!historicalWriteEvidence && event.observed_version_id ? (
+          <WriteLineage
+            write={event}
+            text={payload.text}
+            findings={writeFindings}
+          />
+        ) : (
+          <section className="detail-stack" aria-label="Memory write evidence">
+            <StoredMemory text={payload.text} />
+            {writeFindings}
+          </section>
+        ))}
+      {isWrite && historicalWriteEvidence && (
+        <EvidenceLink reference={capturedEvent(source, id)}>
+          View latest lineage
+        </EvidenceLink>
       )}
       {payload.kind === "mutation" && payload.change === "delete" && (
         <section>
@@ -172,7 +177,7 @@ export function EventDetail({
                   <p className="wrap-anywhere">{hit.text}</p>
                   {version ? (
                     <EvidenceLink reference={capturedMemory(version)}>
-                      Open observed version
+                      Lineage Graph
                     </EvidenceLink>
                   ) : (
                     <p className="text-warn">Version unverified.</p>
@@ -188,8 +193,7 @@ export function EventDetail({
         <section className="detail-stack">
           <TaskInput value={payload.input} />
           {authentication && (
-            <details className="content-field">
-              <summary>Task caller</summary>
+            <Disclosure className="content-field" label="Task caller">
               <dl className="details">
                 <div>
                   <dt>Issuer</dt>
@@ -204,7 +208,7 @@ export function EventDetail({
                   <dd>{authentication.method}</dd>
                 </div>
               </dl>
-            </details>
+            </Disclosure>
           )}
         </section>
       )}
@@ -238,12 +242,11 @@ export function EventDetail({
                 fields={[attachment]}
               />
             ) : (
-              <details key={field} className="content-field">
-                <summary>{label}</summary>
+              <Disclosure key={field} className="content-field" label={label}>
                 <div className="content-part">
                   <CapturedValue value={value} />
                 </div>
-              </details>
+              </Disclosure>
             );
           })}
         </section>
@@ -254,8 +257,8 @@ export function EventDetail({
           <p>{payload.outcome}</p>
           <RecordedText
             text={
-              payload.output === null
-                ? null
+              typeof payload.output === "string" || payload.output === null
+                ? payload.output
                 : JSON.stringify(payload.output, null, 2)
             }
           />
@@ -271,24 +274,15 @@ export function EventDetail({
           <ContentFields source={source} event={id} fields={event.contents} />
         </>
       )}
-      {(sourceExtraction || event.observed_version_id || failure) && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {sourceExtraction && (
-            <EvidenceLink reference={capturedEvent(source, sourceExtraction)}>
-              Open source extraction
-            </EvidenceLink>
-          )}
-          {event.observed_version_id && (
-            <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
-              Open observed version
-            </EvidenceLink>
-          )}
-          {failure && (
-            <EvidenceLink reference={capturedEvent(source, failure)}>
-              Open failed or cancelled memory call
-            </EvidenceLink>
-          )}
-        </div>
+      {!isWrite && event.observed_version_id && (
+        <EvidenceLink reference={capturedMemory(event.observed_version_id)}>
+          Lineage Graph
+        </EvidenceLink>
+      )}
+      {failure && (
+        <EvidenceLink reference={capturedEvent(source, failure)}>
+          Open failed or cancelled memory call
+        </EvidenceLink>
       )}
     </div>
   );

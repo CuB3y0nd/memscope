@@ -1,14 +1,15 @@
-import { Play } from "lucide-react";
+import { SelectField } from "../../ui/select-field";
+import { Play, Plus } from "lucide-react";
 import { useState } from "react";
 import {
   type CheckApproval,
   type EventRef,
 } from "../../journal/evidence/check";
 import { ApprovedCheck } from "../explanation";
-import { CheckSheet } from "../sheet";
+import { CheckDialog } from "../dialog";
 import { RecordingPicker } from "./recordings";
 import { RegisteredCheckEditor } from "../registered/editor";
-import { checkLabel, useApprovedChecks } from "../approval";
+import { useApprovedChecks } from "../approval";
 
 import { PreparedCheck } from "./prepared";
 
@@ -60,13 +61,17 @@ export function RunCheckButton({ entry }: { entry: Entry }) {
     <>
       <button
         type="button"
-        className="button self-start"
+        className="button max-w-full self-start text-start whitespace-normal"
         onClick={() => {
           setOpen(choices.length ? "run" : "create");
         }}
       >
-        <Play size={15} aria-hidden="true" />
-        {choices.length ? title : "Create a check for this recording"}
+        {choices.length ? (
+          <Play size={15} className="shrink-0" aria-hidden="true" />
+        ) : (
+          <Plus size={15} className="shrink-0" aria-hidden="true" />
+        )}
+        {choices.length ? title : "Create check"}
       </button>
       {open === "create" && "subject" in entry && (
         <RegisteredCheckEditor
@@ -147,7 +152,7 @@ function RunCheckSheet({
     return true;
   }
   return (
-    <CheckSheet
+    <CheckDialog
       title={title}
       closeLabel="Close Run check"
       close={() => {
@@ -158,30 +163,34 @@ function RunCheckSheet({
         {choices.length > 1 ? (
           <label className="field">
             Check
-            <select
+            <SelectField
+              label="Check"
               value={check?.check.id ?? ""}
-              onChange={(event) => {
-                const id = event.currentTarget.value;
+              onValueChange={(id) => {
                 if (canLeave())
                   setRequested(
                     choices.find((choice) => choice.check.id === id)?.check,
                   );
               }}
-            >
-              {!check && (
-                <option value="" disabled>
-                  Choose an approved check
-                </option>
-              )}
-              {choices.map((option) => (
-                <option key={option.check.id} value={option.check.id}>
-                  {checkLabel(option.name)}
-                </option>
-              ))}
-            </select>
+              options={[
+                ...(!check
+                  ? [
+                      {
+                        value: "",
+                        label: "Choose an approved check",
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...choices.map((option) => ({
+                  value: option.check.id,
+                  label: option.name,
+                })),
+              ]}
+            />
           </label>
         ) : (
-          check && <h3 className="wrap-anywhere">{checkLabel(check.name)}</h3>
+          check && <h3 className="wrap-anywhere">{check.name}</h3>
         )}
         {!check && (
           <p role="alert">
@@ -222,6 +231,6 @@ function RunCheckSheet({
           </button>
         )}
       </div>
-    </CheckSheet>
+    </CheckDialog>
   );
 }

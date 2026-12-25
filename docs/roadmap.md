@@ -24,19 +24,23 @@ its own evidence. A completed demonstration does not certify a release.
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
 
 Run the [conversation replay](../benchmarks/walkthrough/README.md) from a
-fictional shift or an installed public history. The input contains no
-target memory, correction or test questions. The first unseeded
-[subscription exercise](research/operations-desk.md) reached native
-comparisons. Its controls prevented both applications. Next, reproduce a
-material fault, recover its behavior with an independently proposed edit
-and preserve normal behavior under the same frozen requirements. Only then
-offer a human decision and check the actual committed change. Keep misses
-and rejected comparisons in the denominator. Measure quality and total cost
-on new histories before broadening dispatch.
+version-controlled fictional shift. Controlled scenarios
+can supply a designated extraction response and still use the ordinary
+Mem0 write and subsequent response path. The [matched comparison](research/memory-debugging-results.md)
+verified exact reported-task attribution, native repair, and fresh
+rechecks for Kestrel and Maple across three workflows. A separate live
+pilot found both problems before later focused tasks and after their first
+recorded model exposure. Establish warning before the earliest relevant
+exposure and measure quality and total cost on histories that did not
+inform the design. Keep misses and rejected comparisons in the denominator.
 
-[Other native contrasts](../benchmarks/controls/README.md) test useful
+[Earlier native contrasts](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/controls/README.md) tested useful
 behavior that a candidate change might damage. The evolution, context-use
 and feedback trials have separate evidence limits.
+
+The [local scenario catalog](../benchmarks/README.md#scenario-files) covers
+the four input families. REPLAY ships the two integrity scenarios.
+The remaining families need qualified checks and observed outcomes.
 
 ## Sequence
 
@@ -68,9 +72,8 @@ and feedback trials have separate evidence limits.
    from automatic judgment. Compare early confirmations and misses, total
    cost at matched quality and effective diagnoses at matched cost.
    Include the cost of failures, human review and non-interference controls.
-   [Comparison design](benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
-   · [Matched investigations and timing](research/operations-desk.md)
-   · [Measured limits of shorter requests](research/investigation-cost.md)
+   [Comparison design](research/memory-debugging-experiment.md)
+   · [Development measurements](research/memory-debugging-results.md)
 
 ## Four-family evaluation
 

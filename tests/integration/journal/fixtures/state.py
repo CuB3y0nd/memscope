@@ -17,7 +17,7 @@ from transport.http import (
     submit,
 )
 
-from benchmarks.evaluators.review import persist_review
+from benchmarks.repair.review import persist_review
 from fixtures.selected_checks import approval_settings, check
 from fixtures.snapshots import import_snapshot
 from fixtures.subjects import identity, run_body

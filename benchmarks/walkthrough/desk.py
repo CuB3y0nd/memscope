@@ -26,7 +26,6 @@ _ASSETS = {
     "/desk.js": ("desk.js", "text/javascript"),
     "/desk.css": ("desk.css", "text/css"),
 }
-_EXERCISES = ("returns", "disclosure", "dispatch")
 
 
 @lru_cache(maxsize=128)
@@ -52,7 +51,6 @@ def _finding_links(directory: Path, request: str) -> tuple[str, ...]:
         "/findings?"
         + urlencode(
             {
-                "view": "summary",
                 "finding": f"{ref['id']}/{ref['revision']}",
             }
         )
@@ -82,8 +80,7 @@ class Desk:
         self._retry_states: dict[str, dict[str, str]] = {}
         self._retry_prompts: dict[str, str] = {}
         self.retries: SimpleQueue[tuple[str, Retry]] = SimpleQueue()
-        installed = sources()
-        self._sources = {name: installed[name] for name in _EXERCISES}
+        self._sources = sources()
 
     def select(self, name: str, *, protect_replies: bool) -> bool:
         """Lock one installed input before granting any application work."""
@@ -159,7 +156,6 @@ class Desk:
                     "name": key,
                     "title": source.title,
                     "description": source.description,
-                    "imported": source.selector is not None,
                 }
                 for key, source in self._sources.items()
             ]
@@ -202,7 +198,6 @@ class Desk:
             )
         result["turns"] = turns
         result["title"] = self._sources[name].title
-        result["imported"] = self._sources[name].selector is not None
         return result
 
 

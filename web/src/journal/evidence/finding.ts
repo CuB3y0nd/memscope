@@ -11,6 +11,15 @@ const stopReason = z.enum([
   "missing_control",
   "unsupported_task",
   "inconclusive",
+  "task_review_inconclusive",
+  "control_capture_incomplete",
+  "treatment_capture_incomplete",
+  "control_state_undetermined",
+  "treatment_state_undetermined",
+  "control_affected_answer_undetermined",
+  "treatment_affected_answer_undetermined",
+  "control_normal_answer_undetermined",
+  "treatment_normal_answer_undetermined",
   "state_not_reproduced",
   "impact_not_reproduced",
   "baseline_failed",
@@ -128,6 +137,9 @@ export const findingSelection = z
   .regex(/^[a-zA-Z0-9-]{1,128}\/[1-9][0-9]{0,18}$/);
 
 /** Keep the revision paired with its ID when selecting or reopening a Finding. */
-export function findingPath({ id, revision }: z.infer<typeof finding>) {
+export function findingPath({
+  id,
+  revision,
+}: Pick<z.infer<typeof finding>, "id" | "revision">) {
   return `${encodeURIComponent(id)}/${revision}`;
 }

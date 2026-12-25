@@ -1,8 +1,8 @@
 //! Call allowance and reauthorization for a single local MCP peer.
 
 use memscope_protocol::investigation::evidence::{
-    InvestigationContext, Publication, ReadLinkedEvidence, ReadPublishedResult, ReadReceipt,
-    StartingField,
+    InvestigationContext, LinkedEvidenceKind as Kind, Publication, ReadLinkedEvidence,
+    ReadPublishedResult, ReadReceipt, StartingField,
 };
 
 use super::{FOLLOWUP_BYTES, INITIAL_BYTES, Investigation, Scope};
@@ -29,18 +29,19 @@ impl Investigation {
                 CheckError::Json(error) => Error::Json(error),
                 _ => Error::NotFound,
             })?;
-        let question = scope
-            .settings
-            .question
-            .clone()
-            .ok_or(Error::InvalidEvidenceRequest)?;
         let mut initial_evidence = Vec::new();
         let mut history = super::ReadHistory::default();
-        for kind in scope.settings.initial_evidence.iter().copied() {
+        for kind in scope.starting_fields() {
             let document = self
                 .journal
                 .recorded_field(&self.finding, &scope, self.cut, kind)
                 .await?;
+            if self.cut.task_result_position.is_some()
+                && matches!(kind, Kind::ModelUse | Kind::TaskInput | Kind::TaskAnswer)
+                && document.is_none()
+            {
+                return Err(Error::NotFound);
+            }
             let passage = history.read(document, None, INITIAL_BYTES)?;
             initial_evidence.push(StartingField { kind, passage });
         }
@@ -61,7 +62,7 @@ impl Investigation {
         self.started = true;
         Ok(InvestigationContext {
             finding: self.finding.clone(),
-            question,
+            question: scope.question()?,
             requirement: explanation.statement,
             checked_at: scope.result.checked_at.clone(),
             through: self.cut.through,

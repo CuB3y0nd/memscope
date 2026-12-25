@@ -21,6 +21,7 @@ from agents import (
 )
 from agents.lifecycle import RunHooksBase
 from agents.run_config import CallModelData, ModelInputData
+from memscope import BusinessTime, MemScope, Origin
 from openai import AsyncOpenAI
 
 from benchmark_agent.ingestion import ingest
@@ -45,7 +46,6 @@ from benchmark_agent.protocol import (
     Request,
     TaskRequest,
 )
-from memscope import BusinessTime, MemScope, Origin
 
 if TYPE_CHECKING:
     from agents import TResponseInputItem

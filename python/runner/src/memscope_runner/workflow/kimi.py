@@ -17,6 +17,7 @@ from memscope_runner.worker import WORKER
 
 _MAX_EVENT_BYTES = 2 * 1024 * 1024
 _MAX_WIRE_BYTES = 2 * 1024 * 1024
+_MAX_INVESTIGATION_STEPS = 32
 _ROOT = Path(__file__).resolve().parents[5]
 _CONFIG = _ROOT / "deploy/analyst/kimi.toml"
 _REVIEW_AGENT = _ROOT / "deploy/analyst/kimi-agent.md"
@@ -50,12 +51,15 @@ def _validate_config(config: Path) -> None:
         parsed = tomllib.loads(config.read_text(encoding="utf-8"))
         tools = record(parsed["tools"])
         enabled = tools["enabled"]
+        steps = record(parsed["loop_control"])["max_steps_per_turn"]
     except (OSError, KeyError, tomllib.TOMLDecodeError) as error:
         raise ValueError(
             "Kimi Code global tool allowlist is unavailable"
         ) from error
     if enabled != ["mcp__memscope__*"]:
         raise ValueError("Kimi Code global tool allowlist is not restricted")
+    if steps != _MAX_INVESTIGATION_STEPS:
+        raise ValueError("Kimi Code investigation step limit is not bounded")
     checked = subprocess.run(
         ["kimi", "doctor", "config", str(config)],
         stdout=subprocess.PIPE,
@@ -126,7 +130,8 @@ def _invoke(
             )
         environment["KIMI_MODEL_THINKING_EFFORT"] = reasoning
         events = root / "events.jsonl"
-        with events.open("wb") as output:
+        diagnostics = root / "stderr.log"
+        with events.open("wb") as output, diagnostics.open("wb") as errors:
             call = subprocess.run(
                 [
                     "kimi",
@@ -142,12 +147,18 @@ def _invoke(
                 cwd=root / "work",
                 env=environment,
                 stdout=output,
-                stderr=subprocess.DEVNULL,
+                stderr=errors,
                 check=False,
                 timeout=timeout,
             )
         if call.returncode:
-            raise ValueError("The dedicated Kimi Code turn failed")
+            with diagnostics.open("rb") as data:
+                detail = data.read(4097).decode("utf-8", errors="replace")
+            if len(detail) > 4096:
+                detail = detail[:4096] + "…"
+            raise ValueError(
+                f"The dedicated Kimi Code turn failed: {detail.strip()}"
+            )
         with events.open("rb") as data:
             captured = data.read(_MAX_EVENT_BYTES + 1)
         if len(captured) > _MAX_EVENT_BYTES:
@@ -323,7 +334,7 @@ def _investigation_tools(events: bytes) -> list[str]:
         not calls
         or calls[0] != "investigation_context"
         or "submit_hypothesis" not in calls
-        or len(calls) > 32
+        or len(calls) > _MAX_INVESTIGATION_STEPS
     ):
         raise ValueError(
             "Kimi Code did not complete the admitted investigation"

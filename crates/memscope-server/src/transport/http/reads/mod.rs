@@ -3,6 +3,7 @@
 mod activity;
 mod findings;
 mod memories;
+mod overview;
 
 use axum::extract::{Path, State};
 use axum::middleware;
@@ -24,6 +25,7 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .merge(findings::routes())
         .merge(activity::routes())
         .merge(memories::routes())
+        .merge(overview::routes())
         .route_layer(middleware::from_fn_with_state(
             access,
             session::authorize_browser_read,

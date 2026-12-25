@@ -1,53 +1,56 @@
+import * as Tabs from "@radix-ui/react-tabs";
 import type {
   ComparedAnswers,
   ExperimentReport,
+  ExperimentCheck,
 } from "../../journal/evidence/experiment";
 import { RepairDecision } from "./decision";
 import { RepairApplication } from "./application";
-import { ComparisonChecks } from "./checks";
-import { MemoryChange } from "./memory-change";
+import { CheckOutcome, ComparisonChecks } from "./checks";
+import { RecordedMarkdown } from "../../evidence/markdown";
+import { MemoryChange } from "../../evidence/memory-change";
 
 type VerifiedRecovery = NonNullable<ExperimentReport["recovery"]>;
 
-/** Render a model's paired emphasis as text. Keep the exact original
- * punctuation in the DOM for evidence checks. Never interpret links or HTML.
- */
-function Answer({ text }: { text: string }) {
-  return (
-    <dd>
-      {text.split(/(\*\*[^*\r\n]+\*\*)/u).map((part, index) =>
-        index % 2 === 0 ? (
-          part
-        ) : (
-          <strong key={index}>
-            <span hidden>**</span>
-            {part.slice(2, -2)}
-            <span hidden>**</span>
-          </strong>
-        ),
-      )}
-    </dd>
-  );
-}
-
-function Answers({ evidence }: { evidence: ComparedAnswers }) {
+function Answers({
+  evidence,
+  before,
+  after,
+}: {
+  evidence: ComparedAnswers;
+  before: ExperimentCheck | null | undefined;
+  after: ExperimentCheck | null | undefined;
+}) {
   const sameAnswer = evidence.original === evidence.corrected;
   return (
-    <dl className="comparison-answers">
+    <dl className="comparison-answers" data-paired={!sameAnswer}>
       {sameAnswer ? (
         <div>
-          <dt>Answer in both copies</dt>
-          <Answer text={evidence.original} />
+          <dt>
+            Answer in Both Copies
+            {before?.actual === after?.actual && <CheckOutcome check={after} />}
+          </dt>
+          <dd>
+            <RecordedMarkdown text={evidence.original} />
+          </dd>
         </div>
       ) : (
         <>
           <div>
-            <dt>With the original memory</dt>
-            <Answer text={evidence.original} />
+            <dt>
+              Original Copy <CheckOutcome check={before} original />
+            </dt>
+            <dd>
+              <RecordedMarkdown text={evidence.original} />
+            </dd>
           </div>
           <div>
-            <dt>With the replacement</dt>
-            <Answer text={evidence.corrected} />
+            <dt>
+              With the Edit <CheckOutcome check={after} />
+            </dt>
+            <dd>
+              <RecordedMarkdown text={evidence.corrected} />
+            </dd>
           </div>
         </>
       )}
@@ -76,12 +79,9 @@ export function Recovery({
       aria-label="Verified memory replacement"
       id={verification}
     >
-      {report.repair_approval && (
-        <RepairApplication approval={report.repair_approval} />
-      )}
       <section className="min-w-0 space-y-3" aria-label="Memory change">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3>What changed</h3>
+          <h3>Tested Memory Change</h3>
           {offer?.declined ? (
             <span className="text-muted">Change declined</span>
           ) : offer ? (
@@ -100,22 +100,45 @@ export function Recovery({
           Only this memory changed between the two isolated copies.
         </p>
       </section>
-      <section className="comparison-tasks" aria-label="Affected tasks">
-        <h3>How the answers changed</h3>
-        <section className="comparison-task">
-          <h4>{affected.task}</h4>
-          <Answers evidence={affected} />
-          <details className="comparison-details">
-            <summary>Normal task passed in both copies</summary>
-            <p className="mt-3 font-medium wrap-anywhere">{normal.task}</p>
-            <Answers evidence={normal} />
-          </details>
-          <details className="comparison-details">
-            <summary>Independent checks</summary>
+      <section
+        className="comparison-tasks"
+        aria-label="Task answers and checks"
+      >
+        <Tabs.Root defaultValue="affected" className="detail-tabs">
+          <Tabs.List aria-label="Experiment Results">
+            <Tabs.Trigger value="affected">Affected Task</Tabs.Trigger>
+            <Tabs.Trigger value="normal">Normal Task</Tabs.Trigger>
+            <Tabs.Trigger value="checks">Independent Checks</Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="affected">
+            <h3 className="mb-2">Answers to the Same Question</h3>
+            <section className="comparison-task" aria-label="Affected task">
+              <h4>{affected.task}</h4>
+              <Answers
+                evidence={affected}
+                before={report.control?.behavior}
+                after={report.treatment?.behavior}
+              />
+            </section>
+          </Tabs.Content>
+          <Tabs.Content value="normal">
+            <section className="comparison-task" aria-label="Normal task">
+              <h4>{normal.task}</h4>
+              <Answers
+                evidence={normal}
+                before={report.control?.regression}
+                after={report.treatment?.regression}
+              />
+            </section>
+          </Tabs.Content>
+          <Tabs.Content value="checks">
             <ComparisonChecks report={report} />
-          </details>
-        </section>
+          </Tabs.Content>
+        </Tabs.Root>
       </section>
+      {report.repair_approval && (
+        <RepairApplication approval={report.repair_approval} />
+      )}
       {offer && !offer.declined && (
         <RepairDecision
           id={decision}

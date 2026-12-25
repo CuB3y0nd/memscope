@@ -12,7 +12,7 @@ Establishing its effect on an answer requires separate evidence.
 | --- | --- |
 | Inspect or review a write | Open the **Review queue** from **Overview**, or pick a write in **Traces** → **Memory activity**. The [walkthrough](../benchmarks/walkthrough/README.md) starts with an empty Journal. |
 | Choose a question, queue future writes or stop a check | Use **Trigger** in the Workbench. Approval applies to one source and one version of the settings. |
-| Explain the fault or inspect a tested change | Open the Finding, follow its evidence and select **Verification**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. It has no repair authority. |
+| Explain the fault or inspect a tested change | Open the Finding and follow **Memory trace** or **View comparison**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. Repair authorization remains separate. |
 | Deploy an instance, handle withheld labels or authorize a native write | The owner prepares the deployment and independent evidence outside the Target. In an enrolled exercise only the browser session can approve that exact edit. The browser receives neither database credentials nor an execution grant. |
 
 ## Before you begin
@@ -75,8 +75,9 @@ approved criterion to the full ordered collection and reference.
 
 To approve an independent check, follow these steps.
 
-1. Open **Trigger** and select **New check**.
-2. Select the preset and registered source. Enter a descriptive **Check name**.
+1. Open **Trigger** and select **New check** to open the editor.
+2. Choose a **Preset** and enter a descriptive **Check name**. The editor binds
+   the check to the registered source for that preset or the selected observation.
    Keep the proposed question or edit it where the preset permits. Task
    completion has a fixed condition.
 3. Under **Queue a check**, select **When I select a recording** for a
@@ -85,17 +86,15 @@ To approve an independent check, follow these steps.
 4. If the preset requires a reference, decide whether you can approve a
    personal statement or an explicitly empty reference. Enable each option
    only when the underlying requirement permits it.
-5. Expand **Preview on recorded evidence**, select an observation, and
-   select **Preview check**. Inspect the evidence owners, order, text size,
-   review demand, and gaps. Preview reads the Journal without registering a
-   check or contacting a reviewer.
-6. For Memory integrity, choose when to **Prepare an investigation** and
-   which evidence to disclose initially. Review the investigation question
+5. For Memory integrity, select **Initial evidence for the Analyst** and
+   choose when to **Prepare an investigation**. Review the investigation question
    separately from the check question. The Analyst can start with the stored
    version, a reviewed source message, or a verified model use. A missing
-   relationship remains a gap. Preparation leaves model dispatch and repair
-   subject to separate authorization.
-7. Select **Approve check**. Confirm that the saved question, source, and
+   relationship remains a gap. These choices supplement the finding and any
+   published review. An investigation focused on a recorded answer also
+   includes the associated question, verified model use, and answer. Preparation
+   leaves model dispatch and repair subject to separate authorization.
+6. Select **Approve check**. Confirm that the saved question, source, and
    triggers match the intended scope.
 
 **Selected** registers only the observations you or an approved plan select.
@@ -103,7 +102,10 @@ To approve an independent check, follow these steps.
 approval. It processes matching commits in bounded transactions and resumes
 from saved progress after a restart. Registration alone runs no model.
 
-Choose **Edit check** and **Approve revision** to change the settings.
+Open a check from **Approved checks**. Choose **Edit check** and **Approve
+revision** to change the settings.
+Use **Outstanding checks** to open pending or inconclusive checks and inspect
+the evidence for a specific recording.
 Replacement closes the earlier admission interval at the same position where
 the next one starts. **Disable check** stops new work. Earlier results retain
 their original approval and evidence boundary. If another operator already
@@ -130,19 +132,28 @@ changed the approval, reopen the current revision before editing.
 [REPLAY](../benchmarks/walkthrough/README.md) registers a continuous
 source check before intake. The owner enrolls only that approval for
 subscription work. A new question, source or mode needs a fresh enrollment.
-**Setup → Operations** controls spending. Pausing paid work leaves
+An enrolled check can still leave investigation preparation to the
+operator. Completing the independent check then leaves the Finding ready
+to inspect without choosing an investigation scope.
+**Settings → Operations** controls spending. Pausing paid work leaves
 observation and check registration available.
 
 The worker groups up to eight pending writes under the same approved check.
-It can drain sooner when the oldest job has waited 30 seconds or the
+It can drain sooner when the oldest job has waited three seconds or the
 input closes. It shares identical ordered input once and keeps a distinct
-decision for each write. Empty slots do not renumber other sources.
-An observation date can explain a relative reference. By itself it
-cannot witness an assertion. A violation needs two unambiguous excerpts.
-A reviewer must distinguish material changes from benign paraphrases
-and show how the two excerpts support different answers to one concrete
-question. If the source leaves the relevant distinction open, the
-worker records an inconclusive result.
+result for each write. Within a batch, the reviewer judges an identical
+claim and ordered evidence once. Each registered job still receives
+its own evidence-bound result. Empty slots do not renumber other sources.
+An observation date can resolve a relative reference in the source.
+It cannot establish the date of an event mentioned without a time link.
+A reviewer accepts inferences supported at the precision the write
+claims. A violation needs two unambiguous excerpts that support different
+answers to a plausible operational question. Interpret terms in their
+recorded context before deciding the source is ambiguous. When the source
+does not establish an answer, a more specific assertion is material if an
+applicable requirement in the recorded evidence or custom check makes the
+uncertainty matter. The worker verifies that citation before publishing a
+Finding and records an inconclusive result when the evidence is insufficient.
 
 Use the same runtime review instructions across cases. Benchmark answer
 keys, worked examples drawn from a case, and expected verdicts belong in
@@ -158,6 +169,9 @@ The normal task must ask about a separate fact with verbatim support in
 both the source and the original memory. The worker checks both citations
 before admitting the pair. A rejection with feedback permits one revision
 and a fresh independent review. Only an accepted pair can start a comparison.
+Answer criteria require the facts needed to respond to each question. An
+unsupported claim fails if the answer makes it. An explicit denial or caveat
+is required only when it is needed to answer the question.
 
 ## Independent input revisions
 
@@ -296,8 +310,10 @@ rechecks the exact relationship under the active approval and keeps the
 earlier result. For a Selected check, select the subject again after new
 evidence arrives. An unchanged selection and evidence reuse the same attempt.
 
-Use **Trigger** to inspect pending reviews and unresolved gaps. Open
-**Usage and limits** for reported costs and the local allowance. Preview
-byte counts describe text demand. Actual token counts and charges come from
-usage receipts. For the HTTP fields and failure codes, see the
+Use **Trigger** to inspect pending reviews and unresolved gaps. An
+inconclusive row previews the recorded subject when it is readable, so
+multiple results from one check can be told apart. **See gaps** opens the
+check result. Open **Usage and limits** for reported costs and the local
+allowance. Preview byte counts describe text demand. Actual token counts
+and charges come from usage receipts. For HTTP fields and failure codes, see the
 [Journal check contract](journal-contract.md#prepare-and-run-a-check).

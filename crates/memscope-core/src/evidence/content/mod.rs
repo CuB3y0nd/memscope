@@ -7,6 +7,7 @@ use memscope_protocol::evidence::{ContentField, EventRef};
 use memscope_protocol::observation::{CapturedText, ObservationEvent, OperationInputs};
 use memscope_protocol::observation::{OperationName, OperationStatus};
 use serde::Serialize;
+use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgExecutor};
 
@@ -56,6 +57,20 @@ pub(crate) async fn task_output(
     subject: &EventRef,
     maximum_bytes: i64,
 ) -> Result<Option<String>, sqlx::Error> {
+    Ok(task_output_value(tx, subject, maximum_bytes)
+        .await?
+        .and_then(|value| match value {
+            Value::String(text) => Some(text),
+            _ => None,
+        }))
+}
+
+/// Decode a verified attached JSON output for an already authorized result.
+pub(crate) async fn task_output_value(
+    tx: &mut PgConnection,
+    subject: &EventRef,
+    maximum_bytes: i64,
+) -> Result<Option<Value>, sqlx::Error> {
     let bytes: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT body.bytes
          FROM content_refs reference

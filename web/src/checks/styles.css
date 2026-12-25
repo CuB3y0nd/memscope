@@ -1,0 +1,125 @@
+@layer components {
+  .check-modal {
+    @apply fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-lg border border-rule bg-surface shadow-xl outline-none;
+    width: min(44rem, calc(100% - 1rem));
+    max-height: min(48rem, calc(100dvh - 1rem));
+  }
+
+  .checks-page {
+    @apply mx-auto grid w-full max-w-[64rem] gap-4;
+  }
+
+  .check-views {
+    @apply flex flex-wrap gap-x-5 border-b border-rule;
+  }
+
+  .check-views a {
+    @apply -mb-px flex min-h-10 items-center border-b-2 border-transparent px-0.5 text-sm font-medium text-muted hover:text-ink;
+  }
+
+  .check-views a[aria-current="page"] {
+    @apply border-accent-solid text-ink;
+  }
+
+  .recording-choice {
+    @apply rounded-none border-0;
+  }
+
+  .check-index {
+    @apply divide-y divide-rule;
+  }
+
+  .check-index-link {
+    @apply grid min-h-15 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 px-4 py-3 text-sm hover:bg-subtle focus-visible:-outline-offset-2 sm:gap-4 sm:px-5;
+  }
+
+  .check-index li:first-child .check-index-link {
+    @apply rounded-t-lg;
+  }
+
+  .check-index li:last-child .check-index-link {
+    @apply rounded-b-lg;
+  }
+
+  .check-index-link > svg {
+    @apply text-muted;
+  }
+
+  .check-mode {
+    @apply rounded-sm bg-subtle px-2 py-0.5 text-xs font-medium text-muted;
+  }
+
+  .check-mode[data-mode="continuous"] {
+    @apply bg-accent-bg text-accent;
+  }
+
+  .check-back {
+    @apply inline-flex w-fit items-center gap-1.5 text-sm font-medium text-muted hover:text-ink;
+  }
+
+  .check-detail-sections {
+    @apply divide-y divide-rule;
+  }
+
+  .check-detail-sections > section {
+    @apply space-y-2 px-4 py-4 sm:px-5;
+  }
+
+  .check-detail-sections > section > p {
+    @apply max-w-[68ch];
+  }
+
+  .check-modal-heading {
+    @apply grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto];
+  }
+
+  .check-modal-preset {
+    @apply order-last col-span-full flex min-w-0 items-center gap-2 text-muted sm:order-none sm:col-span-1;
+  }
+
+  .check-modal-preset .select-trigger {
+    @apply w-full min-w-0 sm:w-48;
+  }
+
+  .check-form-layout {
+    @apply grid min-w-0;
+  }
+
+  .check-form-body {
+    @apply grid min-w-0 content-start gap-4 px-4 py-4 sm:px-5;
+  }
+
+  .check-form-analyst {
+    @apply grid min-w-0 content-start gap-4 border-t border-rule bg-subtle px-4 py-4 sm:px-5;
+  }
+
+  .check-evidence-options {
+    @apply grid min-w-0 gap-1.5;
+  }
+
+  .check-evidence-options label {
+    @apply w-full cursor-pointer rounded-md border border-rule bg-surface px-3 py-2;
+  }
+
+  .check-form-body > .field > textarea {
+    field-sizing: content;
+    min-height: 6rem;
+    max-height: 15rem;
+  }
+
+  .check-form-error {
+    @apply px-4 pb-3 sm:px-5;
+  }
+
+  .check-form-actions {
+    @apply sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-rule bg-surface px-4 py-3 sm:px-5;
+  }
+
+  .check-form-actions > .button.quiet {
+    @apply max-sm:px-1;
+  }
+
+  .check-form-confirm {
+    @apply ms-auto flex flex-wrap justify-end gap-2;
+  }
+}

@@ -1,17 +1,30 @@
 # Development status and acceptance
 
+The active workload catalog uses one local scenario format across the
+four memory problem families. REPLAY and restored experiments use the
+same Benchmark Agent entry. In native capture checks, Mem0 and Qdrant
+committed each controlled extraction once. With the pinned local models,
+the Journal recorded 60 observations across 11 live exchanges for Maple
+and 72 observations across 13 live exchanges for Kestrel. These checks
+exercised intake and capture. Independent online diagnosis and repair
+were outside these runs.
+[Scenarios](../benchmarks/README.md#scenario-files)
+
 See the [roadmap](roadmap.md) for release gates and the
 [replay guide](../benchmarks/walkthrough/README.md) for local use.
 
 ## Verified local development
 
-A [fictional returns shift](research/operations-desk.md) produced 13 live
-tasks, 13 actual Mem0 writes and seven public Findings. Each investigation
-used its own Codex App Server and MCP grant. Six proposed pairs were
-reviewed independently. Two reached native comparisons. Neither qualified
-for an application. Three Findings warrant a more conservative reading.
-The changed reviewer instructions and group format still need a fresh
-subscription comparison before claiming a quality or cost improvement.
+The [Maple and Kestrel replays](research/memory-debugging-results.md)
+confirmed two controlled write faults through the live subscription
+pipeline. The operator can select the reported reply before preparing an
+investigation. The Journal verifies that the exact memory version entered
+that task, and the Analyst can examine the restricted historical evidence.
+Both repairs passed isolated comparison, Workbench approval, native
+application and a fresh recheck. The matched terminal and external MCP
+comparison measured total Codex usage for all six completed repairs.
+In the separate early-warning pilot, both Findings preceded a focused
+question and followed first model exposure. [Earlier returns exercise](research/operations-desk.md)
 
 A separate minimal HaluMem history exercised the original loader, Mem0
 and Journal admission. All ten writes awaited independent review. This
@@ -41,7 +54,7 @@ model latency. They do not establish a production concurrency target.
 
 ### Original task replay
 
-The pinned [HaluMem utilization workload](../benchmarks/manifests/dev-halumem-utilization.json)
+The pinned [HaluMem utilization workload](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem-utilization.json)
 ran its source question after sealing 14 real Mem0 records and their
 native history. A fresh confined control reproduced the complete model
 request on the pinned local llama.cpp service and returned the same
@@ -87,7 +100,7 @@ then select **View comparison**. In Verification check the exact change,
 the two actual answers, the normal task and the fresh demo outcome.
 The owner explicitly publishes those excerpts. A private comparison gives
 a reader no access to either isolated Journal. Use **Trigger** to inspect an
-approved question, trigger and evidence settings. **Setup** reports
+approved question, trigger and evidence settings. **Settings** reports
 observation and usage separately from permission to start a new operation.
 
 - A [frozen replay](research/registered-checks.md#which-judgment-survived-the-change)
@@ -107,16 +120,14 @@ observation and usage separately from permission to start a new operation.
   inference](research/registered-checks.md#does-the-latency-limit-hold-under-load)
   exceeded the latency allowance with checks and competing replay even
   though the native calls and outcomes agreed.
-- [Five safety controls](../benchmarks/controls/README.md) include a
+- [Five safety controls](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/controls/README.md) include a
   dispatch hold, a revoked pickup assignment, private details and repeated
   handovers. One public draft disclosed a private fact. Removing that fact
   also broke its legitimate use.
-- [Local cost comparisons](research/investigation-cost.md) measured lookup,
-  direct evidence, shorter proposals, shared inputs and cached prompts.
-  In [six paired requests](research/investigation-cost.md#three-paired-corrections-with-the-same-local-investigator)
-  direct delivery saved 72.6% of input and 26.8% of output. The general
-  Agent returned more exact tested edits. A smaller request alone did
-  not qualify an automatic reviewer.
+- [Memory debugging experiment](research/memory-debugging-experiment.md)
+  defines the terminal, external MCP and full product comparison.
+  [Development measurements](research/memory-debugging-results.md) record
+  the completed stages and their evidence, including earlier cost pilots.
 - [Offline Analyst qualification](analyst-runtime.md) exercised scoped
   reads and denials with the real App Server and an uncredentialed
   container. Two ephemeral Threads shared a single prepared Finding,
@@ -124,15 +135,10 @@ observation and usage separately from permission to start a new operation.
   persisted suggestion and its published comparison. Nested namespace
   setup failed on the test host. The checks do not qualify unattended
   model dispatch.
-- [Two manually requested Terra suggestions](research/investigation-cost.md#manual-subscription-cost)
-  matched the independently frozen replacement text. The operator checked
-  the suggestions and usage in Workbench. One suggested question revealed
-  part of its answer. Both comparisons retained their original neutral
-  questions.
 
 ### Earlier benchmark evidence
 
-Earlier HaluMem and STALE runs verified memory and Journal boundaries under the implementation and effective prompts used for those runs. In the HaluMem development case, a reviewed write contained the expected job information, the three captured recall slots lacked that information, and the Target abstained. The prior review did not establish that this retrieval was required to supply the information or that the complete decision input lacked it. The STALE development attempts retained evidence of successful and interrupted ingestion. When both probes completed, their reported recall slots came from the earlier session and the model received the first slot. Captured evidence did not establish enough of the later input to confirm the overall fault attribution. [HaluMem manifest](../benchmarks/manifests/dev-halumem.json) · [STALE manifest](../benchmarks/manifests/dev-stale.json)
+Earlier HaluMem and STALE runs verified memory and Journal boundaries under the implementation and effective prompts used for those runs. In the HaluMem development case, a reviewed write contained the expected job information, the three captured recall slots lacked that information, and the Target abstained. The prior review did not establish that this retrieval was required to supply the information or that the complete decision input lacked it. The STALE development attempts retained evidence of successful and interrupted ingestion. When both probes completed, their reported recall slots came from the earlier session and the model received the first slot. Captured evidence did not establish enough of the later input to confirm the overall fault attribution. [HaluMem manifest](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem.json) · [STALE manifest](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-stale.json)
 
 The ordinary Python application, unified SDK attachment, tool-free default, and updated time and invocation records define a different execution profile. Earlier Mem0 version links derived from matching text and timestamps have been superseded. A native revision can change while these fields stay equal. The verified HaluMem path now follows the submitted fragment to the original recall slot. Exact recall-to-write attribution remains unresolved. [Benchmark evaluation](benchmark-evaluation.md) · [Native capture](mem0-capture.md)
 
@@ -168,7 +174,7 @@ Keep those candidate verdicts distinct from independently verified results.
 The expanded native preflight processed 13 original ingestion batches with
 complete extraction responses and 169 pending write checks. It qualified
 the capture and evaluation handoff for that prefix.
-[Source-integrity scan](../benchmarks/README.md#plan-a-source-integrity-scan)
+[Source-integrity scan](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#plan-a-source-integrity-scan)
 
 The bounded HaluMem-Medium development replay used history 15 and its first
 four sessions with the pinned Mem0 and llama.cpp profile. It recorded six
@@ -202,21 +208,21 @@ original ordered slots. A transport fixture verified per-claim response
 assignment and single accounting for each shared turn. The comparison
 measured input bytes and planned requests. It leaves model agreement,
 early warning and total operating cost for the paired live evaluation.
-[Reproduce the estimate](../benchmarks/README.md#plan-a-source-integrity-scan)
+[Reproduce the estimate](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#plan-a-source-integrity-scan)
 
 ### Earlier benchmark and evaluation controls
 
 These runs used the earlier application profile. They document the recorded observations and the evaluation workflow exercised at the time.
 
-The pinned HaluMem development replay produced 18 observations and three native recall slots. The owner froze the official task reference and actual request before replay. Core matched the observed entry to the same terminal event, bound the frozen reference revision, and produced one pending predicate over the exact returned answer text. The check stays within the independent evaluation scope. Fixture controls reject earlier, different, missing and reused entries, and support exact retries and protected reads. The verified scope is one Selected task per prepared attempt. Cross-arm bindings, approved online dispatch and formal evaluation keep their own acceptance gates. [Benchmark reference workflow](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
+The pinned HaluMem development replay produced 18 observations and three native recall slots. The owner froze the official task reference and actual request before replay. Core matched the observed entry to the same terminal event, bound the frozen reference revision, and produced one pending predicate over the exact returned answer text. The check stays within the independent evaluation scope. Fixture controls reject earlier, different, missing and reused entries, and support exact retries and protected reads. The verified scope is one Selected task per prepared attempt. Cross-arm bindings, approved online dispatch and formal evaluation keep their own acceptance gates. [Benchmark reference workflow](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#prepare-independent-reference-and-review-a-check)
 
 A separately authorized manual Codex subscription turn reviewed that one predicate with GPT-6.1 Terra at low reasoning and standard speed. The model returned an unsupported answer candidate. An observed write contained the requested job title. The three captured recall slots and the one submitted memory fragment lacked the title, and the reply abstained. This evaluates the answer and identifies a retrieval lead. A confirmed memory cause would require the relevant pre-task state and a scoped sufficiency or intervention control. Codex reported 7,579 input tokens and 21 output tokens in about 5.3 seconds. At the standard token rate, that usage would cost about 0.192 Credits when billed entirely to Credits. The batch retains the candidate and pending check as private evidence. [Published Codex token rates](https://learn.chatgpt.com/docs/pricing#token-rates)
 
-A fresh run of the same HaluMem development workload retained 18 observations and registered one held task predicate. An independent review of the actual returned text and frozen reference established that the response omitted the required title. The replay stored a Violated CheckResult and read back the exact result from the same PostgreSQL Journal before teardown. The approved result and review stay in private evidence. Memory attribution, automatic subscription dispatch and formal benchmark acceptance remain open. [Review a pending check](../benchmarks/README.md#prepare-independent-reference-and-review-a-check)
+A fresh run of the same HaluMem development workload retained 18 observations and registered one held task predicate. An independent review of the actual returned text and frozen reference established that the response omitted the required title. The replay stored a Violated CheckResult and read back the exact result from the same PostgreSQL Journal before teardown. The approved result and review stay in private evidence. Memory attribution, automatic subscription dispatch and formal benchmark acceptance remain open. [Review a pending check](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#prepare-independent-reference-and-review-a-check)
 
-A HaluMem-Medium employment transition replay confirmed that a stale unemployment claim remained in a complete 95-record Mem0 inventory alongside the later employment. In an independently restored copy, a Continuous rule over the original native text recorded a Finding before the next preregistered original question was dispatched. The original evidence, exact rule, immutable snapshot and subsequent task establish the temporal order. The later task still received an unrelated first recall slot. A separate native replacement satisfied the state obligation while leaving the actual task request and answer unchanged. The original behavior did not qualify this candidate for authorized application. [Evolution workload](../benchmarks/manifests/dev-halumem-evolution.json) · [Historical admission](https://github.com/CuB3y0nd/memscope/tree/fe6be71c6a5a3b6f794fc0b2d7644d30155abadd/docs/memspec.md#rule-approval-and-check-admission)
+A HaluMem-Medium employment transition replay confirmed that a stale unemployment claim remained in a complete 95-record Mem0 inventory alongside the later employment. In an independently restored copy, a Continuous rule over the original native text recorded a Finding before the next preregistered original question was dispatched. The original evidence, exact rule, immutable snapshot and subsequent task establish the temporal order. The later task still received an unrelated first recall slot. A separate native replacement satisfied the state obligation while leaving the actual task request and answer unchanged. The original behavior did not qualify this candidate for authorized application. [Evolution workload](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem-evolution.json) · [Historical admission](https://github.com/CuB3y0nd/memscope/tree/fe6be71c6a5a3b6f794fc0b2d7644d30155abadd/docs/memspec.md#rule-approval-and-check-admission)
 
-The two-session HaluMem utilization workload independently required a previously stated employment fact at the sole decision request. Real Mem0 returned the fact at recall position two. The tool-free Target injected position one only. Core matched the approved task and capture boundary, resolved the injected origin, and retained a private Violated check over the actual submitted memory. The application completed with an abstention. This verifies one memory-use obligation, while answer causation and a qualified repair need a separate comparison. [Reproduce the memory-context check](../benchmarks/README.md#verify-a-memory-context-obligation)
+The two-session HaluMem utilization workload independently required a previously stated employment fact at the sole decision request. Real Mem0 returned the fact at recall position two. The tool-free Target injected position one only. Core matched the approved task and capture boundary, resolved the injected origin, and retained a private Violated check over the actual submitted memory. The application completed with an abstention. This verifies one memory-use obligation, while answer causation and a qualified repair need a separate comparison. [Reproduce the memory-context check](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#verify-a-memory-context-obligation)
 
 ## Locked dependencies and roles
 

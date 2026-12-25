@@ -33,7 +33,7 @@ The [larger inventory](field-mapping.md#counting-mechanisms-without-counting-var
 has 16 questions because it also includes application-specific controls.
 The two studies overlap. Neither is a sample of production incidence.
 
-[HaluMem-Medium](../../benchmarks/manifests/dev-halumem.json) uses one-based
+[HaluMem-Medium](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem.json) uses one-based
 file, session and question positions. For writes, positions inside an
 extraction count only its new messages, from one. For a split session,
 the next batch begins at one again. A position cited below came from the
@@ -66,8 +66,8 @@ flagged the change, but the stronger interpretation is contestable.
 
 See the [recorded cases and limits](memory-evidence.md#cases-to-keep-distinct),
 [earlier study](https://github.com/CuB3y0nd/memscope/blob/95f7d2ea94c55240ca274479f53fe995344ed86c/docs/experiments/verification.md),
-[state selectors](../../benchmarks/manifests/dev-halumem-evolution.json),
-[task selector](../../benchmarks/manifests/dev-halumem-utilization.json),
+[state selectors](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem-evolution.json),
+[task selector](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem-utilization.json),
 [draft control](security-benchmark-evidence.md#what-the-local-case-establishes)
 and [feedback controls](targeted-replay.md#what-repeated-writeback-changed).
 The manifests pin inputs. They do not guarantee the same native result.

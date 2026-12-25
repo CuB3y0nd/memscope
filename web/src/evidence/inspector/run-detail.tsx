@@ -1,3 +1,4 @@
+import { Disclosure } from "../../ui/disclosure";
 import type { RunEvidence } from "../../journal/evidence/run";
 import {
   capturedEvent,
@@ -12,6 +13,7 @@ import {
 } from "./content";
 import { TaskInput } from "./task-input";
 import { EvidenceLink } from "../links";
+import { EvidenceTrail } from "../trail";
 import { RunCheckButton } from "../../checks/run/selection";
 import { NativeRecall } from "./run/recall";
 
@@ -26,9 +28,6 @@ export function RunDetail({ run }: { run: RunEvidence }) {
   const { date, instant, timezone } = run.start?.business_time ?? {};
   return (
     <div className="detail-stack">
-      <section>
-        <h3>Recorded run</h3>
-      </section>
       <section>
         <h4>Task started</h4>
         {run.start === null ? (
@@ -98,21 +97,29 @@ export function RunDetail({ run }: { run: RunEvidence }) {
                         role="group"
                         aria-label="Verified recall-to-context relation"
                       >
-                        <EvidenceLink
-                          reference={capturedEvent(
-                            origin.source_id,
-                            origin.event_id,
-                          )}
-                        >
-                          Recall position {origin.position + 1}
-                        </EvidenceLink>
-                        {origin.version_id && (
-                          <EvidenceLink
-                            reference={capturedMemory(origin.version_id)}
-                          >
-                            Open submitted version
-                          </EvidenceLink>
-                        )}
+                        <EvidenceTrail
+                          label="How this memory reached the model"
+                          steps={[
+                            ...(origin.version_id
+                              ? [
+                                  {
+                                    label: "Open submitted version",
+                                    reference: capturedMemory(
+                                      origin.version_id,
+                                    ),
+                                  },
+                                ]
+                              : []),
+                            {
+                              label: `Recall position ${String(origin.position + 1)}`,
+                              reference: capturedEvent(
+                                origin.source_id,
+                                origin.event_id,
+                              ),
+                            },
+                            { label: "Sent to the model", state: "selected" },
+                          ]}
+                        />
                       </div>
                     ) : (
                       <Unknown key={originIndex}>
@@ -125,13 +132,12 @@ export function RunDetail({ run }: { run: RunEvidence }) {
               <EvidenceLink reference={capturedEvent(source, context.event_id)}>
                 Open submitted context
               </EvidenceLink>
-              <details>
-                <summary>Model request and response</summary>
+              <Disclosure label="Model request and response">
                 <h5>Request</h5>
                 <CapturedValue value={context.request} />
                 <h5>Response</h5>
                 <CapturedValue value={context.response} />
-              </details>
+              </Disclosure>
               <ContentFields
                 source={source}
                 event={context.event_id}
@@ -171,8 +177,8 @@ export function RunDetail({ run }: { run: RunEvidence }) {
           )}
         </section>
       )}
-      <section>
-        <h4>Task result</h4>
+      <section className="detail-stack">
+        <h4 className="mb-0">Task result</h4>
         {run.result === null ? (
           <Unknown>The task outcome was not observed.</Unknown>
         ) : (
@@ -188,17 +194,19 @@ export function RunDetail({ run }: { run: RunEvidence }) {
                   : JSON.stringify(run.result.output, null, 2)
               }
             />
-            <EvidenceLink
-              reference={capturedEvent(source, run.result.event_id)}
-            >
-              Open task result event
-            </EvidenceLink>
-            <RunCheckButton
-              entry={{
-                subject: { source_id: source, event_id: run.result.event_id },
-                kind: "task_result",
-              }}
-            />
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+              <EvidenceLink
+                reference={capturedEvent(source, run.result.event_id)}
+              >
+                Open task result event
+              </EvidenceLink>
+              <RunCheckButton
+                entry={{
+                  subject: { source_id: source, event_id: run.result.event_id },
+                  kind: "task_result",
+                }}
+              />
+            </div>
             <ContentFields
               source={source}
               event={run.result.event_id}

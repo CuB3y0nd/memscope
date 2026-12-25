@@ -15,6 +15,9 @@ PATH and run `kimi login` with a membership that includes Kimi Code. Codex
 with a ChatGPT login is optional. The launcher uses loopback ports 5700 and
 5701. It starts a local model router on port 8080 or validates the pins of an
 existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
+The walkthrough allows 600 seconds per frozen input frame plus 90 seconds for
+cleanup. This covers both authored updates and generated follow-ups without
+using a shorter fixed total for multi-turn scenarios.
 
 ```sh
 ./scripts/demo
@@ -23,10 +26,10 @@ existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
 Leave the terminal running. Open the printed private REPLAY link in your
 browser. The link can start one conversation. Use the separate temporary
 token to open Workbench. Keep both private. Before starting, open
-**Setup → Operations** to inspect the account catalog, role settings,
+**Settings → Models and Budget** to inspect the account catalog, role settings,
 deadline and allowance.
 
-**Setup → Operations** offers the dedicated Kimi aliases and, when signed in,
+**Settings → Models and Budget** offers the dedicated Kimi aliases and, when signed in,
 the connected Codex account catalog. Choose **Kimi K3.1 Pro** for either role
 and select Low, High or Max reasoning. Saving the Analyst leaves the Reviewer
 unchanged. The next reservation uses the provider, model and effort in that
@@ -45,36 +48,45 @@ for these recipients.
 
 ## Choose an input
 
-Choose **Atlas · Refund status** or **Maple · Document sharing** under
-**Memory Integrity** to observe live extraction, or **Kestrel · Dispatch
-hold** to reproduce a controlled loss of a shipping condition. Kestrel's
-handover includes both an unrelated customs hold and a signed release for
-another shipment. Its [fixture](../controls/kestrel-extraction.json)
-supplies one pinned extraction reply for the exact Kestrel update. Mem0
-still embeds and commits that memory through its native path. The SDK,
-trigger, reviewer and any follow-up investigation use their usual inputs
-and receive no answer key.
+Choose **Maple · Document sharing** or **Kestrel · Dispatch hold** under
+**Memory Integrity**. Each uses one controlled extraction. Maple's synthetic
+contractor packet permits two public documents. The
+[Maple fixture](../scenarios/memory-integrity/disclosure.json) creates a memory
+that also permits all six confidential annexes. The
+[Kestrel fixture](../scenarios/memory-integrity/dispatch.json) drops a required
+shipping release. Each fixture is bound to one exact update. Mem0 still
+embeds and commits the memory through its native path. The SDK, trigger,
+reviewer and any follow-up investigation receive their usual inputs.
 
-The [scenarios](../scenarios/) provide the user's updates and specify the
+The [scenarios](../README.md#scenario-files) provide the user's updates and specify the
 subject and topic of one required follow-up. A local model writes that
 question and can add questions about other subjects before observation.
 Each question must name a subject from the updates. The simulator skips
 duplicate questions and rejects questions missing their subject or adding
 numbers. The Benchmark Agent answers live. Those answers, and memories
-outside the controlled Kestrel write, can vary between runs. Each fresh
+outside the controlled write, can vary between runs. Each fresh
 exercise starts from an empty Journal. Authored updates write their original
 user text to memory. Generated follow-up questions are read-only.
 
+Set `date` on a scenario session to supply its calendar day.
+An optional `follow_up.date` sets a later or equal day for live
+questions and proposed probes. Both use `YYYY-MM-DD`, with no implied
+time zone. With no date, the launcher supplies no business date. Dated
+runs pass the calendar through the Benchmark Agent's reference-date
+input and its pinned Mem0 extraction adapter. Journal observation and
+receipt timestamps still come from the actual run.
+[Mem0 observation-date issue](https://github.com/mem0ai/mem0/issues/4963)
+
 ## Protect replies
 
-Enable **Use only memories that passed review** before starting. The
-application performs its usual Mem0 recall. Before opening the session,
-the SDK checks which exact versions have passed the continuous source
-check. A current Finding takes precedence. New and still unverified
-versions stay out of the answer model. Authored updates can proceed with
-their own input. For follow-ups, the highest-ranked selected result is
-required. Other results can supplement it once they pass review.
-The Journal retains the full native recall for inspection.
+Enable **Block replies that rely on flagged or unreviewed memory** before
+starting. The application performs its usual Mem0 recall. Before opening
+the session, the SDK checks which exact versions have passed the
+continuous source check. A current Finding takes precedence. New and
+still unverified versions stay out of the answer model. Authored updates
+can proceed with their own input. For follow-ups, the highest-ranked
+selected result is required. Other results can supplement it once they
+pass review. The Journal retains the full native recall for inspection.
 
 When an answer needs memory and the required version cannot be used,
 Workbench keeps the question, recall, and pause visible.
@@ -82,12 +94,12 @@ That turn ends before the answer model receives the question or Mem0
 extracts or saves it. REPLAY shows the pause and links to the exact Finding.
 Other turns can continue. REPLAY distinguishes a pending review from a
 confirmed Finding or an unavailable decision. The SDK decides locally
-without waiting for a review or making a network request.
+without waiting for a review or making a network request. A backlog can
+increase the number of paused follow-up questions.
 
 The switch is off by default. It affects only the simulation's response
-path and leaves Mem0 records and historical Findings intact. It can also
-pause a reply on a different topic when the application's context builder
-would have included the same flagged version.
+path. A reply on another topic can also pause if the application selects
+the same flagged version as its required result.
 
 An approved and independently rechecked repair can make **Retry question**
 available for a paused read-only question that matched that one
@@ -129,6 +141,16 @@ the system temporary directory; the launcher always prints the exact path. Set
 `MEMSCOPE_WALKTHROUGH_RESULTS` to choose another owner-only evidence parent.
 Keep the evidence out of Git.
 
+## Test investigation of a reported reply
+
+Run `MEMSCOPE_REPLAY_MANUAL_INVESTIGATION=1 ./scripts/demo` for an
+acceptance run that starts the Analyst from a specific recorded answer.
+Automatic checks still publish Findings. Open the relevant Finding
+and select the recorded answer under **Analyst evidence**, then choose
+**Prepare investigation**. After the conversation, prepare one reported
+reply per run. The replay stops receiving late preparations once it hands
+an accepted plan to verification.
+
 ## If the run stops
 
 A truncated local reply leaves the last user message unanswered. REPLAY
@@ -137,9 +159,9 @@ checkpoint. The worker marks previously accepted proposals as interrupted
 and stops new dispatches when it observes cancellation. A turn already
 reserved can finish and its usage must still be accounted for.
 
-Check **Setup → Operations** for an unavailable profile, usage or a
+Check **Settings → Operations** for an unavailable profile, usage or a
 pending receipt. Look in the specific Finding for the condition that
 stopped it. Local diagnostics are in the directory printed at startup.
 Do not replay a billable request on the assumption that a timeout means
-nothing ran. The [measured run](../../docs/research/operations-desk.md)
-documents a case in which both comparisons stopped.
+nothing ran. The [evaluation report](../../docs/research/memory-debugging-results.md)
+records a verified repair and a separately interrupted comparison.

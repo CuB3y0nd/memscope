@@ -29,8 +29,7 @@ CREATE VIEW enabled_reviews AS
 SELECT b.approval_id
 FROM review_enrollments g JOIN check_bindings b USING (approval_id)
 WHERE NOT b.private AND b.revoked_at IS NULL AND b.superseded_through IS NULL
-  AND b.continuous_through IS NOT NULL AND b.registered_check = 'source_fidelity'
-  AND b.investigation_settings ->> 'trigger' = 'on_confirmed_violation';
+  AND b.continuous_through IS NOT NULL AND b.registered_check = 'source_fidelity';
 
 -- One owner-issued identity per actual attempt. Cumulative interim counters
 -- are replaced, never added, and each terminal receipt is immutable.

@@ -290,7 +290,7 @@ class Verification:
                 "prepare",
                 *args,
                 "--label",
-                f"Isolated target · finding {self.namespace[1:-1]} copy",
+                "Replay memory store",
             ],
         )
         entry = read(target / "registration.json")

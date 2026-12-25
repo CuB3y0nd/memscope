@@ -6,6 +6,7 @@ import type {
   InvestigationStop,
 } from "../../journal/evidence/finding";
 import { comparisonQuery } from "../verification/query";
+import { repairStages } from "../verification/repair-state";
 
 /** Filters group related but independently recorded workflow states. */
 export const statusGroups = {
@@ -23,31 +24,31 @@ type Stage = { label: string; group: StatusGroup };
 const flagged: Stage = { label: "Flagged", group: "flagged" };
 const comparisonReady: Stage = { label: "Comparison ready", group: "open" };
 
-const repairStages = {
-  approved: { label: "Approved", group: "open" },
-  applying: { label: "Applying patch", group: "open" },
-  committed: { label: "Awaiting recheck", group: "open" },
-  rechecking: { label: "Rechecking", group: "open" },
-  verified: { label: "Repair verified", group: "verified" },
-  expired: { label: "Approval expired", group: "attention" },
-  stale: { label: "Approval outdated", group: "attention" },
-  rejected: { label: "Apply rejected", group: "attention" },
-  partial: { label: "Partial application", group: "attention" },
-  unknown: { label: "Commit unconfirmed", group: "attention" },
-  failed: { label: "Recheck failed", group: "attention" },
-} satisfies Record<
-  NonNullable<ExperimentReport["repair_approval"]>["state"],
-  Stage
->;
-
-function comparisonStage(report: ExperimentReport | undefined): Stage {
+/** Present the comparison and target-repair states from their actual receipts. */
+export function comparisonStage(report: ExperimentReport | undefined): Stage {
   if (!report) return comparisonReady;
-  if (report.repair_approval) return repairStages[report.repair_approval.state];
-  if (report.repair_offer?.declined)
-    return { label: "Declined", group: "attention" };
-  if (report.repair_offer)
+  return comparisonWorkflow(
+    report.outcome,
+    report.repair_approval?.state ?? null,
+    report.repair_offer?.declined
+      ? "declined"
+      : report.repair_offer
+        ? "ready"
+        : null,
+  );
+}
+
+/** Reuse comparison labels where only the current workflow state is needed. */
+export function comparisonWorkflow(
+  outcome: ExperimentReport["outcome"],
+  repair: keyof typeof repairStages | null,
+  offer: "ready" | "declined" | null,
+): Stage {
+  if (repair) return repairStages[repair];
+  if (offer === "declined") return { label: "Declined", group: "attention" };
+  if (offer === "ready")
     return { label: "Awaiting approval", group: "approval" };
-  switch (report.outcome) {
+  switch (outcome) {
     case "passed":
       return comparisonReady;
     case "control_not_reproduced":
@@ -57,6 +58,11 @@ function comparisonStage(report: ExperimentReport | undefined): Stage {
     case "not_met":
       return { label: "Verification failed", group: "attention" };
   }
+}
+
+/** Keep a confirmed Finding visible when no investigation has started. */
+export function findingWorkflow(progress: InvestigationProgress | null): Stage {
+  return progress ? investigationStage(progress) : flagged;
 }
 
 const active = {
@@ -77,19 +83,55 @@ const stops = {
   ],
   leading_question: [
     "Leading question",
-    "A proposed question hints at the answer or assumes the disputed fact.",
+    "The reviewer found a question that suggests an answer or assumes a disputed fact.",
   ],
   unsupported_task: [
     "Task unsupported",
-    "The source lacks enough information to judge a proposed answer.",
+    "The reviewer could not establish an expected answer from the recorded source.",
   ],
   missing_control: [
     "No separate control",
-    "The second task does not test a separate fact the edit should preserve.",
+    "The reviewer could not establish a separate fact for the normal task to protect.",
   ],
   inconclusive: [
     "Inconclusive",
-    "The recorded checks do not establish whether the edit worked.",
+    "The available evidence could not verify the comparison.",
+  ],
+  task_review_inconclusive: [
+    "Inconclusive",
+    "The reviewer could not establish what the experiment needed to prove.",
+  ],
+  control_capture_incomplete: [
+    "Inconclusive",
+    "The original copy’s recording is incomplete.",
+  ],
+  treatment_capture_incomplete: [
+    "Inconclusive",
+    "The edited copy’s recording is incomplete.",
+  ],
+  control_state_undetermined: [
+    "Inconclusive",
+    "The memory state could not be verified on the original copy.",
+  ],
+  treatment_state_undetermined: [
+    "Inconclusive",
+    "The memory state could not be verified on the edited copy.",
+  ],
+  control_affected_answer_undetermined: [
+    "Inconclusive",
+    "The affected task’s answer could not be verified on the original copy.",
+  ],
+  treatment_affected_answer_undetermined: [
+    "Inconclusive",
+    "The affected task’s answer could not be verified on the edited copy.",
+  ],
+  control_normal_answer_undetermined: [
+    "Inconclusive",
+    "The normal task’s answer could not be verified on the original copy.",
+  ],
+  treatment_normal_answer_undetermined: [
+    "Inconclusive",
+    "The normal task’s answer could not be verified on the edited copy.",
   ],
   state_not_reproduced: [
     "State not reproduced",
@@ -112,8 +154,8 @@ const stops = {
     "The edited memory state still fails the check.",
   ],
   answer_not_fixed: [
-    "Answer still fails",
-    "The affected answer still fails after the edit.",
+    "Edited answer failed check",
+    "The independent check rejected the affected task’s answer from the edited copy.",
   ],
   regression: [
     "Regression",
@@ -151,9 +193,7 @@ export function useFindingStages(items: FindingEntry[]) {
   return items.map((item, index) => {
     const stage = item.has_comparison
       ? comparisonStage(reports[index]?.data?.experiments[0])
-      : item.investigation
-        ? investigationStage(item.investigation)
-        : flagged;
+      : findingWorkflow(item.investigation);
     return { item, stage };
   });
 }

@@ -21,9 +21,8 @@ from benchmark_agent.model.prompt import (
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import TaskRequest
 from httpx2 import AsyncClient, MockTransport, Request, Response, Timeout
-from openai import AsyncOpenAI
-
 from memscope import MemScope
+from openai import AsyncOpenAI
 
 
 class _Memory:

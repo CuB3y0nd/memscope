@@ -109,7 +109,7 @@ did not reconstruct an earlier checkpoint.
 ### Selection and independent copies
 
 Use [HaluMem-Medium](https://huggingface.co/datasets/IAAR-Shanghai/HaluMem)
-at the revision and digest in the [input manifest](../../benchmarks/manifests/dev-halumem.json).
+at the revision and digest in the [input manifest](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/manifests/dev-halumem.json).
 The original one-based histories are 4, 6, 8, 9, 10, 11, 14, 15 and 16.
 These were the retained four-session origins for the repair series
 and the vacation comparison. Use every question attached to the first

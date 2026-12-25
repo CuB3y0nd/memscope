@@ -92,8 +92,8 @@ the REPLAY link, the Workbench link, and a temporary access token.
 ./scripts/demo
 ```
 
-1. Open **Workbench** and sign in with the printed token. Under **Setup →
-   Operations**, choose the Analyst model, including **Kimi K3.1 Pro**, and
+1. Open **Workbench** and sign in with the printed token. Under **Settings →
+   Models and Budget**, choose the Analyst model, including **Kimi K3.1 Pro**, and
    its reasoning effort independently of the Reviewer.
 2. Open **REPLAY**, choose a conversation, and select **Start simulation**.
    This authorizes online review of selected evidence using the saved profiles.

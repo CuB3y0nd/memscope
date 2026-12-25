@@ -1,101 +1,62 @@
 import type { RepairApproval } from "../../journal/evidence/experiment";
 import { results } from "./checks";
+import { repairStages } from "./repair-state";
 
-/** The recorded state of one authorized repair, never inferred from copy results. */
-export const approvalState: Record<RepairApproval["state"], string> = {
-  approved: "Approved, awaiting application",
-  expired: "Repair approval expired",
-  stale: "Repair approval is out of date",
-  applying: "Application started, awaiting a native receipt",
-  rejected: "Native preconditions failed before the edit",
-  partial: "Only part of the native change is confirmed",
-  unknown: "Native commit unconfirmed",
-  committed: "Native edit committed, awaiting fresh checks",
-  rechecking: "Native edit committed, fresh checks in progress",
-  verified: "Repair verified on the target",
-  failed: "Fresh checks could not verify the repair",
-};
-
-/** Display independent permission, native status and actual post-application outcomes. */
+/** Show the recorded repair state and the checks run after the actual write. */
 export function RepairApplication({ approval }: { approval: RepairApproval }) {
+  const stage = repairStages[approval.state];
   const expiry = new Date(Number(approval.expires_at) * 1000);
   const recheck = approval.recheck;
   return (
     <section
-      className="grid min-w-0 gap-3 rounded-md border border-rule bg-muted/5 p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
+      className="surface repair-application"
       aria-label="Repair application"
     >
-      <div className="min-w-0 space-y-1">
-        <p
-          className={
-            approval.state === "verified"
-              ? "font-semibold text-accent"
-              : "font-semibold"
-          }
-          role="status"
-        >
-          {approvalState[approval.state]}
-        </p>
-        <p className="text-muted wrap-anywhere">
-          {approval.target_label}
-          {(approval.state === "approved" || approval.state === "expired") && (
-            <>
-              {" · "}
-              {approval.state === "expired" ? "Expired" : "Expires"}{" "}
-              <time dateTime={expiry.toISOString()}>
-                {expiry.toLocaleString()}
-              </time>
-            </>
-          )}
-        </p>
-        {(approval.state === "unknown" || approval.state === "partial") && (
-          <p className="text-warn">
-            Keep the target stopped. Reconcile the native state before any
-            further action.
+      <header>
+        <div>
+          <h3 className="finding-stage" data-stage={stage.group} role="status">
+            {stage.label}
+          </h3>
+          {stage.message && <p>{stage.message}</p>}
+        </div>
+        {(approval.state === "approved" || approval.state === "expired") && (
+          <p>
+            {approval.state === "expired" ? "Expired" : "Expires"}{" "}
+            <time dateTime={expiry.toISOString()}>
+              {expiry.toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </time>
           </p>
         )}
-        {approval.state === "applying" && (
-          <p className="text-warn">
-            Do not repeat the edit while its outcome is unknown.
-          </p>
-        )}
-      </div>
+      </header>
       {recheck && (
         <section
           aria-label="Post-application checks"
-          className="min-w-0 space-y-1 text-sm"
+          className="repair-recheck"
         >
-          <h4 className="sr-only">Fresh checks after the native edit</h4>
-          <dl className="grid gap-y-2 min-[900px]:grid-cols-3 min-[900px]:gap-x-5">
+          <dl>
             {(
               [
                 ["Stored memory", recheck.state],
-                ["Original task", recheck.behavior],
+                ["Affected task", recheck.behavior],
                 ["Normal task", recheck.regression],
               ] as const
             ).map(([name, outcome]) => (
-              <div
-                className="flex flex-wrap justify-between gap-x-2 min-[900px]:flex-col"
-                key={name}
-              >
-                <dt className="text-muted">{name}</dt>
-                <dd
-                  className={
-                    outcome === "satisfied"
-                      ? "font-medium text-accent"
-                      : "font-medium text-warn"
-                  }
-                >
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd className="check-outcome" data-outcome={outcome}>
                   {results[outcome]}
                 </dd>
               </div>
             ))}
           </dl>
-          <p className="text-sm text-muted">
-            {recheck.capture_complete
-              ? "Capture complete for the fresh checks."
-              : "Capture is incomplete. Verification remains open."}
-          </p>
+          {!recheck.capture_complete && (
+            <p className="text-warn">
+              Some evidence is missing from the recheck.
+            </p>
+          )}
         </section>
       )}
     </section>

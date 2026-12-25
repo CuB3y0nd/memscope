@@ -1,4 +1,6 @@
-import { investigationEvidenceLabels } from "../../workbench/findings/investigation-labels";
+import { SelectField } from "../../ui/select-field";
+import { Checkbox } from "../../ui/checkbox";
+import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
 import type {
   InvestigationEvidenceKind,
   InvestigationSettings,
@@ -10,7 +12,7 @@ export const investigationTriggerLabels: Record<
   string
 > = {
   manual: "When I request it from a finding",
-  on_confirmed_violation: "After an independent check confirms an issue",
+  on_confirmed_violation: "After a check confirms an issue",
 };
 
 const description: Record<InvestigationEvidenceKind, string> = {
@@ -30,35 +32,56 @@ export function InvestigationFields({
   update: (settings: InvestigationSettings) => void;
 }) {
   return (
-    <fieldset className="detail-stack">
-      <legend className="mb-2 text-base font-semibold">
-        Analyst investigation
-      </legend>
-      <p className="text-sm text-muted">
-        These choices apply after a confirmed issue. They leave the independent
-        check unchanged. Running the Analyst requires separate approval and
-        budget.
-      </p>
+    <section
+      className="check-form-analyst"
+      aria-labelledby="check-form-analyst-title"
+    >
+      <h3 id="check-form-analyst-title">Analyst investigation</h3>
       <label className="field">
         Prepare an investigation
-        <select
+        <SelectField
+          label="Prepare an investigation"
           value={value.trigger}
-          onChange={(event) => {
+          onValueChange={(next) => {
             update({
               ...value,
               trigger:
-                event.currentTarget.value === "on_confirmed_violation"
+                next === "on_confirmed_violation"
                   ? "on_confirmed_violation"
                   : "manual",
             });
           }}
-        >
-          <option value="manual">{investigationTriggerLabels.manual}</option>
-          <option value="on_confirmed_violation">
-            {investigationTriggerLabels.on_confirmed_violation}
-          </option>
-        </select>
+          options={Object.entries(investigationTriggerLabels).map(
+            ([value, label]) => ({ value, label }),
+          )}
+        />
       </label>
+      <fieldset className="check-evidence-options">
+        <legend className="mb-2 text-sm font-medium">
+          Initial evidence for the Analyst
+        </legend>
+        {available.map((kind) => (
+          <Checkbox
+            key={kind}
+            checked={value.initial_evidence.includes(kind)}
+            onCheckedChange={(checked) => {
+              update({
+                ...value,
+                initial_evidence: available.filter((item) =>
+                  item === kind
+                    ? checked
+                    : value.initial_evidence.includes(item),
+                ),
+              });
+            }}
+          >
+            <span>
+              {investigationEvidenceLabels[kind]}
+              <span className="block text-muted">{description[kind]}</span>
+            </span>
+          </Checkbox>
+        ))}
+      </fieldset>
       <label className="field">
         Investigation question (optional)
         <textarea
@@ -71,42 +94,6 @@ export function InvestigationFields({
           }}
         />
       </label>
-      <fieldset className="detail-stack">
-        <legend className="mb-2 font-medium">
-          Initial evidence for the Analyst
-        </legend>
-        {available.map((kind) => (
-          <label className="flex items-start gap-2" key={kind}>
-            <input
-              type="checkbox"
-              className="mt-1 accent-accent"
-              checked={value.initial_evidence.includes(kind)}
-              onChange={(event) => {
-                const enabled = event.currentTarget.checked;
-                update({
-                  ...value,
-                  initial_evidence: available.filter((item) =>
-                    item === kind
-                      ? enabled
-                      : value.initial_evidence.includes(item),
-                  ),
-                });
-              }}
-            />
-            <span>
-              {investigationEvidenceLabels[kind]}
-              <span className="block text-sm text-muted">
-                {description[kind]}
-              </span>
-            </span>
-          </label>
-        ))}
-        {value.initial_evidence.length === 0 && (
-          <p className="text-sm text-muted">
-            Only the question and finding link will be included initially.
-          </p>
-        )}
-      </fieldset>
-    </fieldset>
+    </section>
   );
 }

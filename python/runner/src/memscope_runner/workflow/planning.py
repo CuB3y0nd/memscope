@@ -1,5 +1,6 @@
 """Investigate one authorized Finding and independently review its proposed tasks."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,27 +18,31 @@ _REVIEW = (
     "Verify the cited discrepancy in the finding against the source and stored memory. "
     "The affected task must test that discrepancy. Other differences do not qualify. "
     "When the source leaves the disputed fact unknown, a supported answer can say so. "
-    "The normal task must name the subject and ask for one useful fact already supported "
-    "by both the source and the same stored memory. Quote that fact from each. "
+    "The normal task must identify the subject using an anchor that both the source "
+    "and the stored memory support. A shared anchor is allowed when it leaves the "
+    "answer open. Ask for a separate retained fact and quote it from both texts. "
     "The expected normal answer must be correct before any edit. Reject a normal task "
     "if it also tests or assumes any disputed fact, or if it can pass without the retained fact. "
     "Reject either task if it hints at the answer, supplies a disputed value, invites the "
     "error, mentions the test or requires facts missing from the source. "
     "Set revisable only when the same evidence can support a better task pair. "
     "In at most 512 UTF-8 bytes, state the rejection reason or what to fix. "
+    "Check any suggested wording against the same requirements before returning it. "
     "Reject uncertain pairs. On rejection leave all three "
     "criteria empty. Otherwise specify brief independent pass criteria from the "
     "source alone. The state criterion must cover the corrected fact and the "
     "fact the normal task protects. Define each answer criterion separately. "
+    "Require only facts needed to answer that task. Treat unsupported assertions "
+    "as errors if the answer makes them. Require an explicit denial or caveat "
+    "only when it is needed to answer the question. "
     "Allow faithful paraphrases."
 )
 _FLAGS = ("neutral", "independent_control", "supported")
-_CRITERIA = (
-    "basis",
-    "state_reference",
+_ANSWER_CRITERIA = (
     "affected_expectation",
     "normal_expectation",
 )
+_CRITERIA = ("basis", "state_reference", *_ANSWER_CRITERIA)
 _SCHEMA = object_schema(
     {
         **{key: {"type": "boolean"} for key in _FLAGS},
@@ -53,8 +58,23 @@ _SCHEMA = object_schema(
 )
 
 
+def finding_for_write(
+    owner: Owner, write: PendingWrite, result: Row
+) -> Row | None:
+    """Resolve the public Finding that published this exact check result."""
+    page = owner.api("findings?" + urlencode(write.subject))
+    return next(
+        (
+            item
+            for item in map(record, items(page["findings"]))
+            if item["check_id"] == result["check_id"]
+        ),
+        None,
+    )
+
+
 def _qualify_review(review: Row, source: str, memory: str) -> Row:
-    """Check the private control citations before admitting the existing review."""
+    """Check the control citations and freeze the context for answer grading."""
     decision = {key: review[key] for key in (*_FLAGS, *_CRITERIA, "revisable")}
     approved = all(decision[key] is True for key in _FLAGS)
     evidence = review.get("normal_evidence")
@@ -74,6 +94,16 @@ def _qualify_review(review: Row, source: str, memory: str) -> Row:
                     "The normal task lacks a verifiable retained fact in both "
                     "the source and the original stored memory."
                 )
+    if approved and decision["independent_control"] is True:
+        # Keep the required answer narrow while giving the blind reviewer the
+        # same source for evaluating any other claims the answer makes.
+        for field in _ANSWER_CRITERIA:
+            expectation = text(decision[field])
+            if expectation.strip():
+                decision[field] = (
+                    f"Required answer:\n{expectation}\n\n"
+                    f"Verified source for additional claims:\n{source}"
+                )
     return decision
 
 
@@ -85,6 +115,7 @@ class Plan:
     source: str
     proposal: Row
     review: Row
+    task_result: Row | None = None
 
     def __post_init__(self) -> None:
         """Fail closed on an incomplete or unapproved task pair."""
@@ -119,19 +150,23 @@ def _source(evidence: Row) -> str:
 
 
 def investigate(
-    owner: Owner, root: Path, write: PendingWrite, result: Row, cancel: Event
+    owner: Owner,
+    root: Path,
+    write: PendingWrite,
+    result: Row,
+    cancel: Event,
+    *,
+    before_follow_up: Callable[[], object] | None = None,
 ) -> Plan | None:
     """Follow Core's exact Finding and require a persisted MCP proposal.
 
     Each turn runs in a new isolated App Server. Both reviewers see the
     evidence and tasks. The revision turn alone receives rejection feedback.
+    Follow-up turns may yield the online slot after the previous receipt settles.
     """
-    page = owner.api("findings?" + urlencode(write.subject))
-    (finding,) = (
-        item
-        for item in map(record, items(page["findings"]))
-        if item["check_id"] == result["check_id"]
-    )
+    finding = finding_for_write(owner, write, result)
+    if finding is None:
+        return None
     ref = {key: finding[key] for key in ("id", "revision")}
     path = f"findings/{ref['id']}/{ref['revision']}"
     detail = owner.api(path)
@@ -149,22 +184,23 @@ def investigate(
             "finding_read_at": datetime.now(UTC).isoformat(),
         },
     )
-    if not owner.api(path + "/investigation")["prepared"]:
-        raise Stopped("This trigger did not schedule an investigation.")
+    preparation = owner.api(path + "/investigation")
+    if not preparation["prepared"]:
+        return None
+    selected = preparation["focused_task"]
+    task_result = (
+        record(record(selected)["result"]) if selected is not None else None
+    )
     # Resolve eligibility locally before reserving a paid investigation.
     source = _source(owner.api(path + "/evidence"))
     for attempt in (1, 2):
+        if attempt > 1 and before_follow_up is not None:
+            before_follow_up()
         subject = {"finding": ref, "round": attempt}
         activity = turn(
             owner, root, subject | {"kind": "investigation"}, cancel=cancel
         )
-        calls = items(activity["tools"])
-        if (
-            not calls
-            or calls[0] != "investigation_context"
-            or "submit_hypothesis" not in calls
-            or activity["proposal_recorded"] is not True
-        ):
+        if activity["proposal_recorded"] is not True:
             return None
         proposal = owner.api(path + "/proposal")
         if not proposal:
@@ -176,6 +212,8 @@ def investigate(
             "affected_task": proposal["affected_task"],
             "normal_task": proposal["normal_task"],
         }
+        if before_follow_up is not None:
+            before_follow_up()
         review = turn(
             owner,
             root,
@@ -199,7 +237,7 @@ def investigate(
             database=owner.database,
         )["decision"]
         if status == "accepted":
-            return Plan(finding, source, proposal, review)
+            return Plan(finding, source, proposal, review, task_result)
         if status != "revise":
             break
     return None

@@ -7,7 +7,7 @@ from threading import Event
 from time import monotonic
 from uuid import uuid4
 
-from memscope_runner.fields import integer, items, record, text
+from memscope_runner.fields import integer, record, text
 from memscope_runner.worker import WORKER, dispatch, save_private
 from memscope_runner.workflow import Owner, Stopped, kimi
 from memscope_runner.workflow.codex import account_environment
@@ -19,22 +19,12 @@ def _provider(model: str) -> str:
     return "kimi" if model.startswith("kimi-code/") else "codex"
 
 
-def _kimi_attempts(status: dict[str, object]) -> int:
-    """Sum Core's exact decimal attempt counters without float coercion."""
-    total = 0
-    for row in items(status["usage"]):
-        usage = record(row)
-        if usage["provider"] != "kimi":
-            continue
-        raw = text(usage["attempts"])
-        if (
-            not raw.isascii()
-            or not raw.isdigit()
-            or (len(raw) > 1 and raw.startswith("0"))
-        ):
-            raise ValueError("Expected a canonical decimal attempt count")
-        total += int(raw)
-    return total
+MAX_REVIEW_INPUT_BYTES = 64 * 1024
+
+
+def encode_review_input(payload: object) -> str:
+    """Measure and send reviewer payloads using the same JSON representation."""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def object_schema(properties: dict[str, object]) -> dict[str, object]:
@@ -66,8 +56,12 @@ def turn(
                 "An Analyst must obtain its assignment through MCP"
             )
     else:
-        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        if not instructions or not schema or len(encoded.encode()) > 64 * 1024:
+        encoded = encode_review_input(payload)
+        if (
+            not instructions
+            or not schema
+            or len(encoded.encode()) > MAX_REVIEW_INPUT_BYTES
+        ):
             raise ValueError("Missing or oversized review input")
         review = {
             "input": encoded,
@@ -92,16 +86,11 @@ def turn(
             "manual_only": "This deployment has no active online enrollment.",
         }.get(text(status["online"]), "Online work is turned off.")
         raise Stopped(
-            f"{reason} No new call was started. See Setup → Operations."
+            f"{reason} No new call was started. See Settings → Models and Budget."
         )
-    if provider == "kimi":
-        if _kimi_attempts(status) >= integer(budget["unpriced_call_limit"]):
-            raise Stopped(
-                "The unpriced call limit has been reached. No new call was started. See Setup → Operations."
-            )
-    elif not budget["allow_credits"]:
+    if provider == "codex" and not budget["allow_credits"]:
         raise Stopped(
-            "Credit spending is turned off. No new call was started. See Setup → Operations."
+            "Credit spending is turned off. No new call was started. See Settings → Models and Budget."
         )
     try:
         rates = profile.rates()
@@ -243,11 +232,11 @@ def turn(
     except subprocess.TimeoutExpired as error:
         final["outcome"] = "cancelled"
         raise Stopped(
-            f"The {provider} request reached its {seconds}-second deadline. It may have consumed account allowance. Check the receipt in Setup before resuming."
+            f"The {provider} request reached its {seconds}-second deadline. It may have consumed account allowance. Check the receipt in Settings before resuming."
         ) from error
     except (ValueError, OSError, KeyError) as error:
         raise Stopped(
-            f"{provider} did not return a usable response with complete usage. Check account access and Setup → Operations before resuming."
+            f"{provider} did not return a usable response with complete usage. Check account access and Settings → Models and Budget before resuming."
         ) from error
     finally:
         final["elapsed_ms"] = str(round((monotonic() - start) * 1000))

@@ -12,7 +12,12 @@ The browser command starts the Workbench on a temporary loopback listener with a
 
 Run the affected checks locally before pushing and include the results in the pull request. While hosted CI is paused, this includes browser acceptance for Server, private worker, and Core changes. When enabled, CI selects checks from the entire pull request or push. Documentation-only changes skip toolchain setup and tests. Shared contracts, deployment or CI changes, unrecognized paths, and an unavailable Git base run the full suite. [Check selection](scripts/ci/scope.py)
 
-To exercise a real memory workload, run a pinned benchmark replay through Mem0, Qdrant, and llama.cpp. Choose the memory behavior and independent expectation first. The deterministic contract fixtures cover duplicate IDs, late references, and unauthorized reads. Keep downloaded datasets under `benchmarks/data/` and retained evaluation evidence under `benchmarks/results/`. Git ignores both paths. [Select and evaluate a case](docs/benchmark-evaluation.md) · [Run a supported benchmark case](examples/benchmark-agent/README.md)
+Run a [local scenario](benchmarks/README.md) through Mem0, Qdrant, and
+llama.cpp to exercise real memory behavior. Choose the behavior and an
+independent expectation first. Keep run artifacts in the ignored
+`benchmarks/results/` directory. The deterministic contract fixtures cover
+duplicate IDs, late references, and unauthorized reads.
+[Evaluation policy](docs/benchmark-evaluation.md)
 
 The default checks use local fixtures. Run `./scripts/check mem0` for the native controls with pinned llama.cpp models and disposable Qdrant and SQLite storage. Record actual results, configuration, and evidence coverage for live integration runs. [Native Mem0 checks](tests/integration/backends/mem0/README.md)
 
@@ -25,6 +30,10 @@ Start with an unblocked GitHub issue. Use the roadmap to check which user action
 Match new Rust crate names and directories using `memscope-<role>` and inherit the workspace lints. For changes to the Journal or its interfaces, consult the [architecture](docs/architecture.md) and [Journal contract](docs/journal-contract.md). Qualify [registered checks](docs/checks.md) against actual authorized evidence. Reproduce retired checks only from the frozen Git revision. Run `./scripts/check journal --observation` when changing the passive capture boundary.
 
 Group source files by the responsibility they implement. Keep entry points focused on assembly and keep shared types at the boundary that owns their meaning. Use short, coherent Rust import groups and let `rustfmt` format them. Keep small private tests beside the implementation. Exercise public behavior in the owning crate's `tests/` directory and reserve repository integration fixtures for cross-component guarantees. Keep runtime code independent of test packages.
+
+Keep product code in its owning package under `crates/`, `python/`, or `web/`. Put example application behavior under `examples/` and benchmark inputs, evaluation, and demo orchestration under `benchmarks/`. Examples and benchmarks exercise the product interfaces. Move behavior into a product package when its callers need it in normal deployments.
+
+Keep the Workbench's Tailwind entry at `web/src/ui/styles.css`. Put base styles and semantic theme tokens there, reusable controls and layout in `web/src/ui/`, and feature styles beside the feature. Use utilities for local layout and group related selectors or responsive behavior in the owning stylesheet. Put shared presentation logic with the domain it describes so pages can use it without importing another page.
 
 Keep integration-specific knowledge in the integration that verifies it. Dependency locks pin a reproducible build. The adapter owns the versions and capabilities backed by its tests. An upgrade rechecks those capabilities at the native boundary. Name limits for what they measure and test what happens when they are reached. Use a shared abstraction when its callers rely on the same behavior.
 

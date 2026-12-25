@@ -174,23 +174,57 @@ operation. [Review a write](checks.md#review-a-write-in-workbench)
 
 ### Read usage and set the review budget
 
-Use `GET /v1/operations` with the Workbench read grant to retrieve `checks`,
-`usage`, `budget`, `online`, and `included_quota`. The check counts use
-the same active public population as `GET /v1/checks/pending`.
-Usage groups receipts by purpose, provider and model. Online receipts identify
-`codex` or `kimi`; local model calls use `local`. Kimi records actual remote
-token buckets without inferring a price from membership quota. Complete
-unpriced receipts consume the separate call allowance; incomplete receipts
-pause further dispatch until the owner reconciles them. A batched
-`screening` receipt covers its submitted jobs once. Other purposes include
-`review`, `investigation`, `probe_review`, `verification`, `control`, `treatment` and
-`recheck`. Original and
-corrected copies bind to a published comparison. Fresh checks bind to the
-separately claimed application with an admitted recheck. Counts include
-failed and cancelled attempts. Missing estimates and charges remain null.
-The independent owner uses the private worker to reconcile cumulative
-receipts for the same attempt. A receipt can acquire a later charge without
-counting the attempt twice.
+Use `GET /v1/overview?zone=Asia%2FShanghai&days=7` with the Workbench read grant
+to read current open Findings, repair offers, waiting checks, and a priority list
+of up to five Findings. The current counts include all applicable public Findings
+before the display limit. An offer requires a registered target and the server's
+existing repair-decision grant. The latest published comparison determines the
+current workflow state. Verified memory use is a link to the submitted version.
+
+The trend supports 7 or 30 calendar days in a named time zone. Counts are exact
+decimal strings. It groups each retained public check decision by its recorded
+decision time. It includes satisfied, violated and inconclusive decisions and
+omits pending and not-applicable checks. `GET /v1/overview/checks?zone=Asia%2FShanghai&day=2026-12-24`
+opens those results in descending decision order. Pass the returned `next` as
+`after` to continue that day. An empty calendar day counts as zero observed
+decisions. A reported capture gap is shown separately from the chart.
+
+Overview's `usage` groups MemScope Codex attempts by local day and by role.
+`analyst` covers investigations. `review` includes screening, independent
+review, verification and related diagnostic turns. A batched attempt counts
+once. Attempts with known dispatch time use that time. Imported and manually
+reported work uses the date of its latest receipt. Local Target and other
+local inference receipts are excluded. Failed and cancelled attempts count.
+The aggregate reports estimated Credits and the number of attempts without a
+final estimate. Token totals include
+available final counters. Cached input is a subset of input. Median turn
+time uses final attempts with a measured positive elapsed duration. The
+independent owner reconciles cumulative receipts under the same attempt ID.
+
+Kimi receipts preserve actual remote token buckets without inferring a price
+from membership quota. They are excluded from the Codex chart and reference
+USD estimate. Complete unpriced receipts consume the separate call allowance;
+incomplete receipts pause further dispatch until the owner reconciles them.
+
+Overview prices final Codex token buckets against a pinned reference table in
+USD. The table covers normal Standard-speed turns for supported models and
+uses the published Enterprise USD model rates for comparison. It prices
+uncached input, cached input, and output separately. Other recorded speeds,
+unknown models, and missing final token buckets leave that USD estimate
+unavailable. `reference_usd` sums available estimates, and
+`unpriced_usd_attempts` reports coverage for the window and each day.
+[OpenAI USD rate card](https://help.openai.com/en/articles/20001415-chatgpt-rate-card-for-enterprise-usd-pricing#standard-rates-by-model)
+
+The `use_timing` list reports up to five recent, qualified model requests for
+currently reviewed, exact memory versions. Each entry links the public
+Finding and the original model request at its authorized cut. Signed
+`seconds` subtracts the Finding's decision time from the request's Journal
+receipt. Capture and delivery delays can affect the interval. Live warning
+lead time requires a qualified observation clock at actual submission.
+
+`GET /v1/operations` returns the saved `budget`, authorized model choices
+and current `online` admission state. The review queue is available at
+`GET /v1/checks/pending`.
 
 The `models` array contains the available Codex and dedicated Kimi aliases,
 labels and reasoning efforts. Save either role's exact `analyst` or `reviewer`
@@ -209,7 +243,7 @@ deadline in seconds. A stale revision conflicts. The response returns the
 updated operations summary.
 
 A new deployment starts with spending and unpriced calls off and a 180-second deadline.
-**Setup** suggests 5 Credits after opt-in. No deployment can send data
+**Settings** suggests 5 Credits after opt-in. No deployment can send data
 solely because an operator edits a budget.
 
 | Online state | Meaning |
@@ -220,7 +254,7 @@ solely because an operator edits a budget.
 | `pending_receipt` | An attempt is incomplete, or a Codex attempt lacks a final price or charge. New attempts wait for reconciliation. |
 | `limit_reached` | Known Codex charges and estimates reached the Credit limit, or recorded Kimi attempts exhausted the unpriced call limit. |
 
-The Journal reports the included quota as `unknown`. A budget change keeps
+The Journal treats the included quota as unknown. A budget change keeps
 prior usage. Only the deployment owner can enroll an exact continuous public
 source check with automatic investigation preparation. Replacement or
 revocation invalidates that enrollment. Screening reservations must name
@@ -230,7 +264,7 @@ See the [operations types](../crates/memscope-protocol/src/operations.rs).
 
 ## Register capture sources
 
-Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope-server --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../examples/benchmark-agent/replay.sh)
+Each local Journal database serves one Target and one execution environment. Start the server with the private registration using `memscope-server --capture-config FILE`. In that file, `sdk.token` is an independently generated SDK token. Set `sdk.sources` to `backend`, `execution`, or `both`. Backend enrollment requires a qualified `backend_profile`. The separate `execution_capture` flags `input`, `output`, and `request` default to false and control task/tool input, task/tool output, and model request/response content respectively. The Journal enforces these limits for inline content and attachments. The deployment gives the application only its SDK token and Journal origin. [SDK setup](../python/sdk/README.md#connect-the-sdk) · [Reference launcher](../benchmarks/walkthrough/README.md)
 
 | Source | Allowed evidence |
 | --- | --- |
@@ -253,7 +287,7 @@ The benchmark launcher provisions the temporary database and credentials and use
 | Journal credentials | Supply `DATABASE_URL` and `MEMSCOPE_READ_TOKEN` from the deployment's secret configuration. The benchmark launcher supplies these automatically. |
 | Reference replay overrides | The optional root `.env` selects the Workbench, PostgreSQL, and Qdrant ports and the local llama.cpp URL. The launcher passes the discovered native endpoints and an SDK token and Journal origin to the Target. |
 
-[Reference replay instructions](../examples/benchmark-agent/README.md#run-a-case)
+[Reference replay instructions](../benchmarks/walkthrough/README.md#follow-the-evidence)
 
 Use distinct source identities of 1 to 128 ASCII letters, digits, hyphens, or underscores. Supply distinct bearer credentials with at least 24 printable non-space ASCII characters. Core assigns the reporting source from the ingest credential and rejects a batch if any event falls outside that grant. In the preview, the local operator can investigate evidence from both sources in the Journal. Release queries require the Project, Target, execution and referenced content authorization checks described in the architecture. [MVP roadmap](roadmap.md)
 
@@ -270,7 +304,9 @@ The browser submits the Workbench token to `POST /v1/session` on the server's ow
 `GET /v1/tasks` returns the most recent 100 actual task starts and their
 recorded terminal outcomes at one Journal position. The task list is
 independent of the separate, paginated observation list. A task without
-a recorded result has a null outcome.
+a recorded result has a null outcome. Opening a task from Overview or
+Traces follows the current run as observations arrive. Evidence links
+that specify a saved position keep that boundary.
 
 The operations budget stores separate `analyst` and `reviewer` model
 profiles alongside the deadline and Credits policy. A new turn must use
@@ -405,8 +441,8 @@ For approvals, review work, and usage, see [Prepare and run a check](#prepare-an
 | `GET /findings` | Lists up to 32 independently confirmed public check violations. Supply both `source_id` and `event_id` to restrict the list to one exact observation before applying the limit. Each row includes a reviewer-approved `summary` when its evidence remains available. `truncated` indicates additional matches. |
 | `GET /findings/{id}/{revision}` | Opens an immutable Finding revision, its current applicability and the explanation explicitly published for it, when available. |
 | `GET /findings/{id}/{revision}/evidence` | Returns approved excerpts, the exact extraction reference, and a verified selection in the conversation when available. The Workbench read grant is required. |
-| `GET /findings/{id}/{revision}/investigation` | Previews only the selected starting evidence for a current public Finding. An unavailable selection has a null body. A Finding without applicable investigation settings returns null. |
-| `POST /findings/{id}/{revision}/investigation` | Records the operator's explicit preparation for that exact Finding. Repeating the same request preserves the preparation. The operation requires the local operator grant and browser CSRF validation. |
+| `GET /findings/{id}/{revision}/investigation` | Previews the starting evidence for a current public Finding. Before preparation, returns up to eight recent completed tasks with verified use of the reviewed version. A focused investigation identifies its exact selected reply. Unavailable content has a null body. |
+| `POST /findings/{id}/{revision}/investigation` | Records the operator's explicit preparation. Send an empty object to start from the reviewed write or `task_result` containing the exact `source_id` and `event_id` to start from a qualified reply. Core verifies the submitted memory version and fixes the task and Journal cutoff. Repeating the same preparation preserves it. A different selection conflicts with existing preparation. The browser requires its normal operator session and CSRF validation. |
 | `GET /findings/{id}/{revision}/proposal` | Read one unverified [Analyst suggestion](analyst-runtime.md#inspect-a-suggestion) under the Finding grant. It contains a hypothesis, `affected_task`, `normal_task`, prediction, optional replacement, fixed cutoff and server-resolved citation ranges. Returns `null` without current authorization for the complete supporting record. |
 | `GET /findings/{id}/{revision}/memory-use` | Returns one verified model request for this exact current Finding and the Journal cut needed to open it, or `null` when no qualified use is available. Requires the Workbench read grant. |
 | `GET /findings/{id}/{revision}/experiments` | Lists comparisons published for this exact Finding. Each check includes the approved question, the recorded memory count or task termination, the required and observed decisions, and known gaps. |
@@ -535,7 +571,9 @@ For prepared work, `stage` distinguishes `prepared`, `investigating`,
 `awaiting_comparison`, `comparing`, `evaluating` and `stopped`.
 A stopped investigation carries only enumerated
 [reasons](../crates/memscope-protocol/src/finding.rs). Several failed
-conditions can coexist. An independent rejection with feedback permits
+conditions can coexist. Inconclusive comparisons identify the affected copy
+and whether its capture, memory state, affected answer or normal answer could
+not be verified. An independent rejection with feedback permits
 one new planning round. The active round supplies the current stage and
 its task review. `normal_task_use_unverified` means the answer checks
 passed but Core could not verify comparable submitted use of the reviewed

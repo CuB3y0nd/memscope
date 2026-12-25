@@ -8,7 +8,7 @@ from pathlib import Path
 from memscope_runner.fields import items, record, text
 from memscope_runner.workflow.planning import Plan
 
-from benchmarks.inputs.prepared import read_prepared
+from benchmarks.inputs import read_conversation
 from benchmarks.runner.mem0.comparison import Comparison
 from benchmarks.runner.mem0.paired import PairedSnapshot
 from benchmarks.runner.mem0.replacement import Replacement
@@ -57,7 +57,7 @@ def write_recovery_inputs(
 ) -> tuple[dict[str, dict[str, object]], Plan, dict[str, object] | None]:
     """Bind a reviewed write, its sealed stores, and an independently reviewed task pair."""
     workload = Path(text(plan["admitted_input"]))
-    history, task = read_prepared(workload)
+    history = read_conversation(workload)
     workload_digest = sha256(workload.read_bytes()).hexdigest()
     if workload_digest != plan["workload_sha256"]:
         raise ValueError(
@@ -75,14 +75,7 @@ def write_recovery_inputs(
         original = record(frozen["original_task"])
         frame = qualified_task(record(original["frame"]))
         if (
-            (
-                task is not None
-                and (
-                    frame.question != task.question
-                    or frame.task_id != task.task_id
-                )
-            )
-            or frame.history_id != history.history_id
+            frame.history_id != history.history_id
             or frame.question != approved.proposal["affected_task"]
             or original["checkpoint_sha256"] != comparison.baseline.sha256
             or original["recall_policy"] != asdict(frame.recall)
@@ -90,10 +83,6 @@ def write_recovery_inputs(
             raise ValueError(
                 "The frozen original task is unrelated to this recovery"
             )
-    elif (
-        task is not None and task.question == approved.proposal["affected_task"]
-    ):
-        raise ValueError("The original task lacks an authorized replay receipt")
     if approved.proposal[
         "replacement"
     ] != comparison.replacement.content or plan["records"] != len(

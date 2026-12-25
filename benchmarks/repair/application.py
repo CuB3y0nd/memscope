@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-import shutil
 import sys
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -37,7 +36,7 @@ from benchmarks.repair.comparison.plan import (
 from benchmarks.repair.usage import record_usage
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.comparison import Comparison
-from benchmarks.runner.mem0.paired import SESSION_FILE, PairedSnapshot
+from benchmarks.runner.mem0.paired import PairedSnapshot
 from benchmarks.runner.mem0.qdrant import (
     COLLECTION,
     COPY_BUDGET,
@@ -146,18 +145,9 @@ def prepare_target(
     directory.mkdir(mode=0o700)
     with stopped_target(directory) as instance:
         state = directory / "state"
-        history = state / "native" / "history.sqlite"
-        history.parent.mkdir(parents=True, mode=0o700)
-        shutil.copyfile(artifact.directory / "history.sqlite", history)
-        if session := artifact.session():
-            shutil.copyfile(session, history.parent / SESSION_FILE)
-        if (
-            sha256(history.read_bytes()).hexdigest()
-            != artifact.verified_manifest()["files"]["sqlite"]["sha256"]
-        ):
-            raise ValueError(
-                "The target history differs from the sealed native baseline"
-            )
+        native = state / "native"
+        native.mkdir(parents=True, mode=0o700)
+        artifact.stage_sqlite(native)
         with _stores(
             state, port, artifact.directory / "collection.snapshot"
         ) as store:

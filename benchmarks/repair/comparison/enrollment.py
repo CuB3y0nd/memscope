@@ -10,7 +10,7 @@ from memscope_runner.fields import record, text
 from memscope_runner.worker import save_private
 from memscope_runner.workflow.planning import Plan
 
-from benchmarks.evaluators.review import persist_review
+from benchmarks.inputs import read_conversation
 from benchmarks.repair.comparison.execution import (
     AppliedTarget,
     execute,
@@ -18,6 +18,7 @@ from benchmarks.repair.comparison.execution import (
     warm_models,
 )
 from benchmarks.repair.comparison.plan import checkpoint
+from benchmarks.repair.review import persist_review
 from benchmarks.repair.workload import VerificationSlot
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
@@ -84,7 +85,7 @@ class Enrollment:
         artifact = checkpoint(
             workload, arm.name if target is None else "control"
         )
-        scope = artifact.verified_manifest()["workload"].scope
+        binding = artifact.verified_manifest()["workload"]
         questions = (
             text(approved.proposal["affected_task"]),
             text(approved.proposal["normal_task"]),
@@ -95,7 +96,7 @@ class Enrollment:
             "excerpt": approved.source,
         }
         affected, normal = (
-            task_frame(uuid4().hex, scope, question, index)
+            task_frame(uuid4().hex, binding.scope, question, index)
             for index, question in enumerate(questions)
         )
         if original is not None:
@@ -108,6 +109,16 @@ class Enrollment:
                     normal[field] = frame[field]
                 else:
                     normal.pop(field, None)
+        elif binding.ingestion_policy in {
+            "conversation",
+            "controlled_extraction",
+        }:
+            # Newly proposed probes use the close of this simulated conversation.
+            # It is the same declared clock in both arms and the fresh recheck.
+            history = read_conversation(Path(text(workload["admitted_input"])))
+            if day := history.sessions[-1].reference_date:
+                affected["reference_date"] = day
+                normal["reference_date"] = day
         with owner_connection(arm.database):
             slots = {
                 "state": VerificationSlot.approve(

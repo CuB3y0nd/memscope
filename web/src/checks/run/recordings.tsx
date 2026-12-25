@@ -1,3 +1,5 @@
+import * as RadioGroup from "@radix-ui/react-radio-group";
+import { Radio } from "../../ui/radio";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { eventPreview, eventTitle } from "../../evidence/activity/event-title";
@@ -63,38 +65,32 @@ export function RecordingPicker({
         </p>
       )}
       {choices.length > 0 && (
-        <ul className="max-h-64 min-w-0 divide-y divide-rule overflow-y-auto rounded-md border border-rule">
+        <RadioGroup.Root
+          aria-label="Choose a recording"
+          className="max-h-64 min-w-0 divide-y divide-rule overflow-y-auto rounded-md border border-rule"
+          value={selected?.source_id === source ? selected.event_id : ""}
+          onValueChange={(eventId) => {
+            select({ source_id: source, event_id: eventId });
+          }}
+        >
           {choices.map(({ observation, received_at }) => (
-            <li key={observation.event_id}>
-              <label className="flex cursor-pointer items-baseline gap-2 px-3 py-2 hover:bg-canvas has-checked:bg-accent-bg">
-                <input
-                  type="radio"
-                  name="check-recording"
-                  className="accent-accent"
-                  checked={
-                    selected?.event_id === observation.event_id &&
-                    selected.source_id === source
-                  }
-                  onChange={() => {
-                    select({
-                      source_id: source,
-                      event_id: observation.event_id,
-                    });
-                  }}
-                />
-                <span className="min-w-0">
-                  <span className="text-sm font-medium">
-                    {eventTitle(observation.payload)}
-                  </span>{" "}
-                  <ReceiptTime value={received_at} />
-                  <span className="line-clamp-2 wrap-anywhere">
-                    {eventPreview(observation.payload)}
-                  </span>
+            <label
+              key={observation.event_id}
+              className="choice-row recording-choice"
+            >
+              <Radio value={observation.event_id} />
+              <span className="min-w-0">
+                <span className="text-sm font-medium">
+                  {eventTitle(observation.payload)}
+                </span>{" "}
+                <ReceiptTime value={received_at} />
+                <span className="line-clamp-2 wrap-anywhere">
+                  {eventPreview(observation.payload)}
                 </span>
-              </label>
-            </li>
+              </span>
+            </label>
           ))}
-        </ul>
+        </RadioGroup.Root>
       )}
       {(cursor || next) && (
         <div className="flex flex-wrap gap-2">

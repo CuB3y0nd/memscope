@@ -19,6 +19,17 @@ retains the investigation boundary, and rechecks the grant. If the relation
 or applicable evidence is unavailable, show the gap. Broader search
 requires a separate authorized scope.
 
+A write can reach one section of its verified extraction request. Request the
+conversation, summary, earlier messages, prior extraction outputs, existing
+memories or extraction reference date individually. Interpret the date as the
+value supplied to the extractor. The event's Journal receipt time is separate.
+
+A verified use can reach its original recall hit, including the position in the
+backend response, and the final text answer of the same execution and session.
+The answer shows what the task returned. A comparison is needed to verify an
+effect of the memory. Both reads use the use witness pinned at launch. Missing
+proof or missing content leaves a gap.
+
 A check trigger registers work separately from Analyst dispatch. Operators
 choose manual investigation or automatic dispatch on a new actionable
 signal. An ordinary matching write registers a check. A workflow can

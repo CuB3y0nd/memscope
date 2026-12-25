@@ -111,7 +111,7 @@ export function NativeRecall({ run }: { run: RunEvidence }) {
                     <p className="wrap-anywhere">{hit.text}</p>
                     {hit.version_id ? (
                       <EvidenceLink reference={capturedMemory(hit.version_id)}>
-                        Open observed version
+                        Lineage Graph
                       </EvidenceLink>
                     ) : (
                       <p

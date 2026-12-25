@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT]\n' "$0" >&2
     exit 2
 }
 
@@ -27,9 +27,6 @@ case "${1-}" in
         ;;
     --restored-gateway)
         [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
-        ;;
-    --snapshot-benchmark)
-        [[ $# -ge 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
         ;;
     *) usage ;;
 esac
@@ -394,13 +391,13 @@ if [[ "${1:-}" == --restored-gateway ]]; then
             MEMSCOPE_URL="$first_origin" MEMSCOPE_RESTORED_URL="$MEMSCOPE_URL" \
             MEMSCOPE_RESTORED_READ_TOKEN="$restored_read_token" \
             MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository/python/runner/src:$repository" \
+            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/tests/integration:$repository/python/runner/src:$repository" \
             uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
             python -m runner.experiments.cold_copy --live-answer "$2"
     )
     exit
 fi
-if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; then
+if [[ "${1:-}" == --continued-delivery ]]; then
     export MEMSCOPE_QDRANT_PORT=0
     "${compose[@]}" up --detach qdrant
     qdrant_address=$("${compose[@]}" port qdrant 6333)
@@ -408,18 +405,6 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
     curl --noproxy '*' --fail --silent --output /dev/null \
         --retry-all-errors --retry 20 --retry-delay 1 --max-time 2 \
         "http://127.0.0.1:$QDRANT_PORT/readyz"
-    if [[ $1 == --snapshot-benchmark ]]; then
-        (
-            cd "$scratch"
-            env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
-                DATABASE_URL="$database_base/memscope" \
-                MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-                PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository" \
-                uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-                python -m cases.experiments.snapshot_replay "${@:2}"
-        )
-        exit
-    fi
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
@@ -442,11 +427,15 @@ run_smoke experiments.non_interference
 if [[ "${1:-}" == --browser ]]; then
     seed_model_catalog memscope
     PYTHONPATH="$repository/python/sdk/src" run_smoke workbench.setup connect
-    pnpm --dir web test:e2e
+    MEMSCOPE_TEST_TRACE_CAPTURE="$capture_file" pnpm --dir web test:e2e
 fi
 run_smoke tasks.coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
 run_smoke memory.version_uses
+if [[ "${1:-}" == --browser ]]; then
+    run_smoke memory.session_lineage "$revision_scope"
+    MEMSCOPE_TEST_SESSION_LINEAGE=1 pnpm --dir web test:e2e --grep 'follows a cross-session memory fault'
+fi
 run_smoke memory.observed_head
 run_smoke capture.source_scopes
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.delivery
@@ -577,7 +566,7 @@ stop_server
 
 verify_write_review
 if [[ "${1:-}" == --browser ]]; then
-    MEMSCOPE_TEST_CHECKS=1 pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check'
+    MEMSCOPE_TEST_CHECKS=1 MEMSCOPE_TEST_USAGE_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'manages a completion check|opens Checks after signing in|authors a registered check|attributable Codex cost'
 fi
 stop_server
 
@@ -592,6 +581,6 @@ if [[ "${1:-}" == --browser ]]; then
     write_capture_config "$capture_file" contract-source task-source execution complete
     start_server sdk_setup
     PYTHONPATH="$repository/python/sdk/src" DATABASE_URL="$database_base/sdk_setup" run_smoke workbench.setup
-    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Setup after the SDK connects'
+    MEMSCOPE_TEST_SETUP_CAPTURE="$capture_file" pnpm --dir web test:e2e --grep 'opens Settings after the SDK connects'
     stop_server
 fi

@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from benchmark_agent.model.inventory import verify_models
 from httpx import Client
+from memscope import MemScope
 from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, read, save_private
 from memscope_runner.workflow import Stopped
@@ -23,7 +24,6 @@ from memscope_runner.workflow import Stopped
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
-from memscope import MemScope
 
 MODEL_PORT = int(os.environ.get("MEMSCOPE_MODEL_PORT", "8080"))
 if not 0 < MODEL_PORT <= 65535:
@@ -355,7 +355,10 @@ class Deployment:
         )
         log = folder / "journal.log"
         for _ in _ready(child, log):
-            for line in log.read_text().splitlines():
-                if line.startswith("MemScope listening on http://127.0.0.1:"):
+            # A concurrent read can see the address before its port is written.
+            for line in log.read_text().splitlines(keepends=True):
+                if line.endswith("\n") and line.startswith(
+                    "MemScope listening on http://127.0.0.1:"
+                ):
                     return Journal(folder, line.split()[-1], token, database)
         raise RuntimeError("No Journal listener")

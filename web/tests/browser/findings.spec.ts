@@ -35,17 +35,12 @@ test("opens a persisted finding and its original independent check", async ({
   await inbox.getByRole("link", { name: title }).click();
   const finding = new URL(page.url()).searchParams.get("finding");
 
+  const evidence = page.getByRole("region", { name: "Memory Trace" });
   const summary = page.getByRole("region", { name: "Finding summary" });
-  await expect(
-    summary.getByRole("heading", { name: "Check violation" }),
-  ).toBeVisible();
-  await summary.getByText("What was checked", { exact: true }).click();
-  await expect(summary.getByText(completionDefinition.statement)).toBeVisible();
-  await summary.getByRole("link", { name: "See the evidence" }).click();
-  const evidence = page.getByRole("region", { name: "Finding evidence" });
-  await evidence.getByRole("link", { name: "Open check result" }).click();
+  await summary.locator('a[href*="kind=check"]').click();
   const detail = inspector(page);
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
+  await expect(detail.getByText(completionDefinition.statement)).toBeVisible();
   const checkEvent = detail.getByRole("link", { name: "Open observed event" });
   const checkSubject = new URL(
     (await checkEvent.getAttribute("href")) ?? "",
@@ -73,15 +68,11 @@ test("opens a persisted finding and its original independent check", async ({
     detail.getByRole("heading", { name: "Task result recorded" }),
   ).toBeVisible();
 
-  await page.getByRole("tab", { name: "Evidence" }).focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("tab", { name: "Summary" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(summary).toBeVisible();
+  await expect(evidence).toBeVisible();
   expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
   await expect(inbox).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to findings" }).click();
+  await expect(inbox).toBeVisible();
   await expect(detail).toHaveCount(0);
   await page.goBack();
   await expect(
@@ -154,8 +145,11 @@ test("follows a Finding fixture to the original extraction stored in the Journal
         },
       }),
   );
+  let activeFinding = finding;
   await page.route(`**/v1/findings/${selection}`, (route) =>
-    route.fulfill({ json: { finding, current: true, explanation } }),
+    route.fulfill({
+      json: { finding: activeFinding, current: true, explanation },
+    }),
   );
   const comparisonPath = `**/v1/findings/${selection}/evidence`;
   let comparisonReads = 0;
@@ -213,6 +207,17 @@ test("follows a Finding fixture to the original extraction stored in the Journal
         start: 0,
         end: 15,
       },
+      {
+        origin: {
+          kind: "recording",
+          field: "extraction_date",
+          event: comparison.extraction,
+          slot: 5,
+          received_at: "2026-04-15T10:00:00.123456Z",
+        },
+        start: 0,
+        end: 10,
+      },
     ],
   };
   const proposalPath = "**/v1/findings/" + selection + "/proposal";
@@ -237,24 +242,68 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const title = page.getByRole("heading", { level: 1, name: headline });
   await expect(title).toBeVisible();
   const summary = page.getByRole("region", { name: "Finding summary" });
+  const evidence = page.getByRole("region", { name: "Memory Trace" });
   await expect(summary.getByText(rationale)).toBeVisible();
-  const stopped = summary.getByRole("region", { name: "Why work stopped" });
+  const stopped = page.getByRole("region", {
+    name: "Why Work Stopped",
+  });
   await expect(stopped).toContainText(
     "we could not verify comparable use of the edited memory in both copies",
   );
+  await expect(stopped.getByRole("definition")).toHaveText(
+    proposed.normal_task,
+  );
+  activeFinding = {
+    ...finding,
+    investigation: {
+      stage: "stopped",
+      reasons: [
+        "treatment_affected_answer_undetermined",
+        "treatment_normal_answer_undetermined",
+      ],
+    },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(stopped.getByRole("listitem")).toHaveText([
+    "The affected task’s answer could not be verified on the edited copy.",
+    "The normal task’s answer could not be verified on the edited copy.",
+  ]);
+  await expect(stopped.getByRole("definition")).toHaveText([
+    proposed.affected_task,
+    proposed.normal_task,
+  ]);
+  activeFinding = {
+    ...finding,
+    investigation: {
+      stage: "stopped",
+      reasons: ["leading_question", "unsupported_task", "missing_control"],
+    },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(stopped).toContainText(
+    "Task review stopped the comparison before execution.",
+  );
+  await expect(stopped.getByRole("definition")).toHaveText([
+    proposed.affected_task,
+    proposed.normal_task,
+  ]);
   const hypothesis = summary.getByRole("region", {
-    name: "Analyst hypothesis",
+    name: "Analyst Hypothesis",
   });
+  await hypothesis.getByRole("button", { name: "Experiment Proposal" }).click();
   await expect(hypothesis).toContainText(proposed.replacement);
   await expect(
     hypothesis.getByRole("link", { name: "Stored memory" }),
   ).toBeVisible();
   await expect(
+    hypothesis.getByRole("link", { name: "Extraction reference date" }),
+  ).toHaveAttribute("href", new RegExp(original.event_id));
+  await expect(
     summary
-      .getByRole("region", { name: "Why this was flagged" })
+      .getByRole("region", { name: "Why This Was Flagged" })
       .getByText(headline),
   ).toHaveCount(0);
-  const excerpts = summary.getByRole("region", { name: "Source and memory" });
+  const excerpts = summary.getByRole("region", { name: "Source and Memory" });
   await expect(excerpts.locator("mark")).toHaveText([
     "moved my notebook",
     "east locker",
@@ -263,7 +312,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     excerpts.locator("figure").first().locator("blockquote"),
   ).toHaveText("I moved my notebook this morning.");
   await expect(excerpts).toContainText("The notebook is in the east locker.");
-  await excerpts.getByRole("link", { name: "View conversation" }).click();
+  await evidence.getByRole("link", { name: "View Conversation" }).click();
   const conversation = inspector(page).getByRole("region", {
     name: "Conversation input",
   });
@@ -305,9 +354,19 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     route.fulfill({ json: comparison }),
   );
   await page.reload();
-  const memoryUse = summary.getByRole("region", {
+  const memoryUse = evidence.getByRole("region", {
     name: "Use in a model request",
   });
+  await expect(
+    evidence.getByRole("link", { name: "Lineage Graph", exact: true }),
+  ).toHaveAttribute("href", /kind=memory/);
+  await expect(
+    evidence.locator('.lineage-wires > path[data-relation="extraction"]'),
+  ).toHaveCount(1);
+  const useEdge = evidence.locator(
+    '.lineage-wires > path[data-relation="use"]',
+  );
+  await expect(useEdge).toHaveCount(0);
   await expect(
     memoryUse.getByText(
       "No model request in the original recording has been linked to this exact version.",
@@ -337,6 +396,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     memoryUse.getByText("This memory version was sent to a model."),
   ).toBeVisible();
+  await expect(useEdge).toHaveCount(1);
   await expect(hypothesis).toHaveCount(0);
   await memoryUse.getByRole("link", { name: "Open model request" }).click();
   expect(new URL(page.url()).searchParams.get("through")).toBe(position);
@@ -344,9 +404,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     detail.getByRole("heading", { name: /Model context recorded/ }),
   ).toBeVisible();
-  await page.getByRole("tab", { name: "Evidence" }).click();
   await expect(title).toBeVisible();
-  const evidence = page.getByRole("region", { name: "Finding evidence" });
   await expect(evidence.getByText(rationale)).toHaveCount(0);
   await expect(evidence.locator("mark")).toHaveCount(0);
   await expect(evidence).not.toContainText(
@@ -366,7 +424,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       exact: true,
     }),
   ).toHaveCount(1);
-  await evidence.getByRole("link", { name: "View conversation" }).click();
+  await evidence.getByRole("link", { name: "View Conversation" }).click();
   const selected = new URL(page.url()).searchParams;
   expect(selected.get("id")).toBe(original.event_id);
   expect(selected.get("source")).toBe(source);
@@ -377,7 +435,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   ).toBeVisible();
   await expect(
     detail.getByRole("heading", {
-      name: "Memories written by this extraction",
+      name: "Memories Written by This Extraction",
     }),
   ).toHaveCount(0);
   await expect(
@@ -387,7 +445,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   ).toBeVisible();
   await page.reload();
   await expect(
-    detail.getByText("Extraction model response", { exact: true }),
+    detail.getByRole("tab", { name: "Model Response" }),
   ).toBeVisible();
 
   const beforeWrite = comparisonReads;
@@ -410,6 +468,26 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     "east locker",
   ]);
 
+  // A truncated inbox must still show the published finding on the exact write.
+  await page.route("**/v1/findings", (route) =>
+    route.fulfill({ json: { findings: [], truncated: true } }),
+  );
+  const activityParams = new URLSearchParams({
+    trace: "memory",
+    observation: write.event_id,
+    observationSource: source,
+  });
+  await page.goto(`${baseUrl}/traces?${activityParams.toString()}`);
+  const pinned = page
+    .getByRole("region", { name: "Recorded activity" })
+    .getByRole("listitem")
+    .and(page.locator("[aria-current=true]"));
+  const badge = pinned.getByRole("link", { name: `Finding ${headline}` });
+  await expect(badge).toBeVisible();
+  await badge.click();
+  await expect(title).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("finding")).toBe(selection);
+
   const activity = await request.get(`${baseUrl}/v1/events?limit=100`, {
     headers,
   });
@@ -431,7 +509,6 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     }),
   );
   const params = new URLSearchParams({
-    view: "evidence",
     finding: historicalSelection,
   });
   await page.goto(`${baseUrl}/workbench?${params.toString()}`);
@@ -439,7 +516,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     evidence.getByText("This extraction arrived after the original check."),
   ).toBeVisible();
   await expect(
-    evidence.getByRole("link", { name: "View conversation" }),
+    evidence.getByRole("link", { name: "View Conversation" }),
   ).toHaveCount(0);
   await evidence.getByRole("link", { name: "Open recorded write" }).click();
   await expect(

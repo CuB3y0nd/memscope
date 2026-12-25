@@ -1,6 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+import { overview } from "../../src/journal/overview";
 import { operations } from "../../src/journal/operations";
-import { credentials, signIn, enableChangeNotice } from "./workbench";
+import {
+  chooseOption,
+  credentials,
+  signIn,
+  enableChangeNotice,
+} from "./workbench";
 
 test("reviews the operator budget and saves a nonspending deadline with CSRF", async ({
   page,
@@ -9,14 +17,13 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   const path = credentials().baseUrl;
   const url = `${path}/v1/operations`;
   expect((await request.get(url)).status()).toBe(401);
-  await page.goto(`${path}/setup`);
+  await page.goto(`${path}/settings`);
   await signIn(page);
-  const panel = page.getByRole("region", { name: "Operations" });
+  const panel = page.getByRole("region", { name: "Models and Budget" });
   const status = panel.getByRole("status");
-  await expect(status).toHaveText(
-    "Credit spending off · Unpriced calls off · Deadline 180 seconds",
-  );
-  await expect(panel).toContainText("No usage recorded yet.");
+  await expect(status).toHaveText("180 seconds");
+  await expect(panel.getByText("Pending checks")).toHaveCount(0);
+  await expect(page.getByText("Latest Journal entry")).toHaveCount(0);
   const initial = operations.parse(await (await page.request.get(url)).json());
   expect(initial.budget.allow_credits).toBe(false);
   expect(initial.budget.credit_limit).toBe("0");
@@ -33,10 +40,10 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   expect(denied.status()).toBe(403);
 
   await page.setViewportSize({ width: 390, height: 760 });
-  const edit = panel.getByRole("button", { name: "Edit budget" });
-  const save = panel.getByRole("button", { name: "Save budget" });
+  const edit = panel.getByRole("button", { name: "Edit settings" });
+  const save = panel.getByRole("button", { name: "Save settings" });
   const allowed = panel.getByRole("checkbox", {
-    name: /Allow spending credits/,
+    name: /Allow spending credits/i,
   });
   const deadline = panel.getByLabel("Deadline in seconds");
   const unpriced = panel.getByLabel("Unpriced call limit");
@@ -59,30 +66,23 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await unpriced.fill("65");
   await expect(save).toBeDisabled();
   await unpriced.fill("2");
-  await panel.getByLabel("Analyst model").selectOption("account-test-model");
+  await chooseOption(panel.getByLabel("Analyst model"), "Account test model");
   const effort = panel.getByLabel("Analyst reasoning");
-  await expect(effort.locator("option")).toHaveText(["Max", "Persistent"]);
-  await expect(effort).toHaveValue("max");
-  await effort.selectOption("persistent");
-  await panel.getByLabel("Analyst model").selectOption("kimi-code/k3.1-pro");
-  await expect(effort.locator("option")).toHaveText(["Low", "High", "Max"]);
-  await effort.selectOption("max");
-  await expect(
-    panel
-      .getByLabel("Analyst model")
-      .getByRole("option", { name: "Kimi K3.1 Pro", exact: true }),
-  ).toBeAttached();
-  await expect(
-    panel.getByLabel("Reviewer reasoning").locator("option"),
-  ).toHaveText(["Low", "Medium", "High"]);
+  await expect(effort).toHaveText("Max");
+  await effort.click();
+  await expect(page.getByRole("option")).toHaveText(["Max", "Persistent"]);
+  await page.getByRole("option", { name: "Persistent" }).click();
+  await chooseOption(panel.getByLabel("Analyst model"), "Kimi K3.1 Pro");
+  await effort.click();
+  await expect(page.getByRole("option")).toHaveText(["Low", "High", "Max"]);
+  await page.getByRole("option", { name: "Max", exact: true }).click();
+  await panel.getByLabel("Reviewer reasoning").click();
+  await expect(page.getByRole("option")).toHaveText(["Low", "Medium", "High"]);
+  await page.keyboard.press("Escape");
   await save.click();
-  await expect(status).toHaveText(
-    "Credit spending off · 2 unpriced calls · Deadline 45 seconds",
-  );
+  await expect(status).toHaveText("45 seconds");
   await page.reload();
-  await expect(status).toHaveText(
-    "Credit spending off · 2 unpriced calls · Deadline 45 seconds",
-  );
+  await expect(status).toHaveText("45 seconds");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -99,16 +99,12 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await edit.click();
   await unpriced.fill("0");
   await deadline.fill("180");
-  await panel.getByLabel("Analyst model").selectOption("gpt-6.1-terra");
+  await chooseOption(panel.getByLabel("Analyst model"), "GPT-6.1 Terra");
   await save.click();
-  await expect(status).toHaveText(
-    "Credit spending off · Unpriced calls off · Deadline 180 seconds",
-  );
+  await expect(status).toHaveText("180 seconds");
 });
 
-test("keeps estimates, receipts and incomplete usage distinct and detects stale budgets", async ({
-  page,
-}) => {
+test("detects stale budgets", async ({ page }) => {
   const { baseUrl } = credentials();
   const data = {
     budget: {
@@ -121,68 +117,130 @@ test("keeps estimates, receipts and incomplete usage distinct and detects stale 
       unpriced_call_limit: 0,
     },
     online: "pending_receipt",
-    included_quota: "unknown",
     models: [],
-    checks: { pending: "3", oldest_seconds: "8", inconclusive: "2" },
-    usage: [
-      {
-        purpose: "review",
-        provider: "codex",
-        model: "Recorded model",
-        attempts: "8",
-        failed: "2",
-        incomplete: "1",
-        input_tokens: "9007199254740993",
-        cached_input_tokens: "0",
-        output_tokens: "56",
-        elapsed_ms: "11347",
-        estimated_credits: "2.12345678",
-        charged_credits: null,
-      },
-      {
-        purpose: "investigation",
-        provider: "kimi",
-        model: "kimi-code/kimi-for-coding",
-        attempts: "1",
-        failed: "0",
-        incomplete: "0",
-        input_tokens: "803",
-        cached_input_tokens: "0",
-        output_tokens: "286",
-        elapsed_ms: "7259",
-        estimated_credits: null,
-        charged_credits: null,
-      },
-    ],
   };
   await enableChangeNotice(page);
   await page.route("**/v1/operations", (route) =>
     route.fulfill({ json: data }),
   );
-  await page.goto(`${baseUrl}/setup`);
+  await page.goto(`${baseUrl}/settings`);
   await signIn(page);
-  const panel = page.getByRole("region", { name: "Operations" });
+  const panel = page.getByRole("region", { name: "Models and Budget" });
   await expect(panel).toContainText("Waiting for a receipt");
-  await expect(panel).toContainText("Oldest pending check · 8 seconds");
-  await expect(panel).toContainText(
-    "0 local · 8 Codex · 1 Kimi · 2 failed or cancelled",
-  );
-  await panel.getByText("Usage by model and purpose").click();
-  await expect(panel.getByText("At least 9,007,199,254,740,993")).toBeVisible();
-  await expect(panel.getByText("11.347 s", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Unconfirmed", { exact: true })).toBeVisible();
-  await expect(panel).toContainText("Reported totals are lower bounds.");
-  await expect(panel.getByText("2.12345678")).toBeVisible();
-  await expect(panel.getByText("Unknown", { exact: true })).toBeVisible();
-  await panel.getByRole("button", { name: "Edit budget" }).click();
+  await panel.getByRole("button", { name: "Edit settings" }).click();
   await panel.getByLabel("Deadline in seconds").fill("30");
   data.budget.revision = "2";
   data.budget.deadline_seconds = 120;
   await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
   await expect(panel.getByRole("alert")).toContainText("The budget changed");
   await expect(
-    panel.getByRole("button", { name: "Save budget" }),
+    panel.getByRole("button", { name: "Save settings" }),
   ).toBeDisabled();
   await panel.getByRole("button", { name: "Cancel" }).click();
-  await expect(panel).toContainText("Deadline 120 seconds");
+  await expect(panel).toContainText("120 seconds");
+});
+
+test("shows attributable Codex cost and timing on Overview", async ({
+  page,
+  request,
+}) => {
+  const capture = process.env["MEMSCOPE_TEST_USAGE_CAPTURE"];
+  test.skip(!capture);
+  if (!capture) return;
+  const { baseUrl } = credentials();
+  const { sdk } = z
+    .object({ sdk: z.object({ token: z.string() }) })
+    .parse(JSON.parse(await readFile(capture, "utf8")));
+  const connection = await request.post(`${baseUrl}/v1/sdk/connect`, {
+    headers: { Authorization: `Bearer ${sdk.token}` },
+  });
+  expect(connection.status()).toBe(200);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    /\/v1\/overview\?/,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto(baseUrl);
+  await signIn(page);
+  const panel = page.getByRole("region", { name: "Usage", exact: true });
+  try {
+    await expect(panel).toHaveAttribute("aria-busy", "true");
+    await expect(panel.locator(".chart-loading-plot")).toBeVisible();
+    await expect(panel.locator(".chart-plot svg")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(
+    panel.getByText("Estimated Codex Credits", { exact: true }),
+  ).toBeVisible();
+  await expect(panel.getByText("Median Analyst Turn")).toHaveCount(0);
+  await expect(panel).toHaveAttribute("aria-busy", "false");
+  const query = new URLSearchParams({
+    zone: await page.evaluate(
+      () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ),
+    days: "7",
+  });
+  const { usage } = overview.parse(
+    await (
+      await page.request.get(`${baseUrl}/v1/overview?${query.toString()}`)
+    ).json(),
+  );
+  expect(usage.review.input_tokens).toBe("10002");
+  expect(usage.analyst.timed_attempts).toBe("0");
+  expect(usage.reference_usd).toBe("0.0093");
+  const point = panel.locator('[data-series="review"] .chart-point').last();
+  const legend = panel.getByRole("table", { name: "Daily values" });
+  await point.hover();
+  await expect(legend.getByRole("row")).toHaveCount(3);
+  await expect(
+    legend.getByRole("columnheader", { name: "Credits" }),
+  ).toBeVisible();
+  await expect(legend.getByRole("columnheader", { name: "USD" })).toBeVisible();
+  await expect(
+    legend.locator('tr[data-series="review"]').getByRole("cell"),
+  ).toHaveText(["0.2325", "$0.0093"]);
+  await expect(
+    panel.getByText(/Purchased charge|purchased Credits/),
+  ).toHaveCount(0);
+
+  await expect(legend.locator('tr[data-series="analyst"]')).toHaveAttribute(
+    "data-dimmed",
+    "true",
+  );
+  await expect(legend.locator('tr[data-dimmed="false"]')).toContainText(
+    "Checks & verification",
+  );
+  await expect(panel.getByText("Reference USD", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /USD rate/ })).toHaveCount(0);
+  await expect(panel.getByText("≥$0.0093", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(panel.getByText("≥$0.0093", { exact: true })).toBeVisible();
+  const chart = panel.getByRole("group", { name: "Estimated credits by day" });
+  await chart.getByRole("button").last().click();
+  await expect(chart.getByRole("button").last()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await panel.getByRole("button", { name: "Usage Details" }).click();
+  const details = page.getByRole("dialog", { name: "Usage Details" });
+  await expect(details.getByText("Median Turn", { exact: true })).toHaveCount(
+    2,
+  );
+  await expect(details.getByText("1 min", { exact: true })).toBeVisible();
+  await expect(details.getByText("≥10,002", { exact: true })).toBeVisible();
+  await expect(details.getByText("Local", { exact: false })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await panel.getByRole("link", { name: "Budget settings" }).click();
+  await expect(page).toHaveURL(`${baseUrl}/settings#models-budget`);
+  await expect(
+    page.getByRole("region", { name: "Models and Budget" }),
+  ).toBeVisible();
 });

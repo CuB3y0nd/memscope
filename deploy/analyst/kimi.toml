@@ -40,7 +40,7 @@ effort = "low"
 keep = "all"
 
 [loop_control]
-max_steps_per_turn = 1
+max_steps_per_turn = 32
 max_attempts_per_step = 2
 
 [task]

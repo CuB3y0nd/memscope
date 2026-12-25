@@ -7,8 +7,11 @@ import {
   checkResult,
 } from "../../src/journal/evidence/check";
 import { runEvidence } from "../../src/journal/evidence/run";
+import { dailyChecks } from "../../src/journal/overview";
 import {
+  chooseOption,
   completionDefinition,
+  credentials,
   eventFixture,
   execution,
   inspector,
@@ -28,6 +31,7 @@ test("opens a stored check and follows the exact observed task result", async ({
     observations.events.find((event) => event.payload.kind === "task_result"),
   );
   let permitted = true;
+  let undecided = false;
   await page.route(`**/v1/checks/${checkId}`, (route) =>
     permitted
       ? route.fulfill({
@@ -35,14 +39,16 @@ test("opens a stored check and follows the exact observed task result", async ({
             check_id: checkId,
             check: { id: approvalId, revision: "1" },
             check_name: "expected_task_outcome",
-            method: "local",
+            method: undecided ? "independent_review" : "local",
             method_version: 1,
             subject: { source_id: execution, event_id: subject.event_id },
             through,
-            outcome: "violated",
-            requirements: [false],
+            outcome: undecided ? "inconclusive" : "violated",
+            requirements: undecided ? [null] : [false],
             input: null,
-            gaps: [],
+            gaps: undecided
+              ? ["The independent review could not decide the check."]
+              : [],
             checked_at: "2026-01-01T00:00:00Z",
           },
         })
@@ -97,6 +103,18 @@ test("opens a stored check and follows the exact observed task result", async ({
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
   await page.reload();
   await expect(detail.getByRole("heading", { name: "Violated" })).toBeVisible();
+
+  undecided = true;
+  await page.reload();
+  await expect(
+    detail.getByRole("heading", { name: "Inconclusive", exact: true }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("region", { name: "Review Uncertainty" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByRole("heading", { name: "Evidence gaps" }),
+  ).toHaveCount(0);
 
   permitted = false;
   await page.reload();
@@ -169,6 +187,83 @@ test("reads a persisted check through the authorized browser session", async ({
   ).toBeVisible();
 });
 
+test("opens a persisted check from the Overview chart", async ({ page }) => {
+  if (!process.env["MEMSCOPE_TEST_CHECK"]) {
+    test.skip();
+    return;
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(credentials().baseUrl);
+  await signIn(page);
+  const chart = page.getByRole("region", { name: "Outcome", exact: true });
+  const columns = chart.getByRole("group", { name: "Check outcomes by day" });
+  await expect(columns.getByRole("button")).toHaveCount(7);
+  const mark = chart.locator(".chart-bar").last();
+  const legend = chart.getByRole("list", { name: "Daily values" });
+  await mark.hover();
+  await expect(mark).toHaveAttribute("data-highlight", "true");
+  await expect(
+    chart.locator('.chart-bar[data-dimmed="true"]').first(),
+  ).toHaveCSS("opacity", "0.2");
+  await expect(legend.getByRole("listitem")).toHaveCount(3);
+  await expect(legend.locator('li[data-dimmed="true"]')).toHaveCount(2);
+  await chart.getByRole("heading", { name: "Outcome", exact: true }).hover();
+  await expect(legend.locator('li[data-dimmed="true"]')).toHaveCount(0);
+  await chooseOption(page.getByLabel("Activity date range"), "Last 30 days");
+  await expect(columns.getByRole("button")).toHaveCount(30);
+  const day = columns.getByRole("button").last();
+  await columns.getByRole("button").first().focus();
+  await page.keyboard.press("End");
+  await expect(day).toBeFocused();
+  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  const usageBefore = await usage.boundingBox();
+  const detailRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/v1/overview/checks",
+  );
+  await page.keyboard.press("Enter");
+  await expect(day).toHaveAttribute("aria-expanded", "true");
+  const { checks } = dailyChecks.parse(await (await detailRead).json());
+  const first = checks[0];
+  if (!first) throw new Error("The recorded check day is empty");
+  const log = page.getByRole("region", { name: /^Checks on / });
+  const row = log.locator(`a[href*="id=${first.id}"]`);
+  await expect(row).toBeVisible();
+  await expect(log.getByRole("list", { name: "Recorded checks" })).toHaveCSS(
+    "scrollbar-width",
+    "none",
+  );
+  const [chartBounds, usageBounds, logBounds] = await Promise.all([
+    chart.boundingBox(),
+    usage.boundingBox(),
+    log.boundingBox(),
+  ]);
+  if (!chartBounds || !usageBounds || !logBounds)
+    throw new Error("The charts or daily check list are missing");
+  expect(usageBounds.height).toBe(usageBefore?.height);
+  expect(logBounds.x).toBe(chartBounds.x);
+  expect(logBounds.x + logBounds.width).toBe(usageBounds.x + usageBounds.width);
+  expect(logBounds.y).toBeGreaterThanOrEqual(
+    Math.max(
+      chartBounds.y + chartBounds.height,
+      usageBounds.y + usageBounds.height,
+    ),
+  );
+  await log.getByRole("button", { name: "Close daily checks" }).click();
+  await expect(log).toHaveCount(0);
+  await expect(day).toBeFocused();
+  await day.press("Enter");
+  await page.setViewportSize({ width: 390, height: 820 });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(
+    inspector(page).getByRole("heading", { name: first.outcome, exact: false }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 820 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
 test("runs an approved reference from an observed task", async ({ page }) => {
   const event = process.env["MEMSCOPE_TEST_RUN_CHECK"];
   test.skip(!event);
@@ -182,9 +277,10 @@ test("runs an approved reference from an observed task", async ({ page }) => {
     .getByRole("button", { name: "Check this task result" })
     .click();
   const sheet = page.getByRole("dialog", { name: "Check this task result" });
-  await sheet
-    .getByRole("combobox", { name: "Check" })
-    .selectOption({ label: "Task behavior" });
+  await chooseOption(
+    sheet.getByRole("combobox", { name: "Check" }),
+    "Task behavior",
+  );
   await sheet
     .getByLabel("Reference", { exact: true })
     .fill("First line.\nSecond line.");
@@ -219,7 +315,7 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   ).toBeVisible();
   await sheet.getByRole("button", { name: "Close Run check" }).click();
   await page.getByRole("link", { name: "Overview", exact: true }).click();
-  await page.getByRole("link", { name: "Review queue" }).click();
+  await page.getByRole("link", { name: /Checks Waiting/ }).click();
   const queue = page.getByRole("list", { name: "Outstanding checks" });
   const current = queue
     .getByRole("listitem")
@@ -289,9 +385,10 @@ test("runs an approved reference from an observed task", async ({ page }) => {
   await inspector(page)
     .getByRole("button", { name: "Check this task result" })
     .click();
-  await sheet
-    .getByRole("combobox", { name: "Check" })
-    .selectOption({ label: "Task behavior" });
+  await chooseOption(
+    sheet.getByRole("combobox", { name: "Check" }),
+    "Task behavior",
+  );
   await expect(
     sheet.getByText("Approved reference", { exact: true }),
   ).toBeVisible();
