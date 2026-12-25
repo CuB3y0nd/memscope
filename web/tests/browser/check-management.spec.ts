@@ -108,6 +108,14 @@ test("opens Checks after signing in to the Workbench", async ({ page }) => {
   await expect(
     editor.getByLabel("Allow my independent statement as a reference"),
   ).not.toBeChecked();
+  await chooseOption(preset, "Memory Usage");
+  await expect(editor.getByLabel("Check question")).toHaveValue(
+    /actual recall/,
+  );
+  await expect(editor.getByLabel("Queue a check")).toBeEnabled();
+  await expect(
+    editor.getByRole("group", { name: "Independent reference" }),
+  ).toHaveCount(0);
   await chooseOption(preset, "Effective State");
   await expect(editor.getByLabel("Check question")).toHaveValue(
     /Preserve current facts/,

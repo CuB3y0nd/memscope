@@ -90,6 +90,17 @@ impl QualifiedCheck<'_> {
                     append(subject, role, slot, text);
                 }
             }
+            Evidence::Usage(usage) => {
+                append(subject, "Current user request", 0, &usage.question);
+                for recall in &usage.recalls {
+                    let role = if recall.submitted {
+                        "Recalled and injected memory"
+                    } else {
+                        "Recalled but not injected memory"
+                    };
+                    append(subject, role, recall.position, &recall.text);
+                }
+            }
             Evidence::Missing(_) | Evidence::NotApplicable => {}
         }
         let gaps = match &self.assessment {

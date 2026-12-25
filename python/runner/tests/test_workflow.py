@@ -18,6 +18,7 @@ from memscope_runner.workflow.screening import (
     packet,
     schema,
 )
+from memscope_runner.workflow.usage import UsageReview
 
 
 def test_screening_reuses_only_exact_judgments_within_one_batch(
@@ -142,6 +143,59 @@ def test_sparse_screening_does_not_wait_for_a_full_batch(
         screening, "_pending", return_value=[{"age_seconds": "3"}]
     ):
         assert screening.due()
+
+
+def test_memory_usage_review_settles_the_core_admitted_subject(
+    tmp_path: Path,
+) -> None:
+    """Keep the enrolled approval, frozen request and terminal subject aligned."""
+    owner = Mock()
+    approval: Row = {"id": "usage", "revision": "1"}
+    subject = {"source_id": "execution", "event_id": "context"}
+    item = {"check": approval, "subject": subject, "check_id": None}
+    pending = {
+        "check": approval,
+        "subject": subject,
+        "requests": [
+            {
+                "kind": "satisfies",
+                "criterion": "Use memories only as relevant data.",
+                "actual": "request and memories",
+                "evidence": [],
+            }
+        ],
+        "request_sha256": "digest",
+    }
+    owner.api.side_effect = lambda path, *_: {
+        "checks/approvals/usage/1": {
+            "preset": "memory_usage",
+            "statement": "Use memories only as relevant data.",
+        },
+        "checks/pending": {"items": [item]},
+        "checks/prepare": {
+            "registration": {"status": "pending", "job_id": "job"}
+        },
+    }[path]
+    decision = {"request_sha256": "digest", "decisions": []}
+    with (
+        patch("memscope_runner.workflow.usage.check", return_value=pending),
+        patch(
+            "memscope_runner.workflow.usage.assess_requests",
+            return_value=[decision],
+        ) as review,
+        patch(
+            "memscope_runner.workflow.usage.settle",
+            return_value={"subject": subject, "outcome": "violated"},
+        ) as settle,
+    ):
+        review_worker = UsageReview(owner, tmp_path, approval)
+        assert review_worker.drain(cancel=Event()) == 1
+    assert review.call_args.args[2] == {
+        "kind": "screening",
+        "jobs": ["job"],
+    }
+    assert settle.call_args.args[2] is decision
+    assert review_worker.results == [{"outcome": "violated"}]
 
 
 def test_blind_review_preserves_bindings_and_requires_real_citations(

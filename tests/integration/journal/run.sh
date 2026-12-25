@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--memory-usage|--restored-gateway LLAMA_PORT]\n' "$0" >&2
     exit 2
 }
 
@@ -22,7 +22,7 @@ case "${1-}" in
         [[ $# == 2 && -f "$2/index.html" ]] || usage
         web_dir=$2
         ;;
-    --analyst|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall)
+    --analyst|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--memory-usage)
         (( $# == 1 )) || usage
         ;;
     --restored-gateway)
@@ -216,6 +216,10 @@ verify_write_review() {
     start_server check_settings
     DATABASE_URL="$database_base/check_settings" run_smoke checks.management
     stop_server
+    "${compose[@]}" exec -T postgres createdb --username memscope check_usage
+    start_server check_usage
+    DATABASE_URL="$database_base/check_usage" run_smoke checks.memory_usage
+    stop_server
     start_server check_settings --allow-write-review
     seed_model_catalog check_settings
     (
@@ -303,6 +307,14 @@ PY
 start_postgres
 database_address=$("${compose[@]}" port postgres 5432)
 database_base="postgresql://memscope:$password@$database_address"
+
+if [[ "${1:-}" == --memory-usage ]]; then
+    "${compose[@]}" exec -T postgres createdb --username memscope check_usage
+    start_server check_usage
+    DATABASE_URL="$database_base/check_usage" run_smoke checks.memory_usage
+    stop_server
+    exit 0
+fi
 
 if [[ "${1:-}" == --task-authentication ]]; then
     set_authentication local-entry

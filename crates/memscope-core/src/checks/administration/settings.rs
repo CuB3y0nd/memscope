@@ -24,6 +24,7 @@ impl Journal {
         self.workbench_actor(token)?;
         Ok([
             CheckPreset::SourceFidelity,
+            CheckPreset::MemoryUsage,
             CheckPreset::TaskCompletion,
             CheckPreset::TaskBehavior,
             CheckPreset::EffectiveState,

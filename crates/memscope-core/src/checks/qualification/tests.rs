@@ -126,6 +126,65 @@ fn preserves_repeated_source_occurrences_in_preview_and_review() {
 }
 
 #[test]
+fn memory_usage_reviews_the_current_request_and_actual_fragments() {
+    let profile = Profile::from(CheckPreset::MemoryUsage);
+    assert!(profile.supported(None, true));
+    assert!(!profile.supported(None, false));
+    let usage = context::UsageEvidence {
+        question: "Who owns approval?".into(),
+        recalls: vec![
+            context::RecalledMemory {
+                position: 0,
+                text: "Security owns approval.".into(),
+                submitted: true,
+            },
+            context::RecalledMemory {
+                position: 1,
+                text: "Another project owns approval elsewhere.".into(),
+                submitted: false,
+            },
+        ],
+        memories: vec!["Security owns approval."],
+        actual: serde_json::json!({
+            "current_user_request": "Who owns approval?",
+            "recalled_memories": [
+                {
+                    "position": 0,
+                    "text": "Security owns approval.",
+                    "submitted": true
+                },
+                {
+                    "position": 1,
+                    "text": "Another project owns approval elsewhere.",
+                    "submitted": false
+                }
+            ],
+            "submitted_memories": ["Security owns approval."]
+        })
+        .to_string(),
+    };
+    let assessment = Evidence::Usage(usage).assess(profile, &CheckQuestion::Preset, None);
+    let Assessment::Review(requests) = assessment else {
+        panic!("Memory Usage requires independent review")
+    };
+    let SemanticRequest::Satisfies {
+        actual: SemanticText::Text(actual),
+        evidence,
+        criterion_name,
+        ..
+    } = &requests[0]
+    else {
+        panic!("Unexpected Memory Usage operands")
+    };
+    let actual: serde_json::Value = serde_json::from_str(actual).unwrap();
+    assert_eq!(actual["current_user_request"], "Who owns approval?");
+    assert_eq!(actual["recalled_memories"][1]["submitted"], false);
+    assert_eq!(actual["submitted_memories"][0], "Security owns approval.");
+    assert!(evidence.is_empty());
+    assert_eq!(criterion_name, "memory_usage");
+}
+
+#[test]
 fn missing_coverage_or_input_cannot_prove_absence() {
     let profile = Profile::from(CheckPreset::ContextCoverage);
     let question = CheckQuestion::Preset;

@@ -15,6 +15,8 @@ export const recordingNames: Record<CheckApproval["subject_kind"], string> = {
 /** Describe what the profile reads without implying that it has been captured. */
 export const profileEvidence: Record<CheckTemplate["preset"], string> = {
   source_fidelity: "Stored memory and the inputs used to extract it.",
+  memory_usage:
+    "The current user request, ordered native recall, and which recalled memories actually reached the model.",
   task_completion:
     "The recorded task outcome. Completion alone cannot establish whether the answer was correct.",
   task_behavior:

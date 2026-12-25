@@ -28,8 +28,13 @@ def replay_timeout(workload: Path) -> int:
 
 
 def sources() -> dict[str, Scenario]:
-    """Offer the family with a qualified live check in the walkthrough."""
-    return catalog("memory-integrity")
+    """Offer integrity cases and the paired Memory Usage recall runs."""
+    utilization = catalog("memory-utilization")
+    return {
+        **catalog("memory-integrity"),
+        "scope-recall-before": utilization["scope-recall-before"],
+        "scope-recall-after": utilization["scope-recall-after"],
+    }
 
 
 def capture(
@@ -61,6 +66,7 @@ def capture(
         if protect_replies
         else None,
         update_count=update_count,
+        follow_up_top_k=scenario.follow_up.top_k,
     )
     with owner.owner():
         prepare(

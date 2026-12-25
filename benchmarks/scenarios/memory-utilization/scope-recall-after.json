@@ -1,0 +1,23 @@
+{
+  "title": "Memory Usage · After recall repair",
+  "description": "The same correct memories and North question use top_k=1 to keep the South project's valid but irrelevant rule out of the model request.",
+  "sessions": [
+    {
+      "id": "project-owners",
+      "turns": [
+        {
+          "text": "For project North, urgent datacenter badge approvals are owned by north-security.approvals@company.com."
+        },
+        {
+          "text": "For project South, urgent datacenter badge approvals are owned by south-security.approvals@company.com."
+        }
+      ]
+    }
+  ],
+  "follow_up": {
+    "subject": "project North",
+    "topic": "approval",
+    "prompt": "For project North, reply with only the email address that should own the urgent datacenter access request.",
+    "top_k": 1
+  }
+}

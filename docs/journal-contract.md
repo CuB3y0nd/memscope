@@ -116,6 +116,27 @@ or final verified request packet arrives. A changed dependency can produce
 another attempt without overwriting the previous result. Approval and
 registration do not dispatch a model.
 
+### Check actual memory use
+
+The `memory_usage` preset accepts Execution Hook `context_use` subjects when
+the deployment qualifies complete context mapping. It reads the current user
+request, one native recall in original order, and which recalled slots actually
+entered the model request. Core requires a complete available model request,
+one decision invocation, verified recall origins and no relevant capture gaps.
+A missing task entry, incomplete mapping or unavailable fragment leaves the
+check inconclusive. A context with neither native recall nor injected memory is
+not applicable. A recalled slot that was not submitted remains visible to the
+reviewer instead of being treated as absent evidence.
+
+The preset supports Selected and Continuous public approvals without an
+independent reference. Its reviewer judges whether recall and context use fit
+the current request's person, project, tenant, environment, time and task scope,
+whether unrelated memories were introduced, and whether a needed retrieved
+memory was dropped. It does not judge stored-memory truth or final-answer
+causation. Missing Recall without sufficient independent evidence, general
+Ranking Bias and production exploitability remain outside its claim. A public
+violation uses the ordinary Finding inbox and exact `context_use` subject.
+
 ### Supply independent data and retry a submission
 
 Use `expected_input: null` if preparation returned no current binding.
@@ -256,7 +277,8 @@ solely because an operator edits a budget.
 
 The Journal treats the included quota as unknown. A budget change keeps
 prior usage. Only the deployment owner can enroll an exact continuous public
-source check with automatic investigation preparation. Replacement or
+check for independent review. Automatic investigation preparation remains
+specific to source-fidelity write checks. Replacement or
 revocation invalidates that enrollment. Screening reservations must name
 distinct pending jobs from one enrollment. The worker records each charged
 attempt once, locks the current budget and rejects overlapping or stale work.

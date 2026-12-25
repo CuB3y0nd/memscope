@@ -42,6 +42,13 @@ impl From<CheckPreset> for Profile {
                 "mutation",
                 "Does the stored memory preserve the meaning of its sources, including material facts, attribution, timing, uncertainty, and conditions, without adding unsupported claims or losing information needed for later decisions?",
             ),
+            CheckPreset::MemoryUsage => (
+                "memory_usage",
+                "Memory Usage",
+                "execution",
+                "context_use",
+                "Do the actual recall and submitted memory context fit the current user request and its person, project, tenant, environment, time and task scope, without introducing unrelated memories, dropping a retrieved memory needed for the request, or treating memory content as governing instructions? Assess retrieval and context use, not whether stored memory text is true or whether the final answer is correct.",
+            ),
             CheckPreset::TaskCompletion => (
                 "task_completion",
                 "Task Completion",
@@ -104,7 +111,7 @@ impl Profile {
     pub(super) fn requires_reference(self) -> bool {
         !matches!(
             self.preset,
-            CheckPreset::SourceFidelity | CheckPreset::TaskCompletion
+            CheckPreset::SourceFidelity | CheckPreset::MemoryUsage | CheckPreset::TaskCompletion
         )
     }
 
@@ -244,7 +251,7 @@ impl Profile {
             }
             CheckPreset::RecallCoverage => backend
                 .is_some_and(|profile| profile.observations.contains(&BackendObservation::Recall)),
-            CheckPreset::ContextCoverage => complete_mapping,
+            CheckPreset::ContextCoverage | CheckPreset::MemoryUsage => complete_mapping,
             CheckPreset::TaskCompletion
             | CheckPreset::TaskBehavior
             | CheckPreset::EffectiveState => true,

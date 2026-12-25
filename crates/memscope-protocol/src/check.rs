@@ -78,6 +78,8 @@ pub enum CheckMode {
 pub enum CheckPreset {
     /// A confirmed memory write and its complete, qualified original inputs.
     SourceFidelity,
+    /// Actual memory fragments submitted with one current user request.
+    MemoryUsage,
     /// The selected task reached a completed terminal outcome.
     TaskCompletion,
     /// Complete task output assessed against the independent expectations.
