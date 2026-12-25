@@ -36,8 +36,8 @@ https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
 
 ## Four Memory Problems
 
-The default branch detects memory integrity violations. The development
-branch also detects memory state evolution errors.
+MemScope currently detects memory integrity violations and memory state
+evolution errors.
 
 - **Memory integrity violations.** A summary drops a key restriction, or a
   write treats an unsupported claim as fact. Trace the stored memory back
