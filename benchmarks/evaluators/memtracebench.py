@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TypedDict
 from uuid import uuid4
 
-from benchmarks.inputs.json_fields import integer, items, record, text
+from memscope_runner.fields import integer, items, record, text
 
 _OPERATIONS = {
     "memory_system.extract_facts": "extraction",

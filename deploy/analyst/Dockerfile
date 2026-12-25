@@ -2,12 +2,12 @@
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS codex
 RUN set -eu; \
     case "$(apk --print-arch)" in \
-        x86_64) digest=506db37aa1abaeb3ef44abadb4f9971e2b54fd692acc5792f4fd77971d7c2eb2 ;; \
-        aarch64) digest=f09461f50b5dd9d76f49505f4627b49ba9f36b6a71fab1bb3818ea714971c1a8 ;; \
+        x86_64) digest=eb6161821238c5ca8f70887c413956303a52f711fb2fb2751b4d6af684a25c88 ;; \
+        aarch64) digest=c63a80d00ff7705cbda229c9859544c0b0635ab7c25f09c70c0161989f76c4d7 ;; \
         *) printf 'Unsupported Codex package architecture\n' >&2; exit 1 ;; \
     esac; \
     archive="codex-app-server-package-$(apk --print-arch)-unknown-linux-musl.tar.gz"; \
-    wget -q "https://github.com/openai/codex/releases/download/rust-v0.174.0/$archive" -O "/tmp/$archive"; \
+    wget -q "https://github.com/openai/codex/releases/download/rust-v0.179.0/$archive" -O "/tmp/$archive"; \
     printf '%s  %s\n' "$digest" "/tmp/$archive" | sha256sum -c -; \
     mkdir /opt/codex; \
     tar -xzf "/tmp/$archive" -C /opt/codex; \

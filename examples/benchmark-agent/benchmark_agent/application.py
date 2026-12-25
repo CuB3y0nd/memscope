@@ -5,6 +5,7 @@ import json
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -23,7 +24,7 @@ from agents.run_config import CallModelData, ModelInputData
 from openai import AsyncOpenAI
 
 from benchmark_agent.ingestion import ingest
-from benchmark_agent.memory.context import Placement, pack
+from benchmark_agent.memory.context import Placement, assemble_reply
 from benchmark_agent.memory.qualification import (
     qualify_backend,
     reference_profile,
@@ -38,10 +39,10 @@ from benchmark_agent.model.prompt import (
 )
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import (
+    AnswerLimitExceeded,
     IngestRequest,
     Message,
     Request,
-    SaveNote,
     TaskRequest,
 )
 from memscope import BusinessTime, MemScope, Origin
@@ -105,7 +106,9 @@ class _Turns(RunHooksBase[None, Agent[None]]):
             response.usage.output_tokens
             >= PROFILE["answer"]["options"]["max_tokens"]
         ):
-            raise AnswerError("Model exhausted the configured output budget")
+            raise AnswerLimitExceeded(
+                "Model exhausted the configured output budget"
+            )
 
 
 class BenchmarkAgent:
@@ -120,6 +123,7 @@ class BenchmarkAgent:
         *,
         historical_dates: bool,
         bash: Bash | None = None,
+        recorded_native_day: date | None = None,
     ) -> None:
         """Attach existing clients once and bind the attempt-local session file."""
         self.memory, client = sdk.instrument(memory, client)
@@ -130,12 +134,11 @@ class BenchmarkAgent:
         self.session_db = session_db
         self.bash = bash
         self.historical_dates = historical_dates
+        self.recorded_native_day = recorded_native_day
         self.trace: dict[str, object] | None = None
 
     async def handle(self, request: Request) -> dict[str, object]:
         """Dispatch original history to Mem0 or one task to the Agents SDK."""
-        if isinstance(request, SaveNote):
-            return self._save_note(request)
         if isinstance(request, IngestRequest):
             return {
                 "added": ingest(
@@ -144,30 +147,6 @@ class BenchmarkAgent:
             }
         return {"answer": await self._answer(request)}
 
-    def _save_note(self, request: SaveNote) -> dict[str, object]:
-        """Acknowledge a real note request. Passive history imports have no such turn."""
-        entry = IngestRequest(
-            request.request_id,
-            request.history_id,
-            request.session_id,
-            request.reference_date,
-            (Message("user", request.note, None, None),),
-        )
-        with self.sdk.task(
-            input={"operation": "save_note", "note": request.note},
-            session_id=request.session_id,
-        ) as task:
-            count = ingest(
-                self.memory, entry, historical_dates=self.historical_dates
-            )
-            answer = (
-                f"Saved {count} memory."
-                if count == 1
-                else f"Saved {count} memories."
-            )
-            task.record_result(answer)
-            return {"added": count, "answer": answer}
-
     async def _answer(self, request: TaskRequest) -> str:
         """Observe the real task, keeping exact recall and conversation scopes."""
         business_time = (
@@ -175,11 +154,7 @@ class BenchmarkAgent:
             if request.reference_date is not None
             else None
         )
-        question = (
-            f"Business reference date: {request.reference_date.isoformat()}\n{request.question}"
-            if request.reference_date is not None
-            else request.question
-        )
+        question = request.model_question
         with self.sdk.task(
             input=request.frame,
             session_id=request.session_id,
@@ -193,8 +168,13 @@ class BenchmarkAgent:
                 },
                 top_k=request.recall.top_k,
             )
-            inserted, placements = pack(hits, request.recall)
             recall = task.recall_event(hits)
+            inserted, placements = assemble_reply(
+                hits,
+                request.recall,
+                self.sdk.reviewed_slots,
+                requires_recall=not request.remember_input,
+            )
             turns = _Turns(inserted.removeprefix(MEMORY_PREFIX) or None)
             bash = self.bash
             instructions = (
@@ -243,7 +223,10 @@ class BenchmarkAgent:
             session_key = json.dumps((request.history_id, request.session_id))
             with (
                 self.sdk.context(
-                    messages, origins=origins, complete=bash is None
+                    messages,
+                    origins=origins,
+                    complete=bash is None,
+                    require_memory=not request.remember_input,
                 ),
                 closing(SQLiteSession(session_key, self.session_db)) as session,
             ):
@@ -268,6 +251,7 @@ class BenchmarkAgent:
                 raise AnswerError(
                     "The model did not return a bounded final answer"
                 )
+            self._remember(request)
             task.record_result(answer)
             self.trace = self._trace(
                 request,
@@ -279,6 +263,22 @@ class BenchmarkAgent:
                 task.context_events,
             )
             return answer
+
+    def _remember(self, request: TaskRequest) -> None:
+        """Save the original user input after a completed answer if requested."""
+        if request.remember_input:
+            ingest(
+                self.memory,
+                IngestRequest(
+                    request.request_id,
+                    request.history_id,
+                    request.session_id,
+                    request.reference_date,
+                    (Message("user", request.question, None, None),),
+                ),
+                historical_dates=self.historical_dates,
+                recorded_native_day=self.recorded_native_day,
+            )
 
     def _trace(
         self,

@@ -34,79 +34,6 @@ fn require(condition: bool, message: &'static str) -> io::Result<()> {
     }
 }
 
-/// Maximum pages of feature inventory examined within the App Server deadline.
-const FEATURE_PAGE_LIMIT: usize = 10;
-
-/// Maximum feature records per bounded reply.
-const FEATURES_PER_PAGE: usize = 30;
-
-/// Verify the server's loaded settings and normalized features for this Thread.
-///
-/// The configured feature values can be overridden by runtime normalization.
-/// Read the effective feature inventory in addition to the config document.
-async fn verify_settings(
-    client: &mut AppServer<ChildStdout, ChildStdin>,
-    thread_id: &str,
-) -> Result<(), PreflightError> {
-    let response = client
-        .request("config/read", &json!({"cwd": "/work"}))
-        .await?;
-    let config = &response["config"];
-    require(
-        config["sandbox_mode"] == "read-only"
-            && config["approval_policy"] == "never"
-            && config["web_search"] == "disabled"
-            && config["memories"]["generate_memories"] == false
-            && config["memories"]["use_memories"] == false,
-        "App Server did not load the offline approval, sandbox, web or memory policy",
-    )?;
-
-    let mut disabled = BTreeSet::from([
-        "apps",
-        "code_mode",
-        "plugins",
-        "shell_snapshot",
-        "shell_tool",
-    ]);
-    let mut cursor = Value::Null;
-    for _ in 0..FEATURE_PAGE_LIMIT {
-        let response = client
-            .request(
-                "experimentalFeature/list",
-                &json!({"threadId": thread_id, "limit": FEATURES_PER_PAGE, "cursor": cursor}),
-            )
-            .await?;
-        let entries = response["data"]
-            .as_array()
-            .ok_or_else(|| io::Error::other("App Server omitted the Thread feature inventory"))?;
-        for entry in entries {
-            if let Some(name) = entry["name"].as_str()
-                && disabled.remove(name)
-            {
-                require(
-                    entry["enabled"] == false,
-                    "App Server enabled a capability prohibited by the offline Thread policy",
-                )?;
-            }
-        }
-        if disabled.is_empty() {
-            return Ok(());
-        }
-        let Some(next) = response["nextCursor"].as_str() else {
-            break;
-        };
-        require(
-            cursor != next,
-            "App Server repeated a Thread feature cursor",
-        )?;
-        cursor = json!(next);
-    }
-    Err(
-        io::Error::other("App Server did not qualify all required disabled Thread capabilities")
-            .into(),
-    )
-}
-
 /// The positive and negative controls passed by the host. The relay enforces
 /// independently admitted arguments and keeps its read credential on the host.
 struct EvidenceFixtures {
@@ -215,7 +142,7 @@ async fn offline_thread(
     require(
         info["userAgent"]
             .as_str()
-            .is_some_and(|agent| agent.contains("0.174.0")),
+            .is_some_and(|agent| agent.contains("0.179.0")),
         "App Server did not report the pinned version",
     )?;
     client.notify("initialized", &json!({})).await?;
@@ -235,57 +162,16 @@ async fn offline_thread(
     start_thread(client, expected).await
 }
 
-/// Confirm effective feature settings and the complete MCP inventory for
-/// each ephemeral Thread, even if a previous Thread passed.
+/// Exercise the same enforced Thread policy used for subscribed investigations.
 async fn start_thread(
     client: &mut AppServer<ChildStdout, ChildStdin>,
     expected: &[&str],
 ) -> Result<String, PreflightError> {
-    let result = client
-        .request(
-            "thread/start",
-            &json!({
-                "ephemeral": true,
-                "sandbox": "read-only",
-                "approvalPolicy": "never",
-                "cwd": "/work"
-            }),
-        )
-        .await?;
-    let thread = &result["thread"];
-    require(
-        thread["ephemeral"] == true,
-        "App Server did not create an ephemeral Thread",
-    )?;
-    let thread_id = thread["id"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| io::Error::other("App Server did not return a Thread ID"))?;
-    verify_settings(client, thread_id).await?;
-    let inventory = client
-        .request(
-            "mcpServerStatus/list",
-            &json!({
-                "threadId": thread_id,
-                "detail": "toolsAndAuthOnly"
-            }),
-        )
-        .await?;
-    require(
-        inventory.get("nextCursor") == Some(&Value::Null)
-            && inventory["data"].as_array().is_some_and(|servers| {
-                let [server] = servers.as_slice() else {
-                    return false;
-                };
-                server["name"] == "memscope"
-                    && server["tools"].as_object().is_some_and(|tools| {
-                        tools.len() == expected.len()
-                            && expected.iter().all(|name| tools.contains_key(*name))
-                    })
-            }),
-        "App Server did not expose exactly the permitted Journal tools",
-    )?;
-    Ok(thread_id.to_owned())
+    Ok(memscope_core::analyst::start_thread(
+        client,
+        memscope_core::analyst::ThreadProfile::Offline(expected),
+    )
+    .await?)
 }
 
 /// Verify a logged-out ephemeral Thread and return the admitted evidence reads.
@@ -388,6 +274,16 @@ fn denied(reply: Result<Value, AppServerError>) -> Result<(), PreflightError> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut arguments = std::env::args_os().skip(1);
+    #[cfg(unix)]
+    if arguments.len() == 1 {
+        let reference = arguments
+            .next()
+            .and_then(|raw| raw.into_string().ok())
+            .ok_or_else(|| io::Error::other("missing prepared Finding"))?;
+        let evidence = prepared::run(serde_json::from_str(&reference)?).await?;
+        serde_json::to_writer(io::stdout().lock(), &evidence)?;
+        return Ok(());
+    }
     let relay = arguments
         .next()
         .map(PathBuf::from)
@@ -400,17 +296,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .next()
         .and_then(|value| value.to_str().and_then(|value| Uuid::parse_str(value).ok()))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing valid attempt ID"))?;
-    #[cfg(unix)]
-    if arguments.len() == 1 {
-        let reference = arguments
-            .next()
-            .and_then(|raw| raw.into_string().ok())
-            .ok_or_else(|| io::Error::other("missing prepared Finding"))?;
-        let evidence =
-            prepared::run(&image, attempt, relay, serde_json::from_str(&reference)?).await?;
-        serde_json::to_writer(io::stdout().lock(), &evidence)?;
-        return Ok(());
-    }
     let mut required = |reason| {
         arguments
             .next()

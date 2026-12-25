@@ -9,7 +9,7 @@ import {
 } from "../../journal/evidence/schema";
 import { ReadError } from "../../ui/status";
 import { EvidenceLink } from "../links";
-import { describeTaskInput, taskInputPreview } from "../task-input";
+import { taskInputPreview } from "../task-input";
 
 const taskList = z.object({
   through: journalPosition,
@@ -31,15 +31,6 @@ export function useRecentTasks() {
   return useQuery({
     queryKey: ["activity-tasks"],
     queryFn: ({ signal }) => readJournal("tasks", taskList, signal),
-    select: ({ through, tasks, truncated }) => ({
-      through,
-      truncated,
-      tasks: tasks.filter(
-        ({ input }) =>
-          input.status !== "available" ||
-          describeTaskInput(input.text).operation !== "save_note",
-      ),
-    }),
   });
 }
 

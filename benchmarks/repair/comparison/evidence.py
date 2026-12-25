@@ -8,10 +8,10 @@ from uuid import uuid4
 
 from journal_evidence import journal_reader, save_journal
 from memscope.capture.completion import ProducerCompletion
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import save_private
 from qdrant_client.models import Record
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.comparison import Comparison
 from benchmarks.runner.mem0.paired import PairedSnapshot
@@ -78,11 +78,11 @@ def register_original(
     captured: str,
     rows: list[dict[str, object]],
 ) -> None:
-    """Record the approved bodies before any task can provide an inventory anchor."""
+    """Bind the quiescent readbacks to the task entry or completed intake."""
     anchor = max(rows, key=lambda row: int(text(row["position"])))
     manifest = artifact.directory / "manifest.json"
-    # An inventory anchor requires a real task start. The ingestion-only
-    # baseline instead supplies a record readback for each observed body.
+    # Recovery admission uses individual readbacks. For an observed task the
+    # caller supplies only its verified entry as the anchor for this baseline.
     lifecycle = str(uuid4())
     for index, (identity, value) in enumerate(values.items()):
         import_snapshot(

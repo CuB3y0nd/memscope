@@ -7,7 +7,10 @@ import {
   journalEvent,
   type Event,
 } from "../../src/journal/evidence/event";
-import { findingPath } from "../../src/journal/evidence/finding";
+import {
+  findingPath,
+  type FindingDetail,
+} from "../../src/journal/evidence/finding";
 import {
   completionDefinition,
   credentials,
@@ -34,7 +37,7 @@ test("opens a persisted finding and its original independent check", async ({
 
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(
-    summary.getByRole("heading", { name: "Confirmed check violation" }),
+    summary.getByRole("heading", { name: "Check violation" }),
   ).toBeVisible();
   await summary.getByText("What was checked", { exact: true }).click();
   await expect(summary.getByText(completionDefinition.statement)).toBeVisible();
@@ -86,7 +89,7 @@ test("opens a persisted finding and its original independent check", async ({
   ).toBeVisible();
 });
 
-function writeFinding(write: Event) {
+function writeFinding(write: Event): FindingDetail["finding"] {
   return {
     id: write.observation.event_id,
     revision: "1",
@@ -94,6 +97,10 @@ function writeFinding(write: Event) {
     check: { id: "browser-write-approval", revision: "1" },
     check_name: "source_integrity",
     subject_kind: "mutation",
+    investigation: {
+      stage: "stopped",
+      reasons: ["normal_task_use_unverified"],
+    },
     has_comparison: false,
     subject: {
       source_id: write.source_id,
@@ -189,7 +196,8 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   );
   const proposed = {
     hypothesis: "The extraction may have supplied a location.",
-    test: "Compare the same question on two copies.",
+    affected_task: "Where should I go?",
+    normal_task: "What time does the desk open?",
     prediction: "Only one should mention the locker.",
     replacement: "The user moved their notebook.",
     through: finding.through,
@@ -220,6 +228,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const listed = inbox.getByRole("link", { name: headline, exact: true });
   const search = inbox.getByRole("searchbox", { name: "Search findings" });
   await expect(listed).toBeVisible();
+  await expect(inbox.getByText("Normal task needs evidence")).toBeVisible();
   await expect(inbox.getByText(rationale)).toHaveCount(0);
   await search.fill("unrelated");
   await expect(listed).toHaveCount(0);
@@ -229,6 +238,10 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(title).toBeVisible();
   const summary = page.getByRole("region", { name: "Finding summary" });
   await expect(summary.getByText(rationale)).toBeVisible();
+  const stopped = summary.getByRole("region", { name: "Why work stopped" });
+  await expect(stopped).toContainText(
+    "we could not verify comparable use of the edited memory in both copies",
+  );
   const hypothesis = summary.getByRole("region", {
     name: "Analyst hypothesis",
   });

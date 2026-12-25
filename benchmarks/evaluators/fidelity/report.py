@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
-from benchmarks.inputs.json_fields import integer, items, record, text
+from memscope_runner.fields import integer, items, record, text
 
 
 def _object(path: Path) -> dict[str, object]:

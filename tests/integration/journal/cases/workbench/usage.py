@@ -168,7 +168,7 @@ def verify_dispatch(
         "subject": {"kind": "screening", "jobs": [independent_job]},
         "attempt_id": str(uuid4()),
         "provider": "kimi",
-        "model": "kimi-code/kimi-for-coding",
+        "model": "kimi-code/k3.1-pro",
         "speed": "standard",
         "reasoning": "low",
         "outcome": "pending",
@@ -184,6 +184,7 @@ def verify_dispatch(
             "allow_credits": False,
             "credit_limit": "0",
             "unpriced_call_limit": 1,
+            "reviewer": {"model": "kimi-code/k3.1-pro", "reasoning": "low"},
         },
     )
     revision = request("operations", token=READ_TOKEN)["budget"]["revision"]
@@ -197,6 +198,12 @@ def verify_dispatch(
             accepted=False,
         )
     owner("reserve", {"receipt": kimi, "revision": revision}, accepted=True)
+    grant = owner("take_kimi_turn", {"attempt": kimi["attempt_id"]})
+    assert grant["profile"] == {
+        "model": "kimi-code/k3.1-pro",
+        "reasoning": "low",
+    }
+    owner("take_kimi_turn", {"attempt": kimi["attempt_id"]}, accepted=False)
     record(
         kimi
         | {

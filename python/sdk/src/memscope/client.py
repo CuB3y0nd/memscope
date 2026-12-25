@@ -4,7 +4,9 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from pathlib import Path
 from threading import Event, Lock, Thread
+from time import monotonic
 from typing import Literal, overload
 from weakref import WeakKeyDictionary, WeakSet
 
@@ -27,6 +29,7 @@ from memscope.instrumentation.instances import (
 from memscope.instrumentation.mem0 import adapter as mem0
 from memscope.instrumentation.mem0.operation import MemoryCapture
 from memscope.instrumentation.scope import TaskEntry, TaskScope
+from memscope.protection import MemoryUsePaused, PlannedRecall, Protection
 
 _MAX_PENDING_ATTACHMENTS = 16
 
@@ -36,18 +39,26 @@ class MemScope:
 
     Missing or invalid configuration leaves application calls usable. Check
     `status` and `issues` to diagnose connection and adapter availability.
-    Only background workers contact the configured Journal origin.
+    Only background workers contact the configured Journal origin. An
+    explicit local protection capability can pause a declared context.
     """
 
     def __init__(
-        self, *, url: str | None = None, token: str | None = None
+        self,
+        *,
+        url: str | None = None,
+        token: str | None = None,
+        protection_socket: Path | None = None,
     ) -> None:
         """Start one background connection to the configured Journal.
 
         Args:
             url: Override MEMSCOPE_URL or the loopback default.
             token: Override MEMSCOPE_SDK_TOKEN with a deployment-issued SDK token.
+            protection_socket: An optional owner-managed Unix socket that
+                publishes the local protection index. The launcher may supply it.
         """
+        self._protection = Protection.configured(protection_socket)
         self._connection: Connection | None = None
         self._destination: Destination | None = None
         self._issues: deque[str] = deque(maxlen=16)
@@ -99,13 +110,23 @@ class MemScope:
             return tuple(self._issues)
 
     def wait_until_ready(self, timeout: float) -> bool:
-        """Wait at application startup for the negotiated capture grants.
+        """Wait at startup for capture grants and the opt-in protection index.
 
         Finite workloads may use a bounded startup wait before admitting their
         first operation. A successful connection does not prove capture coverage.
         Ordinary Target operations never wait for this signal.
         """
-        return self._settled.wait(timeout) and self.status == "connected"
+        deadline = monotonic() + timeout
+        return (
+            self._settled.wait(timeout)
+            and self.status == "connected"
+            and (
+                self._protection is None
+                or self._protection.wait_until_ready(
+                    max(0, deadline - monotonic())
+                )
+            )
+        )
 
     def _connect(self, destination: Destination) -> None:
         """Publish the approved grants and finish deferred instance attachment."""
@@ -387,31 +408,79 @@ class MemScope:
             else None
         )
 
+    def reviewed_slots(self, result: object, positions: list[int]) -> list[int]:
+        """Select optional recall slots whose exact versions passed protection.
+
+        Use the original result of a recall from the current task. With no
+        protection, every requested position is returned. When protection is
+        enabled, positions with no applicable pass are omitted. The application
+        decides whether it has enough independent input to proceed. Keep the
+        original result for capture and declare only the final spans in context.
+        """
+        if (protection := self._protection) is None:
+            return positions.copy()
+        scope = self._current.get()
+        if scope is None or not scope._active or scope._evidence is None:
+            return []
+        candidates = [
+            recall for recall in scope._recalls if recall.result is result
+        ]
+        if len(candidates) != 1:
+            return []
+        slots: list[int] = []
+        proofs: list[PlannedRecall] = []
+        for position in positions:
+            if (proof := candidates[0].planned_at(position)) is not None:
+                slots.append(position)
+                proofs.append(proof)
+        selected, _ = protection.select(
+            scope._evidence.source.source.id, proofs
+        )
+        return [slots[index] for index in selected]
+
     @contextmanager
     def context(
-        self, messages: object, *, origins: list[Origin], complete: bool = False
+        self,
+        messages: object,
+        *,
+        origins: list[Origin],
+        complete: bool = False,
+        require_memory: bool = False,
     ) -> Iterator[None]:
-        """Declare actual message spans without rewriting the request.
+        """Declare planned message spans before starting the client or framework.
 
         Set complete only at an assembly boundary that accounts for every
         memory insertion. The adapter verifies the actual transmitted text
         and all declared sources before reporting this coverage.
+        With protection, require_memory also pauses when no memory can be
+        supplied. Use it for tasks that depend on memory to answer.
+
+        Raises:
+            MemoryUsePaused: Enabled protection held the declared context
+                before any code inside this scope was started.
         """
         scope = self._current.get()
         token: Token[tuple[TaskScope, ContextHint] | None] | None = None
+        hint = None
         if scope is not None and scope._active:
             try:
-                token = self._context.set(
-                    (
-                        scope,
-                        ContextHint.capture(
-                            messages, origins, scope._recalls, complete=complete
-                        ),
-                    )
+                hint = ContextHint.capture(
+                    messages, origins, scope._recalls, complete=complete
                 )
+                token = self._context.set((scope, hint))
             except Exception:
                 scope._gap()
         try:
+            if (protection := self._protection) is not None:
+                if require_memory and not origins:
+                    raise MemoryUsePaused()
+                if origins:
+                    if hint is None or scope is None or scope._evidence is None:
+                        raise MemoryUsePaused()
+                    recalls = hint.planned_recalls(messages, origins)
+                    if recalls is None:
+                        raise MemoryUsePaused()
+                    protection.check(scope._evidence.source.source.id, recalls)
             yield
         finally:
             if token is not None:
@@ -424,6 +493,8 @@ class MemScope:
             self._resolve_attachments(None)
             self._settled.set()
             collectors = tuple(self._collectors.items())
+        if self._protection is not None:
+            self._protection.close()
         return {source: queue.finish() for source, queue in collectors}
 
     def _task_evidence(self, session: str | None) -> TaskEvidence | None:

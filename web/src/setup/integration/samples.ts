@@ -1,13 +1,14 @@
-/** A selectable integration example in the Python SDK guide. */
-export type Integration = "memory" | "openai" | "agents" | "hooks";
-
 /** Connect examples to the capabilities their real call boundaries observe. */
 export const integrations = [
   { id: "memory", label: "Memory only" },
   { id: "openai", label: "OpenAI Python" },
   { id: "agents", label: "OpenAI Agents SDK" },
   { id: "hooks", label: "Task hooks" },
-] as const satisfies readonly { id: Integration; label: string }[];
+  { id: "protection", label: "Reply protection" },
+] as const;
+
+/** A selectable integration example in the Python SDK guide. */
+export type Integration = (typeof integrations)[number]["id"];
 
 /** Check a value from an integration tab before using it as a selection. */
 export function isIntegration(value: string): value is Integration {
@@ -57,6 +58,25 @@ async def answer(question: str):
         agent, question, run_config=RunConfig(tracing_disabled=True)
     )
     return result.final_output`;
+
+/** Check planned memory use before the application's existing agent call. */
+export const protectionSample = `from memscope import MemScope, MemoryUsePaused
+from myapp import build_context, memory, protection_socket, run_agent
+
+sdk = MemScope(protection_socket=protection_socket)
+memory = sdk.instrument(memory)
+
+
+async def chat(question: str) -> str:
+    try:
+        with sdk.task(input=question) as task:
+            messages, origins = build_context(memory, question)
+            with sdk.context(messages, origins=origins):
+                reply = await run_agent(messages)
+            task.record_result(reply)
+            return reply
+    except MemoryUsePaused as pause:
+        return str(pause)`;
 
 /** Record a tool's outcome at its native call boundary. */
 export const toolSample = `from memscope import MemScope

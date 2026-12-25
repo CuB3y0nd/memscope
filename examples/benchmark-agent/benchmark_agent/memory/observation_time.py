@@ -14,6 +14,19 @@ _DATE_FIELDS = re.compile(
 )
 
 
+def extraction_day(content: str) -> str | None:
+    """Read the pinned native calendar field from a captured extraction."""
+    fields = _DATE_FIELDS.search(content)
+    if fields is None:
+        return None
+    observed = fields["observed"]
+    if observed != fields["current"]:
+        raise ValueError(
+            "The native extraction has conflicting calendar fields"
+        )
+    return date.fromisoformat(observed).isoformat()
+
+
 class ExtractionClient(Protocol):
     """The reference backend's text extraction entry point."""
 

@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 from memscope.capture.evidence.fields import bounded_text
-from memscope.capture.evidence.types import RecallSlot
+from memscope.capture.evidence.types import RecallHit, RecallSlot
 from memscope.capture.task import SubmittedMemory
+from memscope.protection import PlannedRecall
 
 _LIMIT = 8
 _ROLE_BYTES = 64
@@ -30,12 +31,26 @@ class RecallEvidence:
     event_id: str
     slots: tuple[RecallSlot, ...]
     matches_slot: Callable[[int], bool]
+    hits: tuple[RecallHit, ...]
 
     def at(self, position: int) -> RecallSlot | None:
         """Resolve an original position only while its native slot still matches."""
         if 0 <= position < len(self.slots) and self.matches_slot(position):
             return self.slots[position]
         return None
+
+    def planned_at(self, position: int) -> PlannedRecall | None:
+        """Bind the requested slot to its original native identity and body."""
+        slot = self.at(position)
+        if slot is None:
+            return None
+        hit = self.hits[position]
+        return PlannedRecall(
+            slot["source_id"],
+            hit["native_id"],
+            hit["native_revision"],
+            hit["text"],
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +189,28 @@ class ContextHint:
                     }
                 )
         return memories, complete and len(memories) == len(self.insertions)
+
+    def planned_recalls(
+        self, messages: object, origins: list[Origin]
+    ) -> list[PlannedRecall] | None:
+        """Attach the original native proof to each validated planned slot."""
+        memories, _ = self.submitted(messages, messages)
+        if len(memories) != len(origins) or any(
+            len(memory["sources"]) != len(origin["sources"])
+            for memory, origin in zip(memories, origins, strict=True)
+        ):
+            return None
+        selected = {}
+        for item in self.insertions:
+            for recall, position in item.sources:
+                slot = recall.slots[position]
+                planned = recall.planned_at(position)
+                if planned is None:
+                    return None
+                selected[(slot["source_id"], slot["event_id"], position)] = (
+                    planned
+                )
+        return list(selected.values())
 
 
 def _matches_prefix(

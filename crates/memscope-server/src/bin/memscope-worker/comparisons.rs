@@ -25,6 +25,8 @@ pub(super) enum Request {
         plan: Box<ExperimentPlan>,
         /// Exact public Finding if publication is intended.
         finding: Option<FindingRef>,
+        /// Exact application field holding each reviewed task.
+        task_pointer: Option<String>,
     },
     /// Attach verified outcomes of a single arm.
     Bind {
@@ -33,6 +35,8 @@ pub(super) enum Request {
         /// Sealed evidence from one experiment arm.
         binding: Box<BindArm>,
     },
+    /// Report failing obligations on the origin without publishing either arm.
+    ReportStops(Uuid),
     /// Read the retained plan and checks.
     Read(Uuid),
     /// Make exactly the approved evidence visible.
@@ -68,17 +72,28 @@ impl Request {
             Self::Admit {
                 plan,
                 finding: Some(reference),
+                task_pointer,
             } => to_value(
                 arms()
                     .await?
-                    .admit_for_finding(&origin()?, &reference.id, &reference.revision, *plan)
+                    .admit_for_finding(
+                        &origin()?,
+                        &reference.id,
+                        &reference.revision,
+                        *plan,
+                        task_pointer.as_deref(),
+                    )
                     .await?,
             )?,
             Self::Admit {
                 plan,
                 finding: None,
+                ..
             } => to_value(arms().await?.admit(*plan).await?)?,
             Self::Bind { id, binding } => to_value(arms().await?.bind(id, *binding).await?)?,
+            Self::ReportStops(id) => {
+                serde_json::json!({"reasons":arms().await?.report_stops(&origin()?, id).await?})
+            }
             Self::Read(id) => to_value(ExperimentAdministration::read(database, id).await?)?,
             Self::Publish {
                 id,

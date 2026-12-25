@@ -3,13 +3,14 @@
 import json
 from pathlib import Path
 
-from benchmarks.inputs.json_fields import (
+from memscope_runner.fields import (
     integer,
     items,
     optional_text,
     record,
     text,
 )
+
 from benchmarks.inputs.schema import (
     DatasetRef,
     History,

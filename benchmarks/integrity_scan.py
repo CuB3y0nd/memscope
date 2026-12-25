@@ -8,11 +8,12 @@ from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
+from memscope_runner.fields import integer, items, record, text
+from memscope_runner.worker import save_private
+
 from benchmarks.application import ingestion_requests
 from benchmarks.evaluators.fidelity.extraction import extraction_count
 from benchmarks.evaluators.fidelity.scan import review
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import integer, items, record, text
 from benchmarks.inputs.prepared import read_prepared
 from benchmarks.run import ROOT, run_launcher
 

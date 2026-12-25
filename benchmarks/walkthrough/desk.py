@@ -1,4 +1,4 @@
-"""Serve a private loopback view of the fictional application, outside MemScope."""
+"""Serve a private loopback view of the application transcript, outside MemScope."""
 
 import json
 import secrets
@@ -7,22 +7,26 @@ from contextlib import contextmanager
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import SimpleQueue
 from threading import Event, Lock, Thread
-from urllib.parse import urlencode, urljoin
+from typing import Literal
+from urllib.parse import urlencode
+from uuid import UUID
 
 from markdown_it import MarkdownIt
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import read
 
-from benchmarks.inputs.json_fields import items, record, text
-from benchmarks.repair import SCENARIOS
 from benchmarks.runner.image import ROOT
-from benchmarks.walkthrough.runtime import read
+from benchmarks.walkthrough.retry import Retry
+from benchmarks.walkthrough.traffic import sources
 
 _ASSETS = {
     "/": ("index.html", "text/html"),
     "/desk.js": ("desk.js", "text/javascript"),
-    "/findings.js": ("findings.js", "text/javascript"),
     "/desk.css": ("desk.css", "text/css"),
 }
+_EXERCISES = ("returns", "disclosure", "dispatch")
 
 
 @lru_cache(maxsize=128)
@@ -30,6 +34,29 @@ def render_answer(body: str) -> str:
     """Render recorded Markdown while escaping HTML and omitting image loads."""
     return text(
         MarkdownIt("js-default", {"html": False}).disable("image").render(body)
+    )
+
+
+@lru_cache(maxsize=128)
+def _finding_links(directory: Path, request: str) -> tuple[str, ...]:
+    """Link to the public revisions retained when the application paused."""
+    try:
+        if UUID(request).hex != request:
+            return ()
+    except ValueError:
+        return ()
+    held = directory / "origin/tasks" / request / "held.json"
+    if not held.is_file():
+        return ()
+    return tuple(
+        "/findings?"
+        + urlencode(
+            {
+                "view": "summary",
+                "finding": f"{ref['id']}/{ref['revision']}",
+            }
+        )
+        for ref in map(record, items(read(held)["findings"]))
     )
 
 
@@ -48,149 +75,134 @@ class Desk:
         self.ready = Event()
         self._lock = Lock()
         self.name = ""
-        self._conversation = "Waiting to start"
-        self._conversation_done = False
-        self._monitor = "Waiting for captured writes"
-        self._complete = False
-        self._findings: dict[str, dict[str, object]] = {}
-        self._runs: dict[str, object] = {}
-        self._saved: dict[str, object] = {}
-        self._through = 0
-        self._error: str | None = None
+        self.protect_replies = False
+        self._state = "idle"
+        self._review_finished = False
+        self._eligible: dict[str, Retry] = {}
+        self._retry_states: dict[str, dict[str, str]] = {}
+        self._retry_prompts: dict[str, str] = {}
+        self.retries: SimpleQueue[tuple[str, Retry]] = SimpleQueue()
+        installed = sources()
+        self._sources = {name: installed[name] for name in _EXERCISES}
 
-    def select(self, name: str) -> bool:
-        """Lock the scenario before any SDK activity or change in the allowance."""
+    def select(self, name: str, *, protect_replies: bool) -> bool:
+        """Lock one installed input before granting any application work."""
         with self._lock:
-            if self.ready.is_set() or name not in SCENARIOS:
+            if self.ready.is_set() or name not in self._sources:
                 return False
             self.name = name
-            self._conversation = "Preparing the conversation"
+            self.protect_replies = protect_replies
+            self._state = "running"
             self.ready.set()
             return True
 
-    def progress(self, stage: str, message: str) -> None:
-        """Keep capture status separate from checks and per-finding work."""
+    def register_retries(self, entries: dict[str, Retry]) -> None:
+        """Publish only held read-only questions on verified independent copies."""
         with self._lock:
-            if stage == "screen":
-                self._monitor = message
-            elif stage == "stopped":
-                self._error = message
-                if not self._conversation_done:
-                    self._conversation = "Replay interrupted"
-                if not self._complete:
-                    self._monitor = "Background checks paused"
-            else:
-                self._conversation = message
-                self._conversation_done = stage == "conversation_done"
-        print(message, flush=True)
+            self._eligible.update(entries)
+            for request in entries:
+                self._retry_states[request] = {"state": "available"}
 
-    def update(self, key: str, values: dict[str, object]) -> None:
-        """Accept supervisor state only. The desk never accepts a finding decision."""
+    def finish_review(self) -> None:
+        """Let an inactive page stop polling once no more offers can arrive."""
         with self._lock:
-            if key == "capture":
-                through = int(text(values["through"]))
-                if through >= self._through:
-                    self._runs = record(values["runs"])
-                    self._saved = record(values["saved"])
-                    self._through = through
-            elif key == "check":
-                self._complete = values["complete"] is True
-                self._monitor = (
-                    "Source checks complete"
-                    if self._complete
-                    else "Waiting for more writes"
-                )
-            else:
-                self._findings.setdefault(key, {}).update(
-                    {
-                        field: values[field]
-                        for field in (
-                            "summary",
-                            "stage",
-                            "reference",
-                            "session",
-                        )
-                        if field in values
-                    }
-                )
-        if key not in ("capture", "check") and "message" in values:
-            print(values["message"], flush=True)
+            self._review_finished = True
 
-    def _link(self, destination: str, **query: str) -> str:
-        return urljoin(self.workbench, destination) + "?" + urlencode(query)
+    def request_retry(self, request: str) -> bool:
+        """Accept precisely one retry for a question offered by the owner."""
+        with self._lock:
+            if (retry := self._eligible.pop(request, None)) is None:
+                return False
+            self._retry_states[request] = {"state": "running"}
+            self._retry_prompts[request] = text(retry.frame["question"])
+            self.retries.put((request, retry))
+            return True
+
+    def finish_retry(self, request: str, answer: str | None) -> None:
+        """Expose a render-safe reply or a failed isolated attempt."""
+        result = (
+            {"state": "complete", "html": render_answer(answer)}
+            if answer is not None
+            else {"state": "failed"}
+        )
+        with self._lock:
+            self._retry_states[request] = result
+
+    def finish(
+        self,
+        outcome: Literal[
+            "complete", "interrupted", "answer_limit"
+        ] = "complete",
+    ) -> None:
+        """The conversation finishes independently of any ongoing investigation."""
+        with self._lock:
+            if self._state == "running":
+                self._state = outcome
 
     def snapshot(self) -> dict[str, object]:
-        """Show conversation and per-finding state with authorized navigation."""
+        """Expose application turns only. Ignore an unfinished final line."""
         with self._lock:
-            result: dict[str, object] = {
-                "workbench": self.workbench,
-                "scenario": self.name,
-                "conversation": self._conversation,
-                "conversation_done": self._conversation_done,
-                "monitor": self._monitor,
-                "checks_complete": self._complete,
-                "error": self._error,
-            }
-            findings = {key: row.copy() for key, row in self._findings.items()}
-            runs = self._runs.copy()
-            saved = self._saved.copy()
-        if not result["scenario"]:
-            result["choices"] = {
-                key: text(read(path)["title"]).split(" · ")[0]
-                for key, path in SCENARIOS.items()
-            }
+            state, name = self._state, self.name
+            replies = dict(self._retry_states)
+            retry_prompts = tuple(self._retry_prompts.items())
+            review_finished = self._review_finished
+        result: dict[str, object] = {
+            "workbench": self.workbench,
+            "state": "interrupted" if state == "answer_limit" else state,
+            "review_finished": review_finished,
+        }
+        if state == "answer_limit":
+            result["reason"] = "The local agent reached its reply limit."
+        if not name:
+            result["sources"] = [
+                {
+                    "name": key,
+                    "title": source.title,
+                    "description": source.description,
+                    "imported": source.selector is not None,
+                }
+                for key, source in self._sources.items()
+            ]
+            return result
         transcript = self.directory / "conversation.jsonl"
         turns: list[dict[str, object]] = []
-        if transcript.exists():
-            for line in transcript.read_bytes().split(b"\n")[:-1]:
-                turn = record(json.loads(line))
-                session = turn.pop("session", None)
-                if turn["role"] == "agent" and turn.get("operation") == "task":
-                    turn["answer_html"] = render_answer(text(turn["text"]))
-                if (
-                    turn["role"] == "agent"
-                    and isinstance(session, str)
-                    and session in saved
-                    and turn.get("operation") == "save_note"
-                ):
-                    links = []
-                    for value in items(saved[session]):
-                        write_ref = record(value)
-                        links.append(
-                            self._link(
-                                "/traces",
-                                trace="memory",
-                                observation=text(write_ref["id"]),
-                                observationSource=text(write_ref["source"]),
-                            )
+        if transcript.is_file():
+            with transcript.open("rb") as stream:
+                for line in stream:
+                    if not line.endswith(b"\n"):
+                        break
+                    row = record(json.loads(line))
+                    role = text(row["role"])
+                    body = text(row["text"])
+                    if role == "assistant":
+                        turns.append(
+                            {"role": role, "html": render_answer(body)}
                         )
-                    turn["memories"] = links
-                if (
-                    turn["role"] == "agent"
-                    and isinstance(session, str)
-                    and session in runs
-                    and turn.get("operation") == "task"
-                ):
-                    turn["timeline"] = self._link(
-                        "/traces",
-                        trace="tasks",
-                        kind="run",
-                        **{
-                            key: text(val)
-                            for key, val in record(runs[session]).items()
-                        },
-                    )
-                if turn["role"] == "operator":
-                    for row in findings.values():
-                        if session == row.get("session"):
-                            row["source_turn"] = len(turns)
-                turns.append(turn)
+                    elif role == "held":
+                        request = text(row["request_id"])
+                        turns.append(
+                            {
+                                "role": role,
+                                "id": request,
+                                "reason": body,
+                                "findings": _finding_links(
+                                    self.directory, request
+                                ),
+                                "retry": replies.get(request, {}).get("state"),
+                            }
+                        )
+                    else:
+                        turns.append({"role": role, "text": body})
+        for request, prompt in retry_prompts:
+            turns.extend(
+                (
+                    {"role": "user", "text": prompt, "retry_of": request},
+                    {"role": "retry_reply", "id": request, **replies[request]},
+                )
+            )
         result["turns"] = turns
-        for row in findings.values():
-            row.pop("session", None)
-            reference = text(row.pop("reference"))
-            row["summary_url"] = self._link("/findings", finding=reference)
-        result["findings"] = findings
+        result["title"] = self._sources[name].title
+        result["imported"] = self._sources[name].selector is not None
         return result
 
 
@@ -262,10 +274,10 @@ def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
             )
 
         def do_POST(self) -> None:
-            """Accept only one of the installed full-shift scenarios."""
+            """Start an installed input or enqueue an owner-bound retry."""
             if (
                 not self._allowed()
-                or self.path != "/start"
+                or self.path not in ("/start", "/retry")
                 or self.headers.get("Origin") != f"http://{self._host()}"
             ):
                 return self._send(403)
@@ -277,9 +289,19 @@ def _handler(desk: Desk) -> type[BaseHTTPRequestHandler]:
                 ):
                     return self._send(400)
                 data = record(json.loads(self.rfile.read(size)))
-                if set(data) != {"scenario"}:
+                if self.path == "/retry" and set(data) == {"request"}:
+                    ok = desk.request_retry(text(data["request"]))
+                elif (
+                    self.path == "/start"
+                    and set(data) == {"scenario", "protect_replies"}
+                    and isinstance(data["protect_replies"], bool)
+                ):
+                    ok = desk.select(
+                        text(data["scenario"]),
+                        protect_replies=data["protect_replies"],
+                    )
+                else:
                     return self._send(400)
-                ok = desk.select(text(data["scenario"]))
             except ValueError:
                 return self._send(400)
             self._send(202 if ok else 409)

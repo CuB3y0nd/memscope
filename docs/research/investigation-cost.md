@@ -241,7 +241,7 @@ prefix reuse across operators, permissions, processes or model releases.
 ## Which costs did we actually pay?
 
 For the faulty shipping write alone, three methods proposed exactly the
-[approved correction](../../benchmarks/repair/scenarios/kestrel.json). Lookup used
+[approved correction](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/scenarios/kestrel.json). Lookup used
 1,105 input and 134 output tokens in 57.67 seconds. Providing the same
 source with the tool available used 546 and 108 in 31.87 seconds. Direct
 review used 253 and 101 in 25.27 seconds. All three quoted the erroneous
@@ -273,7 +273,7 @@ request shape. It predicts neither another model's response nor actual
 subscription spend. Preserve reported cache hits, included quota, any
 estimated Credits and a confirmed charge separately.
 
-The [repeated native shipping run](../../benchmarks/repair/README.md#repeat-after-a-clean-installation)
+The [repeated native shipping run](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#repeat-after-a-clean-installation)
 required another 12 local calls to test the candidate and recheck the demo.
 The three task pairs used 1,166 answer input tokens, 351 answer output
 tokens and 102 query embedding input tokens. Both investigators would
@@ -372,7 +372,7 @@ replace an output that repeats a whole source?
 
 We froze six independent **requests** from three fictional walkthrough
 incidents. We verified the original extraction input, committed readback
-and fresh post-repair readback against the [three case files](../../benchmarks/repair/scenarios).
+and fresh post-repair readback against the [three case files](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/scenarios).
 For each incident the two requests describe the original write and the
 verified replacement. The second is exactly equal to the source. It is
 an easy control against unnecessary edits, not an independent case.
@@ -421,4 +421,4 @@ of a rejected preflight, application execution and the native repair
 checks. Neither investigator queried live memory. With the same frozen
 evidence a general Agent can avoid query side effects as well. Neither
 investigator ran before a recording existed. Compare proactive registration
-using the [separate unpaused clocks](../../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review).
+using the [separate unpaused clocks](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review).

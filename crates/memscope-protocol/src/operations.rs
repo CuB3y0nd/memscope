@@ -24,11 +24,11 @@ pub struct ReviewBudget {
     pub reviewer: ModelProfile,
 }
 
-/// Prospectively selected Codex model and reasoning effort.
+/// Prospectively selected subscription model and reasoning effort.
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelProfile {
-    /// Exact supported Codex model name.
+    /// Exact supported model alias in the connected account catalog.
     pub model: String,
     /// Named reasoning level written to the usage receipt.
     pub reasoning: String,
@@ -39,6 +39,16 @@ impl ModelProfile {
     #[must_use]
     pub fn valid(&self) -> bool {
         setting(&self.model) && (self.reasoning.is_empty() || setting(&self.reasoning))
+    }
+
+    /// Resolve the transport from a catalog alias, never from receipt text alone.
+    #[must_use]
+    pub fn provider(&self) -> &'static str {
+        if self.model.starts_with("kimi-code/") {
+            "kimi"
+        } else {
+            "codex"
+        }
     }
 }
 
@@ -53,10 +63,10 @@ pub struct CheckQueue {
     pub inconclusive: String,
 }
 
-/// A text model exposed by the connected Codex account.
+/// A text model exposed by a connected subscription account.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct AccountModel {
-    /// Name passed to Codex when a turn is dispatched.
+    /// Alias passed to the selected provider when a turn is dispatched.
     pub model: String,
     /// Provider's display label.
     pub label: String,
@@ -88,12 +98,12 @@ impl AccountModel {
     }
 }
 
-/// Bound identifiers that can be used as values in Codex configuration.
+/// Bound identifiers that can be used as provider model aliases and settings.
 fn setting(value: &str) -> bool {
     (1..=128).contains(&value.len())
         && value
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._/-".contains(&byte))
 }
 
 /// A grouping of attempts in the same phase, on the same provider and model.

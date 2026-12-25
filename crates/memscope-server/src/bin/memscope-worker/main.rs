@@ -5,15 +5,17 @@
 
 mod checks;
 mod comparisons;
-mod models;
+mod protection;
+mod provider;
 mod repairs;
 
 use std::env;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-use memscope_core::{memory, operations};
+use memscope_core::{experiments, memory, operations};
 use memscope_protocol::evidence::SnapshotManifest;
+use memscope_protocol::finding::FindingRef;
 use serde::Deserialize;
 use serde_json::to_value;
 
@@ -37,6 +39,14 @@ enum Request {
     Repair(Box<repairs::Request>),
     /// Read picker choices from the owner's connected Codex account.
     DiscoverModels {},
+    /// One authorized account operation. A detached evaluation cannot
+    /// acquire evidence tools or a Journal credential.
+    Codex(Box<provider::Request>),
+    /// Consume one reserved Kimi investigation before creating its MCP peer.
+    TakeKimiTurn {
+        /// Pending receipt identity already bound to the saved Analyst profile.
+        attempt: uuid::Uuid,
+    },
     /// Enroll an independently approved public check for estimated dispatch.
     Enroll(memscope_protocol::check::CheckRef),
     /// Reserve a single turn on the exact budget revision before egress.
@@ -46,6 +56,12 @@ enum Request {
         /// Initial unmetered receipt bound to current evidence.
         receipt: Box<operations::UsageReceipt>,
     },
+    /// Record the independent verdict on an exact proposed task pair.
+    ReviewTasks(Box<experiments::TaskReview>),
+    /// Report an interruption without exposing owner diagnostics.
+    Interrupt(FindingRef),
+    /// Publish the private index of confirmed versions for one deployment.
+    WatchMemoryProtection(protection::Request),
     /// Measured work on an existing subject.
     Usage(Box<operations::UsageReceipt>),
     /// Resolve a trusted snapshot against the owner's local artifacts.
@@ -80,27 +96,45 @@ async fn dispatch() -> Result<(), Failure> {
     if bytes.len() as u64 > MAX_BYTES || env::args_os().len() != 1 {
         return Err("expected one bounded private request on stdin".into());
     }
-    let database = env::var("DATABASE_URL")?;
-    let result = match serde_json::from_slice(&bytes)? {
-        Request::Check(req) => req.run(&database).await?,
-        Request::Experiment(req) => req.run(&database).await?,
-        Request::Repair(req) => req.run(&database).await?,
-        Request::DiscoverModels {} => models::refresh(&database).await?,
-        Request::Enroll(check) => to_value(operations::enroll(&database, &check).await?)?,
-        Request::Reserve { revision, receipt } => serde_json::json!({
-            "attempt_id":operations::reserve_turn(&database,&revision,*receipt).await?
-        }),
-        Request::Usage(receipt) => {
-            serde_json::json!({"attempt_id":operations::record_usage(&database, *receipt).await?})
-        }
-        Request::Snapshot {
-            manifest,
-            directory,
-        } => {
-            if serde_json::to_vec(&manifest)?.len() > 64 * 1024 {
-                return Err("snapshot manifest exceeds 64 KiB".into());
+    let request = serde_json::from_slice(&bytes)?;
+    let database = env::var("DATABASE_URL").ok();
+    let result = if let Request::Codex(call) = request {
+        call.run(database.as_deref()).await?
+    } else {
+        let database = database.ok_or("owner connection required")?;
+        match request {
+            Request::Codex(_) => unreachable!(),
+            Request::TakeKimiTurn { attempt } => {
+                to_value(operations::take_turn(&database, attempt, "kimi").await?)?
             }
-            to_value(memory::import_snapshot(&database, *manifest, &directory).await?)?
+            Request::Check(req) => req.run(&database).await?,
+            Request::Experiment(req) => req.run(&database).await?,
+            Request::Repair(req) => req.run(&database).await?,
+            Request::DiscoverModels {} => provider::refresh(&database).await?,
+            Request::Enroll(check) => to_value(operations::enroll(&database, &check).await?)?,
+            Request::Reserve { revision, receipt } => serde_json::json!({
+                "attempt_id":operations::reserve_turn(&database,&revision,*receipt).await?
+            }),
+            Request::ReviewTasks(review) => {
+                serde_json::json!({"decision":review.record(&database).await?})
+            }
+            Request::Interrupt(finding) => {
+                experiments::interrupt(&database, &finding).await?;
+                serde_json::json!({})
+            }
+            Request::WatchMemoryProtection(request) => return request.run(&database).await,
+            Request::Usage(receipt) => {
+                serde_json::json!({"attempt_id":operations::record_usage(&database, *receipt).await?})
+            }
+            Request::Snapshot {
+                manifest,
+                directory,
+            } => {
+                if serde_json::to_vec(&manifest)?.len() > 64 * 1024 {
+                    return Err("snapshot manifest exceeds 64 KiB".into());
+                }
+                to_value(memory::import_snapshot(&database, *manifest, &directory).await?)?
+            }
         }
     };
     serde_json::to_writer(io::stdout().lock(), &result)?;

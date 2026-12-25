@@ -13,61 +13,106 @@
       <p id="notice" role="alert" hidden></p>
       <section id="start" hidden>
         <h1>REPLAY</h1>
-        <p class="intro">Watch a local assistant store, recall, and use memory.</p>
+        <p class="intro">
+          Pick a scenario to watch the agent reply while MemScope checks its
+          memory.
+        </p>
         <form class="setup">
           <fieldset class="panel">
-            <legend>Choose a case</legend>
-            <div id="cases"></div>
-          </fieldset>
-          <section class="panel settings">
-            <h2>Start a replay</h2>
-            <p class="intro">
-              Replay the notes and recorded extraction results. The local
-              assistant generates its answers as you watch.
-            </p>
-            <div class="spending">
-              <h3>Online analysis</h3>
-              <p>
-                Background checks and investigations use the configured provider's account quota or purchased Credits.
-              </p>
-              <p>
-                Limits <b>5 estimated Credits</b> · <b>24 unpriced calls</b> ·
-                <b>180 s per call</b>. Incomplete receipts pause all calls.
-                <a id="budget-workbench" target="_blank" rel="noopener">Adjust in Workbench ↗</a>
+            <legend>Conversation</legend>
+            <div
+              class="case-group"
+              role="group"
+              aria-labelledby="integrity-title"
+            >
+              <h2 id="integrity-title">Memory Integrity</h2>
+              <div id="cases"></div>
+              <p class="intro" id="no-cases" hidden>
+                No simulations available.
               </p>
             </div>
-            <button id="run" type="submit">Start simulation</button>
-            <p class="caption">Only you can approve an edit to an isolated copy.</p>
+          </fieldset>
+          <section class="panel settings">
+            <div class="spending">
+              <h2>Online review</h2>
+              <p>
+                The configured Kimi or Codex profiles review selected evidence
+                for memory problems using your subscription.
+              </p>
+              <p>
+                New requests stop at <b>5 estimated Credits</b> or
+                <b>24 unpriced calls</b>. A request already in progress can go
+                over its boundary.
+              </p>
+              <p>
+                <a id="budget-workbench" target="_blank" rel="noopener"
+                  >Model and budget settings ↗</a
+                >
+              </p>
+            </div>
+            <label class="protection">
+              <input id="protect-replies" type="checkbox" />
+              <span>Use only memories that passed review</span>
+            </label>
+            <button id="run" type="submit" disabled>Start simulation</button>
           </section>
         </form>
       </section>
-      <section id="running" class="replay" hidden>
-        <section class="conversation" aria-labelledby="title">
-          <div class="conversation-header">
+      <section id="running" class="conversation" aria-labelledby="title" hidden>
+        <div class="conversation-header">
+          <div>
             <h1 id="title">REPLAY</h1>
-            <div class="replay-progress">
-              <span id="count" hidden></span>
-              <span id="replay-status" class="replay-status" role="status"></span>
-            </div>
+            <p id="mode"></p>
           </div>
-          <p id="empty" class="conversation-empty">Waiting for the first message…</p>
-          <ol id="log" aria-label="Application conversation" tabindex="0" hidden></ol>
-        </section>
-        <aside class="checks" aria-label="Findings">
-          <div class="checks-heading">
-            <div class="checks-title">
-              <h2>Findings</h2>
-              <small id="finding-count"></small>
-            </div>
+          <div class="replay-progress">
+            <span id="replay-status" class="replay-status" role="status"></span>
             <a id="workbench" target="_blank" rel="noopener">Workbench ↗</a>
           </div>
-          <div class="checks-body">
-            <p id="monitor" role="status"></p>
-            <p id="error" role="status" hidden></p>
-            <div id="findings"></div>
-          </div>
-        </aside>
+        </div>
+        <p id="empty" class="conversation-empty" role="status"></p>
+        <ol
+          id="log"
+          aria-label="Application conversation"
+          tabindex="0"
+          hidden
+        ></ol>
       </section>
     </main>
+    <template id="reply-alert-icon">
+      <!--
+        ExclamationTriangleIcon from Radix Icons, MIT License.
+        Copyright (c) 2022 WorkOS
+
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the "Software"), to deal
+        in the Software without restriction, including without limitation the rights
+        to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+        copies of the Software, and to permit persons to whom the Software is
+        furnished to do so, subject to the following conditions:
+
+        The above copyright notice and this permission notice shall be included in all
+        copies or substantial portions of the Software.
+
+        THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+        IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+        FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+        AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+        LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+        OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+        SOFTWARE.
+      -->
+      <svg
+        class="reply-icon"
+        width="15"
+        height="15"
+        viewBox="0 0 15 15"
+        aria-hidden="true"
+      >
+        <path
+          fill="currentColor"
+          d="M6.64204 0.483078C7.10887 -0.10392 8.04464 -0.0624346 8.44477 0.608078L14.8393 11.3366C15.2761 12.0697 14.7473 12.9995 13.894 12.9997H1.1059C0.252569 12.9994 -0.275364 12.0697 0.161567 11.3366L6.55512 0.608078L6.64204 0.483078ZM7.45161 1.08366L7.4145 1.12077L1.01997 11.8483C0.980388 11.9148 1.02858 11.9994 1.1059 11.9997H13.894C13.9714 11.9995 14.0196 11.9149 13.9799 11.8483L7.58637 1.12077C7.55727 1.07208 7.49625 1.05933 7.45161 1.08366ZM7.49946 9.72624C7.91367 9.72624 8.24946 10.062 8.24946 10.4762C8.24933 10.8903 7.91359 11.2262 7.49946 11.2262C7.08549 11.226 6.74958 10.8902 6.74946 10.4762C6.74946 10.0622 7.08542 9.72645 7.49946 9.72624ZM7.49946 3.78679C7.88158 3.78679 8.1879 4.10418 8.17329 4.48601L8.01899 8.48698C8.00826 8.76597 7.77866 8.98698 7.49946 8.98698C7.22048 8.98673 6.99163 8.76581 6.9809 8.48698L6.82661 4.48601C6.812 4.10434 7.11756 3.78706 7.49946 3.78679Z"
+        />
+      </svg>
+    </template>
   </body>
 </html>

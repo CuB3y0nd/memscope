@@ -284,3 +284,77 @@ async fn stops_dispatch_if_a_quota_update_cannot_be_processed() {
         Err(AppServerError::Closed)
     ));
 }
+
+#[tokio::test]
+async fn interrupt_preserves_the_partial_notification_in_flight() {
+    let (mut client, mut peer) = connect();
+    peer.write_all(br#"{"method":"thread/"#).await.unwrap();
+    assert!(
+        time::timeout(Duration::from_millis(15), client.next_event())
+            .await
+            .is_err()
+    );
+    let server = tokio::spawn(async move {
+        let mut peer = BufReader::new(peer);
+        let mut line = String::new();
+        peer.read_line(&mut line).await.unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).unwrap()["method"],
+            "turn/interrupt"
+        );
+        peer.write_all(b"status/changed\",\"params\":{}}\n{\"id\":1,\"result\":{}}\n")
+            .await
+            .unwrap();
+    });
+    client
+        .request("turn/interrupt", &json!({"threadId":"one","turnId":"two"}))
+        .await
+        .unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn answers_only_a_live_tool_call_and_preserves_the_peer_id() {
+    let (mut client, mut peer) = connect();
+    let call = json!({"id":0,"method":"item/tool/call","params":{"tool":"investigation_context"}});
+    peer.write_all(format!("{call}\n").as_bytes())
+        .await
+        .unwrap();
+    let request = client.next_event().await.unwrap().unwrap();
+    assert_eq!(request.params, call["params"]);
+    request.reply(json!({"success":true})).await.unwrap();
+    let mut line = String::new();
+    BufReader::new(&mut peer)
+        .read_line(&mut line)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&line).unwrap(),
+        json!({"id":0,"result":{"success":true}})
+    );
+    peer.write_all(format!("{call}\n").as_bytes())
+        .await
+        .unwrap();
+    assert!(matches!(
+        client.request("thread/start", &json!({})).await,
+        Err(AppServerError::ServerRequest)
+    ));
+}
+
+#[tokio::test]
+async fn unsupported_authority_requests_close_the_active_turn() {
+    let (mut client, mut peer) = connect();
+    peer.write_all(
+        b"{\"method\":\"item/commandExecution/requestApproval\",\"id\":5,\"params\":{}}\n",
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        client.next_event().await,
+        Err(AppServerError::ServerRequest)
+    ));
+    assert!(matches!(
+        client.next_event().await,
+        Err(AppServerError::Closed)
+    ));
+}

@@ -7,9 +7,10 @@ mod tests;
 use std::error::Error;
 use std::future::Future;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 
 use thiserror::Error;
 use tokio::process::{Child, ChildStdin, ChildStdout};
@@ -52,7 +53,7 @@ pub enum AnalystRuntimeError {
     #[error("Analyst operation failed")]
     Operation(#[source] Box<dyn Error + Send + Sync>),
     /// The complete operation exceeded its runtime budget.
-    #[error("Analyst runtime exceeded its 180-second limit")]
+    #[error("Analyst runtime exceeded its execution deadline")]
     Timeout,
     /// The caller cancelled the operation.
     #[error("Analyst runtime operation cancelled")]
@@ -77,7 +78,7 @@ pub enum AnalystRuntimeError {
     },
 }
 
-/// Own one offline App Server operation and its unique Docker container.
+/// Own one App Server operation and its unique Docker container.
 ///
 /// The image ID identifies a locally built, approved image. Docker never pulls
 /// at runtime. The container starts only after its configuration is inspected.
@@ -88,6 +89,7 @@ pub struct AnalystRuntime {
     docker: std::ffi::OsString,
     image: String,
     name: String,
+    subscription: Option<Duration>,
 }
 
 impl AnalystRuntime {
@@ -110,9 +112,20 @@ impl AnalystRuntime {
         }
         Ok(Self {
             docker: "docker".into(),
+            subscription: None,
             image: image.into(),
             name: format!("memscope-analyst-{}", attempt.simple()),
         })
+    }
+
+    /// Reserve the only guest socket for provider HTTPS and deliver the login
+    /// over private stdin after inspection. Evidence stays on the host until an
+    /// admitted tool request arrives. Allow time for setup and interruption.
+    #[must_use]
+    pub fn with_subscription(mut self, turn_deadline: Duration) -> Self {
+        self.subscription =
+            Some(turn_deadline.min(Duration::from_secs(900)) + Duration::from_secs(60));
+        self
     }
 
     /// Run one operation through an isolated App Server and verify container removal.
@@ -155,8 +168,23 @@ impl AnalystRuntime {
         F: for<'a> FnOnce(&'a mut AppServer<ChildStdout, ChildStdin>) -> AnalystOperation<'a, T, E>,
     {
         let result = async {
-            container::create(&self.docker, &self.image, &self.name, relay).await?;
-            if !container::verify(&self.docker, &self.image, &self.name, relay).await? {
+            container::create(
+                &self.docker,
+                &self.image,
+                &self.name,
+                relay,
+                self.subscription.is_some(),
+            )
+            .await?;
+            if !container::verify(
+                &self.docker,
+                &self.image,
+                &self.name,
+                relay,
+                self.subscription.is_some(),
+            )
+            .await?
+            {
                 return Err(AnalystRuntimeError::Isolation);
             }
             if !matches!(
@@ -166,7 +194,7 @@ impl AnalystRuntime {
                 return Err(AnalystRuntimeError::Cancelled);
             }
             let mut attached = container::attach(&self.docker, &self.name)?;
-            execute(&mut attached, cancelled, operation).await
+            execute(&mut attached, cancelled, operation, self.subscription).await
         }
         .await;
         let removal = container::remove(&self.docker, &self.name).await;
@@ -188,25 +216,44 @@ async fn execute<T, E, F>(
     attached: &mut Child,
     cancelled: oneshot::Receiver<()>,
     operation: F,
+    subscription: Option<Duration>,
 ) -> Result<T, AnalystRuntimeError>
 where
     E: Error + Send + Sync + 'static,
     F: for<'a> FnOnce(&'a mut AppServer<ChildStdout, ChildStdin>) -> AnalystOperation<'a, T, E>,
 {
-    let input = attached
+    let mut input = attached
         .stdout
         .take()
         .ok_or(AnalystRuntimeError::ContainerExited)?;
-    let output = attached
+    let mut output = attached
         .stdin
         .take()
         .ok_or(AnalystRuntimeError::ContainerExited)?;
-    let mut app_server = AppServer::new(input, output, RPC_TIMEOUT, MAX_FRAME);
+    if subscription.is_some() {
+        use tokio::io::AsyncReadExt;
+        time::timeout(RPC_TIMEOUT, async {
+            send_login(&mut output).await?;
+            if input.read_u8().await? != b'R' {
+                return Err(io::Error::other("invalid subscription handshake"));
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| AnalystRuntimeError::Timeout)?
+        .map_err(AnalystRuntimeError::Prepare)?;
+    }
+    let frame_limit = if subscription.is_some() {
+        512 * 1024
+    } else {
+        MAX_FRAME
+    };
+    let mut app_server = AppServer::new(input, output, RPC_TIMEOUT, frame_limit);
 
     let result = tokio::select! {
         biased;
         _ = cancelled => return Err(AnalystRuntimeError::Cancelled),
-        result = time::timeout(EXECUTION_TIMEOUT, async {
+        result = time::timeout(subscription.unwrap_or(EXECUTION_TIMEOUT), async {
             let result = operation(&mut app_server)
                 .await
                 .map_err(|error| AnalystRuntimeError::Operation(Box::new(error)))?;
@@ -223,4 +270,25 @@ where
         Ok(Ok(_)) | Ok(Err(_)) => Err(AnalystRuntimeError::ContainerExited),
         Err(_) => Err(AnalystRuntimeError::Shutdown),
     }
+}
+
+/// Copy the file-based Codex login as opaque bytes. Do not put its contents
+/// into configuration, arguments, logs, JSON-RPC, prompts or a host staging file.
+async fn send_login(output: &mut ChildStdin) -> io::Result<()> {
+    use std::io::Read;
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")))
+        .ok_or_else(|| io::Error::other("missing Codex home"))?;
+    let login = std::fs::File::open(home.join("auth.json"))?;
+    let mut bytes = Vec::new();
+    login.take(65537).read_to_end(&mut bytes)?;
+    if !(1..=65536).contains(&bytes.len()) {
+        return Err(io::Error::other("invalid Codex login file size"));
+    }
+    output
+        .write_all(format!("{}\n", bytes.len()).as_bytes())
+        .await?;
+    output.write_all(&bytes).await?;
+    output.flush().await
 }

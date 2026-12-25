@@ -26,7 +26,12 @@ test("opens Setup after the SDK connects without submitting a task", async ({
 
   await page.goto(`${baseUrl}/setup`);
   await signIn(page);
-  // This Journal is healthy and already contains a local snapshot import.
+  // Operations remains available before the first SDK connection.
+  await expect(page).toHaveURL(`${baseUrl}/setup`);
+  await expect(page.getByRole("region", { name: "Operations" })).toBeVisible();
+  await page
+    .getByRole("link", { name: "Open the SDK connection guide" })
+    .click();
   await expect(page).toHaveURL(`${baseUrl}/setup/connect`);
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),
@@ -54,10 +59,11 @@ test("opens Setup after the SDK connects without submitting a task", async ({
   ).toHaveAttribute("aria-selected", "true");
   const openAi = integrations.getByRole("tab", { name: "OpenAI Python" });
   await openAi.click();
-  await expect(page.locator(".setup-snippet code")).toContainText(
-    "client.chat.completions.create(",
-  );
-  await expect(page.locator(".setup-snippet code")).toContainText(
+  const openAiCode = page
+    .getByRole("tabpanel", { name: "OpenAI Python" })
+    .locator(".setup-snippet code");
+  await expect(openAiCode).toContainText("client.chat.completions.create(");
+  await expect(openAiCode).toContainText(
     "memory, client = sdk.instrument(memory, OpenAI())",
   );
   await page
@@ -67,10 +73,29 @@ test("opens Setup after the SDK connects without submitting a task", async ({
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain("from openai import OpenAI");
   await integrations.getByRole("tab", { name: "OpenAI Agents SDK" }).click();
-  await expect(page.locator(".setup-snippet code")).toContainText(
-    "await Runner.run(",
-  );
+  const agentsCode = page
+    .getByRole("tabpanel", { name: "OpenAI Agents SDK" })
+    .locator(".setup-snippet code");
+  await expect(agentsCode).toContainText("await Runner.run(");
+  const protection = integrations.getByRole("tab", {
+    name: "Reply protection",
+  });
+  const copyProtection = page.getByRole("button", {
+    name: "Copy reply protection example",
+  });
+  await expect(copyProtection).toBeHidden();
+  await protection.click();
+  await expect(copyProtection).toBeVisible();
+  await copyProtection.click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("with sdk.context(messages, origins=origins):");
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain("except MemoryUsePaused as pause:");
+  expect(copied).toContain("await run_agent(messages)");
+  expect(copied).not.toContain("from openai import");
   await integrations.getByRole("tab", { name: "Task hooks" }).click();
+  await expect(copyProtection).toBeHidden();
   const toolCall =
     'task.record_tool("lookup_order", arguments=arguments, result=result)';
   await expect(
@@ -164,6 +189,7 @@ test("opens Setup after the SDK connects without submitting a task", async ({
         PYTHONPATH: [
           resolve(repository, "tests/integration/journal"),
           resolve(repository, "python/sdk/src"),
+          resolve(repository, "python/runner/src"),
           repository,
         ].join(delimiter),
       },
@@ -244,9 +270,9 @@ test("opens Setup after the SDK connects without submitting a task", async ({
   ).toBeVisible();
   await page.getByText("SDK examples", { exact: true }).click();
   await page.getByRole("tab", { name: "OpenAI Agents SDK" }).click();
-  await expect(page.locator(".setup-snippet code")).toContainText(
-    "await Runner.run(",
-  );
+  await expect(agentsCode).toContainText("await Runner.run(");
+  await protection.click();
+  await expect(copyProtection).toBeVisible();
   await expect(page.getByText("Task started", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Connect the SDK" }),

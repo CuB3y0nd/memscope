@@ -8,8 +8,9 @@ from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import items
+from memscope_runner.fields import items
+from memscope_runner.worker import save_private
+
 from benchmarks.loaders.halumem import history_rows, load_history
 from benchmarks.preparation.export import export_case
 from benchmarks.preparation.manifest import Manifest, load_manifest

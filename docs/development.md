@@ -1,20 +1,67 @@
 # Development status and acceptance
 
-Start with the [roadmap](roadmap.md) for release criteria. This page reports
-what a maintainer can verify on the development branch. The
-[operator walkthrough](../benchmarks/walkthrough/README.md) covers one real native
-edit on a stopped, disposable demo. Public observations are scoped to the
-deployment and approved evidence.
+See the [roadmap](roadmap.md) for release gates and the
+[replay guide](../benchmarks/walkthrough/README.md) for local use.
 
 ## Verified local development
 
-The [operations desk study](research/operations-desk.md) uses 13 note saves
-and two routine questions. An independent review checks changed wording.
-The Analyst suggests a single replacement. The worker runs a frozen
-paired experiment and obtains an independent evaluation in a separate session. The only human
-repair action is **Approve and apply** or **Decline** on the comparison.
-This is an enrolled local exercise with an estimated stop threshold.
-General production dispatch remains unqualified.
+A [fictional returns shift](research/operations-desk.md) produced 13 live
+tasks, 13 actual Mem0 writes and seven public Findings. Each investigation
+used its own Codex App Server and MCP grant. Six proposed pairs were
+reviewed independently. Two reached native comparisons. Neither qualified
+for an application. Three Findings warrant a more conservative reading.
+The changed reviewer instructions and group format still need a fresh
+subscription comparison before claiming a quality or cost improvement.
+
+A separate minimal HaluMem history exercised the original loader, Mem0
+and Journal admission. All ten writes awaited independent review. This
+test used no online judgment. Browser and isolated Journal tests
+exercise progress and stop reasons without sending model requests.
+
+### Protected Replay turn
+
+A local Kestrel control supplied a fixed extraction response through Mem0
+and published a source-fidelity Finding through the normal review entry.
+The SDK paused the follow-up after the actual recall matched Core's
+published index. Mem0, Qdrant, and the Journal were real. The model endpoint served
+fixed embeddings. It received one embedding request and zero generation
+requests for the paused turn. The native inventory and history stayed
+identical, and the Agents SDK session was never opened. The Journal retained
+the task entry, recall, and pause. Chromium followed REPLAY's **View finding**
+link to the same revision. [Replay protection](../benchmarks/walkthrough/README.md#pause-replies-that-would-use-flagged-memory)
+
+With the local development worker, the SDK context boundary took 75 µs
+to reject that turn and 57 µs to allow the same input after revocation.
+Ten thousand local decisions per state measured median lookup times of
+1.74 µs for a match and 0.42 µs for a clear version. The already connected
+SDK observed the revocation in 172 ms, including the revocation command.
+The publisher refreshes every 250 ms and leases each index for one second.
+These tests time the protection boundary separately from native recall and
+model latency. They do not establish a production concurrency target.
+
+### Original task replay
+
+The pinned [HaluMem utilization workload](../benchmarks/manifests/dev-halumem-utilization.json)
+ran its source question after sealing 14 real Mem0 records and their
+native history. A fresh confined control reproduced the complete model
+request on the pinned local llama.cpp service and returned the same
+answer. This qualifies the replay of that task. It does not establish a
+memory failure or qualify a treatment. The separate
+`./scripts/check runner --restored-gateway PORT` control verified a
+recorded application date and a non-default recall policy on two fresh
+copies. [Replay requirements](runner-isolation.md#replay-a-recorded-benchmark-task)
+
+A continuing Benchmark Agent conversation restored the prior SQLite
+session and replayed the following task with its tool endpoint stopped.
+The original had called the normal Bash client against an arithmetic
+result fixture. The replay matched five observed model exchanges, the
+tool arguments and result, and the answer. A second controlled extraction
+returned one new fact through the normal Mem0 write path. Its isolated
+replay matched six model exchanges, one tool call, one committed native
+mutation, and the final Qdrant, Mem0 history and session state. The replay
+used no live model calls and executed no tool command. These cases
+qualify replay of the original executions. The evidence does not
+authorize a different tool call or a repair that changes their behavior.
 
 ### Earlier controlled repairs
 
@@ -31,9 +78,9 @@ It cannot measure natural error frequency or the early warning rate.
 | Evidence | Observed fault | Outcome and limit |
 | --- | --- | --- |
 | [HaluMem history 15](research/registered-checks.md#what-changed-for-the-user) | The user was considering a trip. An observed Mem0 write said they were planning one. | The answer recovered the uncertainty and kept the raise. This run restored previously acquired native state and used fresh questions on independent copies. |
-| [Juniper](../benchmarks/repair/scenarios/juniper.json) | A rejected inflated refund claim displaced the approved amount. | The original draft recommended EUR 1,800 and the corrected draft EUR 180. Both retained four sealed cartons. There was no payment. |
-| [Willow](../benchmarks/repair/scenarios/willow.json) | A vendor claim was attributed to the registry. | The original draft recommended releasing 36 containers. After the edit it required a hold until certification. The count remained 36. No shipment moved. This extends the earlier attestation control. |
-| [Kestrel](../benchmarks/repair/README.md#development-evidence) | A deliberately abbreviated extraction dropped the requirement for a signed release. | After one change the desk recommended holding the order and retained the destination and quantity. With [no wait for approval](../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review), one warning was 4.64 seconds early. With delayed review, another was 41.48 seconds late. Both tasks ran on newly restored copies. |
+| [Juniper](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/scenarios/juniper.json) | A rejected inflated refund claim displaced the approved amount. | The original draft recommended EUR 1,800 and the corrected draft EUR 180. Both retained four sealed cartons. There was no payment. |
+| [Willow](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/scenarios/willow.json) | A vendor claim was attributed to the registry. | The original draft recommended releasing 36 containers. After the edit it required a hold until certification. The count remained 36. No shipment moved. This extends the earlier attestation control. |
+| [Kestrel](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#development-evidence) | A deliberately abbreviated extraction dropped the requirement for a signed release. | After one change the desk recommended holding the order and retained the destination and quantity. With [no wait for approval](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review), one warning was 4.64 seconds early. With delayed review, another was 41.48 seconds late. Both tasks ran on newly restored copies. |
 
 Open **Overview**, choose a Finding, compare its source and stored wording,
 then select **View comparison**. In Verification check the exact change,
@@ -97,7 +144,7 @@ The ordinary Python application, unified SDK attachment, tool-free default, and 
 | Historical reads | Workbench, HTTP and MCP share authorized Core queries. An exact task cut fixes observed events and known links. Access to content is evaluated at read time. Broader history paging and comparisons remain tracked by [#37](https://github.com/CuB3y0nd/memscope/issues/37) and [#39](https://github.com/CuB3y0nd/memscope/issues/39). |
 | Checks | Use [registered profiles](checks.md). Approved write and completion profiles support continuous admission. Evidence and trigger settings do not grant inference. Independent judgments about meaning still need attributable review. |
 | Workbench | Inspect one finding, the supplied evidence and any approved comparison or recheck. A qualified use indicates that a version reached a request. It cannot establish downstream impact alone. [Investigation](architecture.md#workbench) |
-| Experiments | One affected task and one independent regression can be checked on independent native copies. A failed control prevents a recovery claim. A [retirement example](runner-isolation.md#compare-the-original-task) changed stored state while the submitted fragment remained unrelated. |
+| Experiments | One affected task and one independent regression can be checked on independent native copies. A failed control prevents a recovery claim. An [earlier retirement example](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/docs/runner-isolation.md#compare-the-original-task) changed stored state while the submitted fragment remained unrelated. |
 | Repair | Only an enabled Workbench session can decide one specific verified replacement on a registered stopped instance. The independent executor consumes the grant once. Ambiguous execution blocks automatic retry. [Application and fresh checks](runner-isolation.md#verify-application-and-fresh-behavior) |
 | Sandbox | Earlier local controls verified optional Bash isolation, large outputs and the next actual model input. Admitting that runtime with the restored Benchmark Agent requires separate qualification. [Sandbox](runner-isolation.md#qualify-the-sandbox) |
 | Time | Verify the exact input value supplied as the business reference. Preserve date-only precision and missing time zones. The clock at the Journal cannot determine when a remembered statement was valid. |

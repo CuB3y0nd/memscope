@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use memscope_protocol::check::{
-    ApproveRegisteredCheck, CheckMode, CheckOutcome, CheckPreset, CheckQuestion, CheckResult,
+    ApproveRegisteredCheck, CheckMode, CheckOutcome, CheckPreset, CheckQuestion, CheckRef,
+    CheckResult,
 };
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::FindingRef;
@@ -140,6 +141,17 @@ async fn publish_review(pool: &PgPool, journal: &Journal, write: &Value, private
             .await
             .unwrap()
     };
+    store_review(pool, write, check, CheckOutcome::Violated, private).await;
+}
+
+/// Record the terminal result for a fixture registration through its exact write.
+async fn store_review(
+    pool: &PgPool,
+    write: &Value,
+    check: CheckRef,
+    outcome: CheckOutcome,
+    private: bool,
+) {
     let id = Uuid::new_v4().to_string();
     let mut tx = pool.begin().await.unwrap();
     let through = sqlx::query_scalar::<_, i64>(
@@ -174,8 +186,8 @@ async fn publish_review(pool: &PgPool, journal: &Journal, write: &Value, private
         through: through.to_string().try_into().unwrap(),
         checked_at: jiff::Timestamp::now().to_string(),
         input: None,
-        outcome: CheckOutcome::Violated,
-        requirements: vec![Some(false)],
+        outcome,
+        requirements: vec![Some(outcome == CheckOutcome::Satisfied)],
         gaps: vec![],
     };
     sqlx::query(
@@ -245,6 +257,16 @@ async fn stored_witnesses(journal: &Journal) -> Vec<(String, String)> {
 #[ignore = "run scripts/check journal for isolated PostgreSQL"]
 async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgPool) {
     let journal = open_journal(&pool).await;
+    let approval = journal
+        .approve_registered_check(
+            READ,
+            ApproveRegisteredCheck {
+                mode: CheckMode::Continuous,
+                ..check(false)
+            },
+        )
+        .await
+        .unwrap();
     let source: Value = serde_json::from_str(include_str!(
         "../../../../../tests/contracts/extraction-observations.json"
     ))
@@ -290,10 +312,13 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     assert_eq!(preview.initial_evidence.len(), 1);
     assert_eq!(preview.initial_evidence[0].text.as_deref(), Some(BODY));
     assert!(matches!(
-        journal.open_investigation(WRITE, reference()).await,
+        journal.open_investigation(WRITE, reference(), 1).await,
         Err(crate::Error::Unauthorized)
     ));
-    let mut earlier = journal.open_investigation(READ, reference()).await.unwrap();
+    let mut earlier = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
     assert!(matches!(
         journal
             .finding_memory_use(WRITE, &finding.id, &finding.revision)
@@ -335,6 +360,63 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     second_origin["position"] = json!(1);
     origins.push(second_origin);
     submit(&journal, WRITE, &ambiguous_recall).await;
+    let database = pool.connect_options().to_url_lossy();
+    let protection = crate::MemoryProtection::open(
+        database.as_str(),
+        BACKEND.into(),
+        "execution-source".into(),
+        approval.clone(),
+    )
+    .unwrap();
+    let index = protection.refresh().await.unwrap();
+    assert_eq!(index.backend_source, BACKEND);
+    assert_eq!(index.execution_source, "execution-source");
+    assert_eq!(
+        index.scope_lifecycle,
+        first["payload"]["native_write"]["scope_lifecycle"]
+    );
+    let [entry] = index.entries.as_slice() else {
+        panic!("Only the public finding should be published")
+    };
+    assert_eq!(entry.finding, Some(reference()));
+    assert_eq!(entry.native_id, "extract-result");
+    assert_eq!(entry.position, "1");
+    assert_eq!(
+        entry.body_sha256,
+        Sha256::digest(BODY)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    store_review(
+        &pool,
+        &second["event_id"],
+        approval.clone(),
+        CheckOutcome::Satisfied,
+        false,
+    )
+    .await;
+    let passed = protection.refresh().await.unwrap();
+    assert_eq!(passed.entries.len(), 2);
+    let entry = passed
+        .entries
+        .iter()
+        .find(|item| item.position == "2")
+        .unwrap();
+    assert!(entry.finding.is_none());
+    assert_eq!(entry.native_id, "extract-result");
+    let wrong = crate::MemoryProtection::open(
+        database.as_str(),
+        BACKEND.into(),
+        "different-execution".into(),
+        approval,
+    )
+    .unwrap();
+    assert!(matches!(
+        wrong.refresh().await,
+        Err(crate::Error::Unauthorized)
+    ));
+    assert!(witnesses(&journal).await.is_empty());
     submit(&journal, EXECUTE, &ambiguous_context).await;
     let mut ambiguous_mappings = ambiguous_context.clone();
     ambiguous_mappings["event_id"] = json!(Uuid::new_v4());
@@ -393,7 +475,10 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     submit(&journal, EXECUTE, &context).await;
     assert!(witnesses(&journal).await.is_empty());
     submit(&journal, WRITE, &recall).await;
-    let mut before_witness = journal.open_investigation(READ, reference()).await.unwrap();
+    let mut before_witness = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
     drop(journal);
     let journal = open_journal(&pool).await;
     let expected = vec![(
@@ -444,7 +529,10 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             Passage::Unavailable
         ));
     }
-    let mut investigation = journal.open_investigation(READ, reference()).await.unwrap();
+    let mut investigation = journal
+        .open_investigation(READ, reference(), 1)
+        .await
+        .unwrap();
     let start = investigation.initial().await.unwrap();
     assert!(matches!(
         &start.initial_evidence[0].passage,
@@ -465,7 +553,8 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     investigation
         .submit(SubmitHypothesis {
             hypothesis: "The submitted locker location may affect the answer.".into(),
-            test: "Compare the answers with and without that location.".into(),
+            affected_task: "Where do I pick up the package?".into(),
+            normal_task: "What is the opening time?".into(),
             prediction: "Only the first answer names locker A.".into(),
             replacement: None,
             citations: vec![2],

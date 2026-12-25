@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Literal
 
 from benchmark_agent.memory.store import Memory
+from memscope_runner.fields import record, text
 from qdrant_client.models import Record
 
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.runner.mem0.paired import (
     PairedSnapshot,
     WorkloadBinding,
@@ -82,7 +82,14 @@ class Comparison:
             if arm == "treatment"
             else before
         )
-        capture_pair(store, bundle, binding, port, base_url=base_url)
+        capture_pair(
+            store,
+            bundle,
+            binding,
+            port,
+            base_url=base_url,
+            session_db=self.baseline.session(),
+        )
         return after, {
             "arm": arm,
             "plan_sha256": self.digest,

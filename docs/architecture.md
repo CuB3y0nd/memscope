@@ -132,9 +132,48 @@ Before dispatch, freeze the tasks, configuration, checkpoints, roles, repetition
 
 Every required slot must resolve to a real subject in the admitted run. A blank inventory, an absent event, an incomplete capture and an unresolved judgment have different meanings. Verify the relevant coverage before relying on absence. A failed or missing normal control cannot authorize application.
 
+For a repair of one written memory, freeze an affected task and a normal task
+before testing. The affected task should fail under the original evidence and
+recover after the edit. The normal task checks a different useful fact that
+the same record should continue to supply. It must pass in both copies.
+Core checks each real model request against the exact record and text in its
+own sealed checkpoint. It compares the recall rank and the request after
+masking just the changed memory text. A passing answer with missing or
+different use evidence leaves preservation unverified. A task supported by
+another record can check for spillover as a separate experiment.
+[Probe design](research/repair-probe-design.md)
+
+An observed task has its own replay eligibility. The known input must be
+complete, and the owner must have sealed the native and session state
+immediately before dispatch while the isolated Target accepted no other
+work. Reuse the recorded application input with a fresh request ID.
+Recorded model and tool results are returned only for their exact
+requests under the isolated replay capability. Verify the resulting
+native writeback and session alongside the actual recall and answer.
+Controlled comparisons still need a valid counterfactual and the normal
+task. An independently proposed question can test the behavior within
+its own evidence scope.
+[Original task acceptance](runner-isolation.md#replay-a-recorded-benchmark-task)
+
 Freeze each execution's evidence and checks by revision. Late evidence can produce a new review without changing the prior result. Runner completion, SDK evidence reception, evaluation, and authorization are separate conditions for application.
 
 The MVP permits application to a separately authorized, quiescent demo instance. The entry point rechecks the specific immutable plan, approval, current authority, validation dependencies, and real native preconditions. Record intent before writing and distinguish actual commit from new Journal observation. Stop on partial or unknown outcome and keep reconciliation separate from retry. Apply only the original approved edit plan. On fresh evidence, assess required state and behavior separately. A successful state check can precede a still-pending behavior check. Resolve a Finding only after the required current claims pass. [Isolation and repair ADR](adr/0003-isolate-experiments-and-authorize-native-repair.md)
+
+Replay can opt into SDK protection at the context assembly boundary. Core
+projects current public Findings and satisfied results of the approved
+continuous source check onto exact native versions. The SDK reads a leased
+index from an owner-scoped socket in the background, then makes each
+decision locally using the original recall proof. New versions need a
+satisfied result before use. A current Finding takes precedence. When a
+task depends on rejected or unverified recall, the SDK ends the turn before
+the session or answer model starts. Tasks with independent input can omit
+optional recall while preserving the original returned slots in Journal
+evidence. An accepted check result reaches each SDK on its next refresh.
+Ordinary capture remains asynchronous.
+
+A fresh recheck and any later Replay retry each use an independent clone of
+the verified post-commit state, so session and native startup effects stay
+in that execution. [Replay operation](../benchmarks/walkthrough/README.md#protect-replies)
 
 ## Investigation scheduling and budgets
 
@@ -147,23 +186,41 @@ incomplete receipts, deadlines, charges and estimates. The private worker
 reserves each job or exact Finding once under the current budget lock.
 A missing receipt, inactive grant or exhausted budget blocks new dispatch.
 
-The [operations desk](../benchmarks/walkthrough/README.md) is a finite
-exception for synthetic data. Starting the exercise permits up to four
-estimated subscription calls on explicitly enrolled work. Each one can
-overrun the estimate. General production dispatch requires enforceable
-limits, isolated authentication, approved egress and verified cleanup.
+The [local exercise](../benchmarks/walkthrough/README.md) allows estimated
+subscription work for one explicitly selected conversation and enrolled
+trigger. Starting it authorizes evidence transfer. A running call may exceed
+the threshold. Production scheduling still requires enforceable limits,
+appropriate account isolation, approved egress and verified cleanup.
 
 ### Analyst integration
 
-The planned automated Analyst uses Codex App Server JSON-RPC for session and turn lifecycle. The current [offline App Server qualification](analyst-runtime.md) and the [bounded subscription exercise](analyst-runtime.md#subscription-exercise) verify separate parts of that design.
+The worker uses [Codex App Server](analyst-runtime.md#subscription-exercise)
+for both roles. It opens an isolated, ephemeral Thread per turn. The
+Reviewer receives bounded, typed evidence and no tools. The Analyst receives
+the approved question and starting material via an exact Finding MCP grant.
+The trusted host negotiates that grant and relays calls from the chosen
+Thread and Turn. The Target has neither role's credentials.
 
-For an automatic investigation, Core must own the product adapter. Require the restricted runtime to have its own identity, isolated container, authentication and configuration home, network allowlist, and investigation workspace. MCP carries authorized debugging tool calls. Persist investigation facts and proposals in Core so a background turn can restart from evidence without shared thread state. Only scoped investigation evidence may enter its thread. Keep persistent agent memory disabled. Require explicit authorization for provider egress and independently check shell, network, and tool boundaries. Keep a human investigation possible when the AI is unavailable.
+A deterministic terminal check needs no Analyst. A semantic check can report
+a violation independently. Investigation is a separate operation on that
+Finding. Its cited hypothesis can include a replacement and must include an
+affected task and an independent normal task. Reuse a representative task
+from the affected behavior when its input can be replayed. The Analyst can
+propose a natural question about the changed fact and a question about a
+separate fact that the edit must preserve. A fresh Reviewer examines the
+source, write and questions before any experiment. Both questions must be
+answerable from the authorized evidence. Neither question should supply the
+disputed answer or assume the event occurred. Keep the Reviewer's criteria
+and hidden evaluations out of the Analyst's session. Admission binds both
+questions and independent criteria to the exact proposal. A rejected task
+or inconclusive comparison leaves the Finding readable.
 
-Use temporary background Threads and keep interactive Thread resumption within one investigation after reauthorization. Verify the supported ChatGPT login or API-key mode and provider egress separately. Protect interactive account capacity. Pause automatic dispatch on stale, unknown or changed quota. Credits default off. Verify provider-enforced hard limits before strict automatic dispatch. Estimation needs separate authorization, trusted rates and usage.
-
-The general read server exposes the same authorized Finding, memory search and historical inspection operations as the browser. The private MCP server opens one prepared Finding and shares the evidence allowance across its streams. It can read an explicitly released review or comparison, follow individual verified relations, and submit a cited hypothesis with a proposed test or edit. The Workbench labels this suggestion as unverified. It grants no authority to judge, approve or execute a change. [Analyst runtime](analyst-runtime.md#investigate-a-prepared-finding)
-
-A check can proceed without an Analyst. For example, Core can verify the terminal outcome directly. On a source-fidelity question, an independent reviewer compares the claim with its verified inputs. An Analyst may then propose an explanation or an isolated test. A proposal never changes an independent result.
+The general read service offers authorized Finding, memory search and
+historical inspection operations. The private
+[investigation service](analyst-runtime.md#investigate-a-prepared-finding)
+can read released results, follow individual verified relations and submit
+a proposal. Its capabilities exclude approving checks, running experiments
+and applying changes.
 
 Operators choose which Memory IR evidence kinds an investigation starts with. Core selects a minimal authorized context at a fixed evidence boundary and resolves additional evidence against specific gaps. The registered check retains its own required evidence and coverage. [Evidence selection ADR](adr/0009-minimize-analyst-evidence.md)
 
@@ -184,7 +241,7 @@ Opening a Finding leads to **Summary**, which presents the confirmed result, any
 
 Setup opens a dedicated guide until the Journal confirms contact from one registered SDK source. The startup exchange runs once in the background and confirms contact for the sources authorized by that deployment. A connection check leaves the evidence timeline untouched. The guide rereads authorized settings after updates or when the operator selects **Check SDK connection**. It opens Setup automatically on confirmation. An imported snapshot and a public storage health check establish their own separate facts.
 
-The first-run guide lets operators install the SDK, select a Python integration, and confirm the connection. Examples cover a supported Mem0 attachment, native OpenAI Python Chat Completions, Agents SDK task and model observation, and manual task and tool hooks. The examples remain available from Setup. Model and tool examples identify the actual application boundaries they observe.
+The first-run guide lets operators install the SDK, select a Python integration, and confirm the connection. Examples cover a supported Mem0 attachment, native OpenAI Python Chat Completions, Agents SDK task and model observation, and manual task and tool hooks. The optional reply protection example shows how to use a deployment-provided socket and handle a paused request. The examples remain available from Setup. Model and tool examples identify the actual application boundaries they observe.
 
 Setup groups SDK activity and Diagnostics. SDK activity shows which sources have confirmed a connection, recent evidence, and capture coverage separately. A confirmed connection establishes successful contact at least once. Diagnostics reports storage reachability and available recovery, business time, tool, isolation, and resource capabilities. The Web interface relies on Core for permitted actions and rejection reasons.
 

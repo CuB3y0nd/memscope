@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from benchmark_agent.memory.store import connect_store, open_store
 from benchmark_agent.model.inventory import verify_models
 from benchmark_agent.profile import PROFILE, model_url
+from memscope_runner.fields import record, text
 
 from backends.mem0.suite.native import lifecycle
 from backends.mem0.suite.native.reset import verify_reset
@@ -21,7 +22,6 @@ from backends.mem0.suite.observations.capture import verify_capture
 from backends.mem0.suite.observations.continuation import verify_continuation
 from backends.mem0.suite.observations.extraction import probe_extraction
 from backends.mem0.suite.snapshots.verification import verify_snapshot
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.inputs.prepared import read_workload
 
 

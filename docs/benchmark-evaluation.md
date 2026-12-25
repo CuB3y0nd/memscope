@@ -172,7 +172,7 @@ The command checks each byte count and SHA-256 before projecting the graph.
 ```sh
 umask 077
 run_dir=$(mktemp -d benchmarks/results/original-traces.XXXXXX)
-uv run --no-project --no-env-file python -m benchmarks.evaluators.memtracebench \
+PYTHONPATH=python/runner/src uv run --no-project --no-env-file python -m benchmarks.evaluators.memtracebench \
   benchmarks/manifests/memtracebench-mem0-longmemeval.json \
   benchmarks/data/memtracebench "$run_dir/evidence" "$run_dir/evaluation"
 ```
@@ -259,6 +259,21 @@ ambiguous evidence as its own outcome.
 | Evidence and independent checks | Resolve the approved check, exact write, original extraction and ordered source occurrences. Distinguish speaker, version and slot across duplicates and preserve unknowns when proof is missing. Exercise an actually supported claim as a negative control. Preserve the check, input and Check Result revisions for replay. |
 | Workbench and native comparison | Follow a Finding to the write, actual submitted fragment and answer. Freeze the affected and normal tasks. Use independent copies of one cold baseline. Verify the intended native edit and the unaffected state. Compare actual recall ranks and submitted records before attributing recovery to the changed wording. Require the affected behavior to recover with the normal task passing before and after. Require separate authorization and a fresh recheck for demo application. |
 | Prospective measurement | Freeze eligible new histories, ordinary tasks, model settings, limits and independent criteria before observing outcomes. Retain normal, non-memory and unresolved cases. Keep shared origins together across benchmark variants and offline traces. |
+
+For a one-record repair, prefer a normal task that needs another correct
+fact in that record. Confirm that both arms submit their checkpoint copy of
+the target record and that the recall rank and surrounding request match.
+Record a passing unrelated task as spillover coverage. If a normal answer
+passes without the expected memory use, leave the preservation claim open.
+[Research and case selection](research/repair-probe-design.md)
+
+Keep exact original-task replay separate from a newly proposed experiment
+question. For the original task, retain the known business date at source
+precision, the completed run and its pre-task checkpoint. Confirm the
+restored control's actual model request before attributing a change to an
+edit. An equal request establishes input fidelity. It does not establish a
+memory fault or guarantee an identical answer.
+[Original task acceptance](runner-isolation.md#replay-a-recorded-benchmark-task)
 
 Advance the first two lines on the verified development fault. Use the third
 to test generalization once the delivery path can record all outcomes.

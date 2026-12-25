@@ -1,6 +1,6 @@
 """Keep semantic candidates scoped to immutable evidence slots."""
 
-from benchmarks.inputs.json_fields import integer, items, record
+from memscope_runner.fields import integer, items, record
 
 
 def check_witnesses(response: object, slots: int) -> tuple[str, list[int]]:

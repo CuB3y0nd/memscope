@@ -379,5 +379,7 @@ def _observe_recall(
                 and text == captured[position]["text"]
             )
 
-        scope._remember(RecallEvidence(result, event, slots, matches_slot))
+        scope._remember(
+            RecallEvidence(result, event, slots, matches_slot, tuple(captured))
+        )
     return True

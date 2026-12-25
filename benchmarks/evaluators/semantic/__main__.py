@@ -5,12 +5,13 @@ import json
 import subprocess
 from pathlib import Path
 
-from benchmarks.evaluators.journal import check
+from memscope_runner.fields import items, text
+from memscope_runner.worker import check
+
 from benchmarks.evaluators.semantic.llama_cpp import LlamaCppReview
 from benchmarks.evaluators.semantic.prompt import METHOD_VERSION, predicate_text
 from benchmarks.evaluators.semantic.review import check_witnesses
 from benchmarks.evaluators.semantic.terra import TerraReview
-from benchmarks.inputs.json_fields import items, text
 
 
 def prepare(binary: Path, job: str) -> dict[str, object]:

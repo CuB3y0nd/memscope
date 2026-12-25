@@ -242,7 +242,14 @@ A derived statement about how particular **Check Results** apply to specific mem
 
 **Analyst**
 
-An AI investigator scoped to authorized evidence and proposal capabilities.
+An investigator working on one authorized **Finding** revision. The Analyst can
+request evidence, propose a hypothesis, suggest two tasks and offer a candidate edit.
+
+**Reviewer**
+
+An independent evaluator with a fixed question and approved evidence. A
+review of proposed tasks tests neutrality, answerability and whether the
+second task independently checks behavior that should be preserved.
 
 **Investigation Context**
 
@@ -255,7 +262,9 @@ One assessable statement in a **Finding**, with evidence and a distinct assessme
 
 **Finding**
 
-A revisioned investigation record that groups related **Diagnostic Claims** about a real subject. Its lifecycle is Open, Resolved, or Dismissed.
+A revisioned record of a public check violation on an observed subject.
+A **Finding** can remain visible when investigation stops or a comparison
+fails. Whether it affected an answer requires separate evidence.
 
 ## Experiments and repairs
 
@@ -303,7 +312,9 @@ A new **Check Result** on observed state or later actual behavior after **Patch 
 
 **Overview**
 
-The Workbench home. It lists confirmed **Findings** and provides access to recorded activity and memory search. An individual Finding opens its own Summary, Evidence, and Verification tabs.
+The Workbench home. It summarizes flagged observations and recent tasks.
+**Findings** opens each result, its investigation and any published comparison.
+**Traces** provides task timelines, memory activity and search.
 
 **Inspector**
 
@@ -313,9 +324,15 @@ The shared view that resolves an authorized exact reference and shows its suppor
 
 The Workbench page for SDK connection, capture coverage, unresolved work, metered usage, review limits and runtime diagnostics.
 
-**Checks**
+**Trigger**
 
-The Workbench page where the operator creates, edits and disables checks and chooses when they run.
+The Workbench page where the operator chooses the check, qualifying
+events, investigation conditions and initially available evidence.
+
+**REPLAY**
+
+The local application transcript. It displays recorded benchmark turns or
+live application replies. Workbench owns investigation, evidence and repair.
 
 ## Benchmark evaluation
 

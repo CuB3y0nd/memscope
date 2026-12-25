@@ -23,8 +23,15 @@ export function FindingProposal({ selection }: { selection: string }) {
   });
   if (result.isError) return <ReadError error={result.error} />;
   if (!result.data) return null;
-  const { hypothesis, test, prediction, replacement, citations, through } =
-    result.data;
+  const {
+    hypothesis,
+    affected_task,
+    normal_task,
+    prediction,
+    replacement,
+    citations,
+    through,
+  } = result.data;
   const sources = new Map(
     citations.map(({ origin }) => [sourceKey(origin), origin]),
   );
@@ -33,12 +40,7 @@ export function FindingProposal({ selection }: { selection: string }) {
       className="detail-stack border-t border-rule pt-4 wrap-anywhere"
       aria-label="Analyst hypothesis"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3>Analyst hypothesis</h3>
-        <span className="rounded-md border border-rule px-2 py-0.5 text-xs text-muted">
-          Cause not confirmed
-        </span>
-      </div>
+      <h3>Analyst hypothesis</h3>
       <p className="whitespace-pre-wrap">{hypothesis}</p>
       {replacement && (
         <div className="detail-stack">
@@ -48,14 +50,25 @@ export function FindingProposal({ selection }: { selection: string }) {
           </blockquote>
         </div>
       )}
-      <details className="content-field">
-        <summary>How to test this hypothesis</summary>
-        <div className="content-part detail-stack">
-          <p>{test}</p>
-          <h4 className="font-medium">Expected difference</h4>
-          <p>{prediction}</p>
-        </div>
-      </details>
+      <div className="detail-stack">
+        <h4 className="font-medium">Proposed experiment</h4>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <dt className="text-sm text-muted">Test the suspected impact</dt>
+            <dd className="mt-1 whitespace-pre-wrap">{affected_task}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-muted">
+              Check what should stay the same
+            </dt>
+            <dd className="mt-1 whitespace-pre-wrap">{normal_task}</dd>
+          </div>
+        </dl>
+        <p>
+          <span className="font-medium">Prediction </span>
+          {prediction}
+        </p>
+      </div>
       <nav
         aria-label="Analyst sources"
         className="flex flex-wrap items-center gap-x-4 gap-y-1"

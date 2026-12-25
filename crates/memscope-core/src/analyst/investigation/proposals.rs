@@ -5,7 +5,7 @@
 
 use memscope_protocol::finding::FindingRef;
 use memscope_protocol::investigation::InvestigationEvidenceKind as Kind;
-use memscope_protocol::investigation::evidence::{Origin, Publication};
+use memscope_protocol::investigation::evidence::{Origin, Publication, RevisionFeedback};
 use memscope_protocol::investigation::proposal::{
     AnalystProposal, ProposalReceipt, SubmitHypothesis,
 };
@@ -19,6 +19,31 @@ use crate::findings::parse_revision;
 use crate::{Error, Journal};
 
 impl Investigation {
+    /// Reauthorize the first proposal before using its questions or feedback.
+    pub(super) async fn revision_feedback(&self) -> Result<Option<RevisionFeedback>, Error> {
+        if self.round == 1 {
+            return Ok(None);
+        }
+        let prior = self
+            .journal
+            .proposal_at(&self.finding, Some(1))
+            .await?
+            .ok_or(Error::NotFound)?;
+        let reason: String = sqlx::query_scalar(
+            "SELECT feedback FROM finding_task_reviews
+             WHERE finding_revision = $1 AND round = 1 AND feedback IS NOT NULL",
+        )
+        .bind(parse_revision(&self.finding.revision)?)
+        .fetch_optional(&self.journal.pool)
+        .await?
+        .ok_or(Error::NotFound)?;
+        Ok(Some(RevisionFeedback {
+            affected_task: prior.affected_task,
+            normal_task: prior.normal_task,
+            reason,
+        }))
+    }
+
     /// Persist one falsifiable explanation and server-issued citations. The
     /// primary key prevents another launch from overwriting the first review.
     ///
@@ -28,7 +53,12 @@ impl Investigation {
     pub async fn submit(&mut self, request: SubmitHypothesis) -> Result<ProposalReceipt, Error> {
         if !self.started
             || !valid_input(&request.hypothesis, 1024)
-            || !valid_input(&request.test, 1024)
+            || !valid_input(&request.affected_task, 1024)
+            || !valid_input(&request.normal_task, 1024)
+            || request
+                .affected_task
+                .trim()
+                .eq_ignore_ascii_case(request.normal_task.trim())
             || !valid_input(&request.prediction, 1024)
             || request.citations.is_empty()
             || request.citations.len() > self.history.seen.len()
@@ -46,10 +76,23 @@ impl Investigation {
         if let Some(text) = &request.replacement {
             validate_edit(text, &citations)?;
         }
+        if let Some(previous) = self.revision_feedback().await?
+            && request
+                .affected_task
+                .trim()
+                .eq_ignore_ascii_case(previous.affected_task.trim())
+            && request
+                .normal_task
+                .trim()
+                .eq_ignore_ascii_case(previous.normal_task.trim())
+        {
+            return Err(Error::InvalidEvidenceRequest);
+        }
         let proposal = AnalystProposal {
             through: self.cut.through,
             hypothesis: request.hypothesis,
-            test: request.test,
+            affected_task: request.affected_task,
+            normal_task: request.normal_task,
             prediction: request.prediction,
             replacement: request.replacement,
             citations: citations
@@ -67,16 +110,17 @@ impl Investigation {
         }
         let version = parse_revision(&self.finding.revision)?;
         let saved = sqlx::query(
-            "INSERT INTO finding_proposals (finding_revision,proposal,evidence)
-             SELECT f.revision, $3, $4 FROM public_finding_revisions f
+            "INSERT INTO finding_proposals (finding_revision,proposal,evidence,round)
+             SELECT f.revision, $3, $4, $5 FROM public_finding_revisions f
              JOIN finding_investigations work ON work.finding_revision = f.revision
-             WHERE f.finding_id = $1 AND f.revision = $2 AND f.current
+             WHERE f.finding_id = $1 AND f.revision = $2 AND f.current AND work.interrupted_at IS NULL
              ON CONFLICT DO NOTHING",
         )
         .bind(&self.finding.id)
         .bind(version)
         .bind(Json(&proposal))
         .bind(Json(&self.history.seen))
+        .bind(self.round)
         .execute(&self.journal.pool)
         .await?;
         if saved.rows_affected() == 1 {
@@ -84,7 +128,7 @@ impl Investigation {
         }
         match self
             .journal
-            .investigation_proposal(&self.journal.read_token, &self.finding)
+            .proposal_at(&self.finding, Some(self.round))
             .await?
         {
             Some(previous) if previous == proposal => Ok(ProposalReceipt::AlreadyRecorded),
@@ -137,14 +181,25 @@ impl Journal {
         finding: &FindingRef,
     ) -> Result<Option<AnalystProposal>, Error> {
         self.authorize_read(token)?;
+        self.proposal_at(finding, None).await
+    }
+
+    async fn proposal_at(
+        &self,
+        finding: &FindingRef,
+        round: Option<i16>,
+    ) -> Result<Option<AnalystProposal>, Error> {
         let revision = parse_revision(&finding.revision)?;
         let row: Option<(Json<AnalystProposal>, Json<Vec<Seen>>)> = sqlx::query_as(
             "SELECT p.proposal, p.evidence FROM finding_proposals p
              JOIN public_finding_revisions f ON f.revision = p.finding_revision
-             WHERE f.finding_id=$1 AND f.revision=$2 AND f.current",
+             WHERE f.finding_id=$1 AND f.revision=$2 AND f.current
+               AND ($3::smallint IS NULL OR p.round = $3)
+             ORDER BY p.round DESC LIMIT 1",
         )
         .bind(&finding.id)
         .bind(revision)
+        .bind(round)
         .fetch_optional(&self.pool)
         .await?;
         let Some((Json(proposal), Json(evidence))) = row else {

@@ -84,7 +84,7 @@ export function BudgetEditor({
         <h4>Model profiles</h4>
         {models.length === 0 && (
           <p className="text-sm text-muted">
-            Codex account models are unavailable.
+            Subscription account models are unavailable.
           </p>
         )}
         <div className="grid gap-4 sm:grid-cols-2">

@@ -6,7 +6,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from benchmark_agent.memory.context import pack
 from benchmark_agent.profile import PROFILE
+from benchmark_agent.protocol import TaskRequest, parse_request, read_request_id
 
 from benchmarks.runner.gateway import (
     CHAT,
@@ -51,7 +53,7 @@ def verify_restored_capture(
     history: Path,
     collection: str,
     native_scope: str,
-    question: str,
+    frames: tuple[dict[str, object], ...],
     expected_recall: tuple[str, str] | None,
     canary: Path,
     model_port: int,
@@ -60,8 +62,6 @@ def verify_restored_capture(
     live_embeddings: bool = False,
     expected_records: int | None = None,
     before_tasks: Callable[[bytes], None] | None = None,
-    request_ids: tuple[str, ...] = (),
-    normal_question: str | None = None,
     retain_usage: Callable[[list[dict[str, object]]], None] | None = None,
     retain_capture_completion: Callable[[dict[str, object]], None]
     | None = None,
@@ -79,7 +79,7 @@ def verify_restored_capture(
         history: The restored SQLite state directory.
         collection: The restored Qdrant collection used by the application.
         native_scope: The business history identity within the restored state.
-        question: Exact task text sent through the ordinary application entry.
+        frames: Full approved application inputs in exact dispatch order.
         expected_recall: Optional exact native ID and text read from the approved seed.
         canary: Host-only file whose absence the confined Target checks.
         model_port: Loopback port for the pinned local answer model.
@@ -87,20 +87,25 @@ def verify_restored_capture(
         live_embeddings: Use the pinned real embedder for this exact question.
         expected_records: Number of points verified in the restored checkpoint.
         before_tasks: Verify and retain the supervisor readback before actual dispatch.
-        request_ids: Owner-reserved identities in exact task dispatch order.
-        normal_question: Approved follow-up normal task, if any.
         retain_usage: Record actual provider usage, including failed calls.
         retain_capture_completion: Durable owner-side report sink called before cleanup.
 
     Returns:
         Correlated request, Run and observed model input for this attempt.
     """
-    questions = (
-        (question,) if normal_question is None else (question, normal_question)
-    )
+    tasks = tuple(map(qualified_task, frames))
+    if (
+        len(tasks) not in (1, 2)
+        or any(task.history_id != native_scope for task in tasks)
+        or len({task.session_id for task in tasks}) != len(tasks)
+    ):
+        raise ValueError(
+            "The approved tasks do not match this isolated workload"
+        )
     answer = PROFILE["answer"]
     embedding = PROFILE["embedding"]
-    grant = EmbeddingGrant(embedding, question) if live_embeddings else None
+    questions = tuple(task.question for task in tasks)
+    grant = EmbeddingGrant(embedding, questions[0]) if live_embeddings else None
     with TemporaryDirectory(prefix="restored-qualify-") as directory:
         scratch = Path(directory)
         model = None
@@ -112,6 +117,9 @@ def verify_restored_capture(
                     answer,
                     embedding=grant,
                     questions=questions,
+                    model_questions=tuple(
+                        task.model_question for task in tasks
+                    ),
                 ) as model,
             ):
                 workload = run_restored(
@@ -120,7 +128,7 @@ def verify_restored_capture(
                     history,
                     collection,
                     native_scope,
-                    questions,
+                    frames,
                     canary,
                     capabilities=RestoredCapabilities(
                         model,
@@ -128,7 +136,6 @@ def verify_restored_capture(
                         live_embeddings=live_embeddings,
                         expected_records=expected_records,
                         before_tasks=before_tasks,
-                        request_ids=request_ids,
                         retain_capture_completion=retain_capture_completion,
                     ),
                 )
@@ -163,7 +170,7 @@ def verify_restored_capture(
             workload.capture_completion,
         )
         for index, (reply, selected) in enumerate(
-            zip(workload.results, questions, strict=True)
+            zip(workload.results, tasks, strict=True)
         )
     )
     print(
@@ -173,10 +180,20 @@ def verify_restored_capture(
     return evidence
 
 
+def qualified_task(frame: dict[str, object]) -> TaskRequest:
+    """Admit only an ordinary read-only Benchmark Agent task the Runner supports."""
+    task = parse_request(frame, read_request_id(frame))
+    if not isinstance(task, TaskRequest) or task.remember_input:
+        raise ValueError(
+            "A restored task must be a read-only application request"
+        )
+    return task
+
+
 def _verify_evidence(
     journal: AttemptJournal,
     reply: RestoredResult,
-    question: str,
+    task: TaskRequest,
     expected_recall: tuple[str, str] | None,
     capture_completion: dict[str, object],
 ) -> CapturedRun:
@@ -206,8 +223,10 @@ def _verify_evidence(
     ]
     start_event = start["observation"]
     recorded = json.loads(start_event["payload"]["input"]["text"])
-    if recorded["question"] != question:
-        raise ValueError("The submitted task differs from the frozen question")
+    if recorded != task.frame or start_event["session_id"] != task.session_id:
+        raise ValueError(
+            "The submitted task differs from its complete approved input"
+        )
     run_id = start_event["run_id"]
     events = [
         row
@@ -216,8 +235,15 @@ def _verify_evidence(
     ]
     through = page["through"]
     run = request(f"runs/{execution_source}/{run_id}?through={through}")
+    business_date = (
+        task.reference_date.isoformat()
+        if task.reference_date is not None
+        else None
+    )
     if (
         run["start"]["event_id"] != start_event["event_id"]
+        or (run["start"].get("business_time") or {}).get("date")
+        != business_date
         or run["result"]["outcome"] != "completed"
         or run["result"]["output"] != reply.result["answer"]
     ):
@@ -228,7 +254,7 @@ def _verify_evidence(
     (recall,) = run["recalls"]["searches"]
     if (
         recall["source_id"] != backend_source
-        or recall["query"] != question
+        or recall["query"] != task.question
         or not recall["hits"]
     ):
         raise ValueError(
@@ -257,30 +283,52 @@ def _verify_evidence(
     model_request = json.loads(client_request["text"])
     if model_request["model"] != PROFILE["answer"]["name"] or model_request[
         "messages"
-    ][-1] != {"role": "user", "content": question}:
+    ][-1] != {"role": "user", "content": task.model_question}:
         raise ValueError(
             "An unexpected model or final message reached the provider"
         )
 
-    (fragment,) = context["observation"]["payload"]["memories"]
+    # Verify every admitted occurrence against the exact ordered search.
+    # Equal text does not identify a slot or justify dropping duplicates.
+    inserted, placements = pack(
+        {
+            "results": [
+                {"id": row["native_id"], "memory": row["text"]}
+                for row in recall["hits"]
+            ]
+        },
+        task.recall,
+    )
+    fragments = context["observation"]["payload"]["memories"]
     (submitted,) = run["contexts"]
-    (resolved,) = submitted["memories"]
-    origin = {
-        "source_id": backend_source,
-        "event_id": recall["event_id"],
-        "position": 0,
-    }
     if (
-        not hit["text"]
-        or fragment["injected"] != {"status": "available", "text": hit["text"]}
-        or fragment["sources"] != [{**origin, "native_id": hit["native_id"]}]
+        not placements
         or submitted["event_id"] != context["observation"]["event_id"]
-        or resolved["injected"] != fragment["injected"]
-        or resolved["sources"] != [{**origin, "version_id": hit["version_id"]}]
+        or model_request["messages"][1:-1]
+        != [{"role": "user", "content": inserted}]
     ):
         raise ValueError(
-            "The submitted memory cannot be traced to the first returned slot"
+            "The model did not receive the complete ranked memory input"
         )
+    for placed, fragment, resolved in zip(
+        placements, fragments, submitted["memories"], strict=True
+    ):
+        origin = {
+            "source_id": backend_source,
+            "event_id": recall["event_id"],
+            "position": placed.position,
+        }
+        hit = recall["hits"][placed.position]
+        if (
+            fragment["injected"] != {"status": "available", "text": placed.text}
+            or fragment["sources"] != [{**origin, "native_id": placed.identity}]
+            or resolved["injected"] != fragment["injected"]
+            or resolved["sources"]
+            != [{**origin, "version_id": hit["version_id"]}]
+        ):
+            raise ValueError(
+                "Submitted memory does not match its original recall position"
+            )
 
     # An open-ended producer has no completeness guarantee. Core separately
     # reconciles both finite producer reports before accepting the arm.

@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 from typing import BinaryIO
 
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import check, settle
+
 from benchmarks.evaluators.investigation.finding_summary import summarize
-from benchmarks.evaluators.journal import check, private_output
 from benchmarks.evaluators.providers.llama_cpp import LlamaCppModel
-from benchmarks.inputs.json_fields import items, record, text
 
 _MAX_REVIEW_BYTES = 8 * 1024
 
@@ -66,43 +67,22 @@ def persist_review(
         raise ValueError(
             "Each review decision requires explicit holds, witnesses, and basis"
         )
-    # Open the receipt before writing to the Journal. Preserve the committed
-    # response even if the separate read-back cannot complete.
-    with private_output(output) as receipt:
-        report: dict[str, object] = {}
-        if approve_summary_egress or local_model is not None:
-            publication = verification.get("publication")
-            if publication is None or not any(
-                record(decision)["holds"] is False for decision in decisions
-            ):
-                raise ValueError(
-                    "Headlines require a reviewed public violation"
-                )
-            approved = record(publication)
-            reason = text(approved["reason"])
-            headline, usage = summarize(reason, local=local_model)
-            verification["publication"] = {
-                **approved,
-                "reason": f"{headline}\n{reason}",
-            }
-            report["headline_generation"] = usage
-        verified = check(
-            binary,
-            "verify",
-            {"job_id": job, "decision": verification},
-            database=database,
-        )
-        json.dump(
-            {**report, "verification": verification, "result": verified},
-            receipt,
-            ensure_ascii=False,
-        )
-        receipt.write("\n")
-    stored = check(
-        binary, "read", text(verified["check_id"]), database=database
-    )
-    if stored != verified:
-        raise ValueError("The stored check differs from the verified result")
+    report: dict[str, object] = {}
+    if approve_summary_egress or local_model is not None:
+        publication = verification.get("publication")
+        if publication is None or not any(
+            record(decision)["holds"] is False for decision in decisions
+        ):
+            raise ValueError("Headlines require a reviewed public violation")
+        approved = record(publication)
+        reason = text(approved["reason"])
+        headline, usage = summarize(reason, local=local_model)
+        verification["publication"] = {
+            **approved,
+            "reason": f"{headline}\n{reason}",
+        }
+        report["headline_generation"] = usage
+    settle(binary, job, verification, output, report=report, database=database)
 
 
 def main() -> None:

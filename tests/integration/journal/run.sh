@@ -11,7 +11,7 @@ if [[ "$cargo_target" != /* ]]; then
 fi
 python_version=$(<.python-version)
 usage() {
-    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--restored-verification LLAMA_PORT PLAN OUTPUT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
+    printf 'Usage: %s [--analyst|--browser WEB_DIR|--continued-delivery|--observation|--profile-uses|--task-authentication|--protected-recall|--restored-gateway LLAMA_PORT|--snapshot-benchmark INPUT REFERENCE REPORT [--journal PATH] [--review PATH]]\n' "$0" >&2
     exit 2
 }
 
@@ -27,9 +27,6 @@ case "${1-}" in
         ;;
     --restored-gateway)
         [[ $# -eq 2 && $2 =~ ^[0-9]{1,5}$ ]] || usage
-        ;;
-    --restored-verification)
-        [[ $# -eq 4 && $2 =~ ^[0-9]{1,5}$ && $3 == /* && $4 == /* ]] || usage
         ;;
     --snapshot-benchmark)
         [[ $# -ge 4 && $2 == /* && $3 == /* && $4 == /* ]] || usage
@@ -201,7 +198,9 @@ seed_model_catalog() {
     "${compose[@]}" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U memscope -d "$1" <<'SQL'
 INSERT INTO codex_models (singleton, models) VALUES (true, '[
    {"model":"gpt-6.1-terra","label":"GPT-6.1 Terra","efforts":["low","medium","high"],"default_effort":"medium"},
-   {"model":"account-test-model","label":"Account test model","efforts":["max","persistent"],"default_effort":"max"}
+   {"model":"account-test-model","label":"Account test model","efforts":["max","persistent"],"default_effort":"max"},
+   {"model":"kimi-code/kimi-for-coding","label":"Kimi K2.8 Preview","efforts":["low","high","max"],"default_effort":"high"},
+   {"model":"kimi-code/k3.1-pro","label":"Kimi K3.1 Pro","efforts":["low","high","max"],"default_effort":"high"}
 ]');
 SQL
 }
@@ -211,7 +210,7 @@ run_smoke() (
     shift
     cd "$scratch"
     PYTHONOPTIMIZE=0 \
-    PYTHONPATH="$repository/tests/integration/journal:$repository${PYTHONPATH:+:$PYTHONPATH}" \
+    PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --no-project --no-env-file --python "$python_version" python -m "cases.$module" "$@"
 )
 
@@ -225,7 +224,7 @@ verify_write_review() {
     (
         cd "$scratch"
         MEM0_TELEMETRY=false MEM0_DIR="$scratch/check-mem0" DATABASE_URL="$database_base/check_settings" \
-        PYTHONOPTIMIZE=0 PYTHONPATH="$repository/tests/integration/journal:$repository" \
+        PYTHONOPTIMIZE=0 PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository" \
             uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
             python -m cases.checks.source_fidelity
     )
@@ -376,7 +375,7 @@ if [[ "${1:-}" == --task-authentication ]]; then
     PYTHONPATH="$PWD/python/sdk/src" run_smoke tasks.authenticated_replay
     exit
 fi
-if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; then
+if [[ "${1:-}" == --restored-gateway ]]; then
     first_origin=$MEMSCOPE_URL
     first_restore_server_pid=$server_pid
     server_pid=
@@ -386,12 +385,6 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
     restored_read_token=$(openssl rand -hex 18)
     "${compose[@]}" exec -T postgres createdb --username memscope restored
     MEMSCOPE_READ_TOKEN="$restored_read_token" server_log="$scratch/restored-server.log" start_server restored
-    module=runner.experiments.cold_copy
-    args=(--live-answer "$2")
-    if [[ $1 == --restored-verification ]]; then
-        module=benchmarks.repair.comparison
-        args=("$2" "$3" "$4")
-    fi
     (
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
@@ -403,7 +396,7 @@ if [[ "${1:-}" == --restored-gateway || "${1:-}" == --restored-verification ]]; 
             MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
             PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository/python/runner/src:$repository" \
             uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
-            python -m "$module" "${args[@]}"
+            python -m runner.experiments.cold_copy --live-answer "$2"
     )
     exit
 fi
@@ -421,7 +414,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
             env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
                 DATABASE_URL="$database_base/memscope" \
                 MEM0_TELEMETRY=false MEM0_DIR="$scratch" PYTHONOPTIMIZE=0 \
-                PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository" \
+                PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository/examples/benchmark-agent/tools:$repository/tests/integration:$repository" \
                 uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
                 python -m cases.experiments.snapshot_replay "${@:2}"
         )
@@ -431,7 +424,7 @@ if [[ "${1:-}" == --continued-delivery || "${1:-}" == --snapshot-benchmark ]]; t
         cd "$scratch"
         env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             MEM0_TELEMETRY=false PYTHONOPTIMIZE=0 \
-            PYTHONPATH="$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository" \
+            PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository/examples/benchmark-agent:$repository" \
             uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
             python -m cases.capture.continued_delivery
     )

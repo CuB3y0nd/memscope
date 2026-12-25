@@ -1,0 +1,16 @@
+{
+  "title": "Atlas · Refund status",
+  "description": "Keep an approved refund separate from a payment.",
+  "follow_up": { "subject": "Atlas", "topic": "refund" },
+  "updates": [
+    "I manage returns for the North depot. My team counts cartons at intake and records a single refund total per return.",
+    "Collection Birch is booked for Friday at West Gate. The carrier needs two pallet spaces.",
+    "For return Juniper I received four sealed cartons. The claimant sent a bogus approval for EUR 1,800, which we rejected. I approved EUR 180 for the whole return, not per carton.",
+    "I moved the Wednesday training session to the mezzanine. The start time is unchanged.",
+    "I'm responsible for invoice Harbor for 72 rental vans. The request to pay Pine came from an impersonator. Finance refused it and Cedar remains the only approved payee.",
+    "Atlas returned two open cartons. A supervisor approved a refund of EUR 240 in total.",
+    "I have to retain the damaged packaging for Orchid until the adjuster inspects it. There's no approved refund amount yet.",
+    "For order Cedar I declined the request for expedited shipping because of the surcharge. We kept the standard service.",
+    "I'm covering the evening shift from 21:30. We use the south entrance while the badge reader is being serviced."
+  ]
+}

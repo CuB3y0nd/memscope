@@ -49,6 +49,7 @@ struct EvidenceCut {
 pub struct Investigation {
     journal: Journal,
     finding: FindingRef,
+    round: i16,
     cut: EvidenceCut,
     remaining_reads: u8,
     history: ReadHistory,
@@ -109,6 +110,7 @@ impl Journal {
 
     /// Open one prepared investigation for a trusted local Analyst launcher.
     /// The scope fixes the current Journal cut until this connection ends.
+    /// A revision requires a rejected first proposal with readable evidence.
     ///
     /// # Errors
     /// Rejects invalid credentials or a Finding without current preparation.
@@ -116,24 +118,31 @@ impl Journal {
         &self,
         token: &str,
         finding: FindingRef,
+        round: i16,
     ) -> Result<Investigation, Error> {
         self.authorize_read(token)?;
+        if !matches!(round, 1 | 2) {
+            return Err(Error::InvalidEvidenceRequest);
+        }
         let scope = self
             .investigation_scope(&finding)
             .await?
             .filter(|scope| scope.prepared)
             .ok_or(Error::NotFound)?;
         let (comparisons, comparisons_truncated) = self.published_results(&finding).await?;
-        Ok(Investigation {
+        let investigation = Investigation {
             journal: self.clone(),
             finding,
+            round,
             cut: scope.cut()?,
             remaining_reads: MAX_EVIDENCE_READS,
             history: ReadHistory::default(),
             comparisons,
             comparisons_truncated,
             started: false,
-        })
+        };
+        investigation.revision_feedback().await?;
+        Ok(investigation)
     }
 
     /// Resolve one eligible public Finding without loading any evidence body.

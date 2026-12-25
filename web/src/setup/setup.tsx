@@ -1,5 +1,6 @@
 import { useSettings } from "../journal/use-settings";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Cable, Gauge } from "lucide-react";
 import { readJournal } from "../journal/client";
 import { eventPage } from "../journal/evidence/event";
@@ -48,6 +49,9 @@ export function Setup() {
   const { capabilities, deployment } = useSettings();
   const latest = recent.data?.events[0];
   const registered = deployment?.capture_sources;
+  const connected =
+    registered?.backend_connection_confirmed ||
+    registered?.execution_connection_confirmed;
   const profile = registered?.backend_profile;
 
   return (
@@ -61,7 +65,14 @@ export function Setup() {
             </h2>
           </div>
           <div className="section-body detail-stack">
-            <p className="font-semibold text-accent">SDK connection verified</p>
+            <p className="font-semibold text-accent">
+              {connected ? "SDK connection verified" : "SDK not connected"}
+            </p>
+            {!connected && (
+              <Link className="evidence-link" to="/setup/connect">
+                Open the SDK connection guide
+              </Link>
+            )}
             {capabilities.isPending && (
               <Loading>Loading registered sources…</Loading>
             )}

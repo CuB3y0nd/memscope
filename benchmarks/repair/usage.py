@@ -6,9 +6,8 @@ from pathlib import Path
 from uuid import UUID
 
 from benchmark_agent.profile import PROFILE
-
-from benchmarks.evaluators.journal import dispatch
-from benchmarks.inputs.json_fields import integer, items, record, text
+from memscope_runner.fields import integer, items, record, text
+from memscope_runner.worker import dispatch
 
 
 def _counter(value: object) -> str | None:
@@ -51,13 +50,6 @@ def _receipt(
     }
 
 
-def record_attempt(
-    binary: Path, origin: str, receipt: dict[str, object]
-) -> None:
-    """Attach one owner-supplied receipt without forwarding application grants."""
-    dispatch(binary, "usage", receipt, database=origin)
-
-
 def record_usage(
     binary: Path,
     origin: str,
@@ -73,5 +65,7 @@ def record_usage(
     """
     calls = items(record(json.loads(execution.read_bytes()))["model_calls"])
     for call in calls:
-        record_attempt(binary, origin, _receipt(record(call), subject))
+        dispatch(
+            binary, "usage", _receipt(record(call), subject), database=origin
+        )
     return len(calls)

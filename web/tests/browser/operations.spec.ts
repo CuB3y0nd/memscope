@@ -64,6 +64,14 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
   await expect(effort.locator("option")).toHaveText(["Max", "Persistent"]);
   await expect(effort).toHaveValue("max");
   await effort.selectOption("persistent");
+  await panel.getByLabel("Analyst model").selectOption("kimi-code/k3.1-pro");
+  await expect(effort.locator("option")).toHaveText(["Low", "High", "Max"]);
+  await effort.selectOption("max");
+  await expect(
+    panel
+      .getByLabel("Analyst model")
+      .getByRole("option", { name: "Kimi K3.1 Pro", exact: true }),
+  ).toBeAttached();
   await expect(
     panel.getByLabel("Reviewer reasoning").locator("option"),
   ).toHaveText(["Low", "Medium", "High"]);
@@ -84,7 +92,7 @@ test("reviews the operator budget and saves a nonspending deadline with CSRF", a
     credit_limit: "0",
     unpriced_call_limit: 2,
     deadline_seconds: 45,
-    analyst: { model: "account-test-model", reasoning: "persistent" },
+    analyst: { model: "kimi-code/k3.1-pro", reasoning: "max" },
     reviewer: initial.budget.reviewer,
   });
   expect(updated.budget.revision).not.toBe(initial.budget.revision);

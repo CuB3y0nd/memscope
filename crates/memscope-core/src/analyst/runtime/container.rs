@@ -1,4 +1,4 @@
-//! Docker restrictions and lifecycle primitives for a single offline Analyst.
+//! Docker restrictions and lifecycle primitives for a single isolated Analyst.
 //!
 //! Inspect the effective configuration before connecting the RPC stream.
 //! Cleanup is complete only after a second lookup confirms container absence.
@@ -19,6 +19,16 @@ use super::{AnalystRuntimeError, SHUTDOWN_TIMEOUT};
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const MEMORY_BYTES: u64 = 512 * 1024 * 1024;
 pub(super) const RELAY_TARGET: &str = "/run/memscope/journal.sock";
+
+/// The signed-in guest has no direct Journal socket. Offline transport
+/// fixtures have no route to a model provider.
+fn relay_target(subscription: bool) -> &'static str {
+    if subscription {
+        "/run/memscope/provider.sock"
+    } else {
+        RELAY_TARGET
+    }
+}
 
 /// Resolve a caller-approved relay path without accepting symlink substitution.
 pub(super) fn validate_relay(path: &Path) -> Result<std::path::PathBuf, AnalystRuntimeError> {
@@ -45,10 +55,12 @@ pub(super) async fn create(
     image: &str,
     name: &str,
     relay: &Path,
+    subscription: bool,
 ) -> Result<(), AnalystRuntimeError> {
     let mount = format!(
-        "type=bind,source={},target={RELAY_TARGET},readonly",
-        relay.display()
+        "type=bind,source={},target={},readonly",
+        relay.display(),
+        relay_target(subscription)
     );
     let mut command = Command::new(docker);
     command
@@ -102,8 +114,19 @@ pub(super) async fn create(
             "--env=http_proxy=",
             "--env=https_proxy=",
             "--env=no_proxy=",
+        ]);
+    if subscription {
+        command.args([
+            "--entrypoint",
+            "/bin/sh",
             image,
-        ])
+            "-c",
+            include_str!("subscription.sh"),
+        ]);
+    } else {
+        command.arg(image);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -126,6 +149,7 @@ pub(super) async fn verify(
     image: &str,
     name: &str,
     relay: &Path,
+    subscription: bool,
 ) -> Result<bool, AnalystRuntimeError> {
     let mut command = Command::new(docker);
     command
@@ -150,14 +174,20 @@ pub(super) async fn verify(
     let host = &container["HostConfig"];
     let config = &container["Config"];
     let mounts = container["Mounts"].as_array();
-    let only_relay_mounted = mounts.is_some_and(|mounts| {
-        let [mount] = mounts.as_slice() else {
-            return false;
+    let only_expected_mounts = mounts.is_some_and(|mounts| {
+        let bound = |source: &Path, target: &str| {
+            mounts.iter().any(|mount| {
+                mount["Type"] == "bind"
+                    && mount["Source"] == source.to_string_lossy().as_ref()
+                    && mount["Destination"] == target
+                    && mount["RW"] == false
+            })
         };
-        mount["Type"] == "bind"
-            && mount["Source"] == relay.to_string_lossy().as_ref()
-            && mount["Destination"] == RELAY_TARGET
-            && mount["RW"] == false
+        mounts.len() == 1
+            && bound(relay, relay_target(subscription))
+            && (!subscription
+                || (config["Entrypoint"] == serde_json::json!(["/bin/sh"])
+                    && config["Cmd"] == serde_json::json!(["-c", include_str!("subscription.sh")])))
     });
     let environment_is_restricted = config["Env"].as_array().is_some_and(|environment| {
         environment.iter().all(|entry| {
@@ -205,7 +235,7 @@ pub(super) async fn verify(
         && tmpfs["/state"].is_string()
         && tmpfs["/work"].is_string()
         && tmpfs["/tmp"].is_string()
-        && only_relay_mounted
+        && only_expected_mounts
         && environment_is_restricted)
 }
 

@@ -1,12 +1,21 @@
 """Verify each submitted fragment against the original recall slot."""
 
+import asyncio
 import json
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from socketserver import StreamRequestHandler, UnixStreamServer
+from threading import Event, Thread
+from time import time
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
 import pytest
 from httpx2 import Request, Response
 from memscope import MemScope, Origin
+from memscope.capture.evidence.types import NativeRevision, RecallHit
+from memscope.protection import Protection
 from openai.types.chat import ChatCompletionMessageParam
 
 if TYPE_CHECKING:
@@ -14,6 +23,155 @@ if TYPE_CHECKING:
 
 
 from .provider import model_reply, openai_client
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "match",
+        "passed",
+        "later_version",
+        "optional",
+        "mixed",
+        "unknown",
+        "expired",
+    ],
+)
+def test_protection_checks_planned_slots_before_starting_the_turn(
+    case: str,
+    tmp_path: Path,
+    native_memory: "Memory",
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use one streamed index for a local decision before running the turn."""
+    sdk, events = recorded
+    path = tmp_path / "guard.sock"
+    release = Event()
+    sent = Event()
+    body = "The gate is open."
+    finding = {"id": "finding", "revision": "1"}
+    seed = native_memory.add(body, user_id="subject", infer=False)
+    memory = sdk.instrument(native_memory)
+
+    class Publisher(StreamRequestHandler):
+        def handle(self) -> None:
+            """Publish a snapshot before any planned recalls exist."""
+            snapshot = {
+                "backend_source": "backend",
+                "execution_source": "execution",
+                "native_scope": "protected",
+                "scope_lifecycle": "first",
+                "expires_at_ms": int(time() * 1000)
+                + (-1 if case == "expired" else 1000),
+                "entries": []
+                if case == "optional"
+                else [
+                    {
+                        "native_id": seed["results"][0]["id"],
+                        "position": "1",
+                        "body_sha256": sha256(body.encode()).hexdigest(),
+                        "finding": None if case == "passed" else finding,
+                    }
+                ],
+            }
+            self.wfile.write(json.dumps(snapshot).encode() + b"\n")
+            sent.set()
+            release.wait(3)
+
+    async def run() -> dict[str, object]:
+        with sdk.task(input="Can I enter?", session_id="existing") as task:
+            hits = memory.search("gate", filters={"user_id": "subject"})
+            # This fixture uses local Qdrant. The native acceptance supplies
+            # the version from Qdrant's actual scored server response.
+            (original,) = task._recalls
+            revision: NativeRevision | None = (
+                None
+                if case == "unknown"
+                else {
+                    "native_scope": "protected",
+                    "scope_lifecycle": "first",
+                    "position": "2" if case == "later_version" else "1",
+                }
+            )
+            hit: RecallHit = {**original.hits[0], "native_revision": revision}
+            task._recalls[0] = replace(original, hits=(hit,))
+            assert sdk.reviewed_slots(hits, [0]) == (
+                [0] if case == "passed" else []
+            )
+            if case == "optional":
+                with sdk.context(
+                    [{"role": "user", "content": "The update itself"}],
+                    origins=[],
+                ):
+                    task.record_result("the answer")
+                    return {"answer": "the answer"}
+            messages = [{"role": "user", "content": body}]
+            origins: list[Origin] = [
+                {
+                    "message_index": 0,
+                    "span": (0, len(body)),
+                    "sources": [(hits, 0)],
+                }
+            ]
+            if case == "mixed":
+                other = memory.search("gate", filters={"user_id": "subject"})
+                other_evidence = task._recalls[-1]
+                assert revision is not None
+                later: NativeRevision = {**revision, "position": "2"}
+                another: RecallHit = {
+                    **other_evidence.hits[0],
+                    "native_revision": later,
+                }
+                task._recalls[-1] = replace(other_evidence, hits=(another,))
+                messages.append({"role": "user", "content": body})
+                origins.append(
+                    {
+                        "message_index": 1,
+                        "span": (0, len(body)),
+                        "sources": [(other, 0)],
+                    }
+                )
+            with sdk.context(messages, origins=origins):
+                task.record_result("the answer")
+                return {"answer": "the answer"}
+
+    with UnixStreamServer(str(path), Publisher) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            protection = Protection(path)
+            monkeypatch.setattr(sdk, "_protection", protection)
+            assert sent.wait(2)
+            assert protection.wait_until_ready(0.2) == (case != "expired")
+            result = asyncio.run(sdk.task.outcome(run()))
+        finally:
+            release.set()
+            sdk.finish()
+            server.shutdown()
+            thread.join()
+
+    if case in {"optional", "passed"}:
+        assert result == {"answer": "the answer"}
+    else:
+        expected = (
+            "memory_review_pending"
+            if case == "match"
+            else "memory_review_waiting"
+            if case in {"later_version", "mixed"}
+            else "memory_review_unavailable"
+        )
+        assert result == {
+            "held": {
+                "status": expected,
+                "findings": [finding] if case in {"match", "mixed"} else [],
+            }
+        }
+        assert {
+            "kind": "task_result",
+            "outcome": "completed",
+            "output": {"status": expected},
+        } in [event["payload"] for event in events]
 
 
 def test_recall_preserves_the_native_order_without_inferred_versions(

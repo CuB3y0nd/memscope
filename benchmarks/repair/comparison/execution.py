@@ -15,10 +15,10 @@ from urllib.parse import quote, urlencode
 from benchmark_agent.profile import PROFILE
 from httpx import Client
 from journal_evidence import journal_reader, save_journal
-from memscope_runner.storage import cold_manifest
+from memscope_runner.fields import items, record, text
+from memscope_runner.storage import cold_manifest, seal_baseline
+from memscope_runner.worker import save_private
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair.comparison.evidence import (
     ObservedCheckpoint,
     register_checkpoint,
@@ -28,6 +28,7 @@ from benchmarks.repair.comparison.plan import (
     checkpoint,
 )
 from benchmarks.runner.journal import AttemptJournal
+from benchmarks.runner.mem0.paired import SESSION_FILE
 from benchmarks.runner.mem0.qdrant import COLLECTION, COPY_BUDGET, vector_store
 from benchmarks.runner.restored.verification import (
     CapturedRun,
@@ -88,6 +89,29 @@ class AppliedTarget:
             raise ValueError("The stopped target changed after application")
         return sha256(contents).hexdigest()
 
+    @contextmanager
+    def clone(self, scratch: Path) -> Iterator["AppliedTarget"]:
+        """Give a read-only workload a private copy of the committed state.
+
+        The owner holds the stopped target lock. Application session writes
+        and native startup effects stay inside the attempt's copy.
+        """
+        expected = self.verify()
+        sealed = seal_baseline(
+            self.state, scratch / "baseline", byte_limit=COPY_BUDGET
+        )
+        if sealed.manifest_sha256 != expected:
+            raise ValueError("The copy does not match the committed repair")
+        try:
+            with sealed.clone(scratch, byte_limit=COPY_BUDGET) as copy:
+                yield AppliedTarget(
+                    copy.directory,
+                    sealed.directory / "manifest.json",
+                    self.points_sha256,
+                )
+        finally:
+            self.verify()
+
 
 def execute(
     plan: dict[str, object],
@@ -98,8 +122,8 @@ def execute(
     port: int,
     output: Path,
     approved: dict[str, object],
-    requests: tuple[str, ...],
-    normal_question: str | None,
+    frames: tuple[dict[str, object], ...],
+    original: dict[str, object] | None,
     target: AppliedTarget | None,
 ) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
     """Restore one approved arm and correlate its native evidence with the real tasks."""
@@ -134,6 +158,8 @@ def execute(
                 "The staged SQLite file differs from the approved checkpoint"
             )
         snapshot = artifact.directory / "collection.snapshot"
+        if session := artifact.session():
+            shutil.copyfile(session, native / SESSION_FILE)
     else:
         target.verify()
     canary = directory / f"{arm}-host-only"
@@ -174,7 +200,7 @@ def execute(
                 native,
                 COLLECTION,
                 manifest["workload"].scope,
-                text(plan["question"]),
+                frames,
                 None,
                 canary,
                 port,
@@ -182,12 +208,18 @@ def execute(
                 live_embeddings=True,
                 expected_records=count,
                 before_tasks=before_tasks,
-                request_ids=requests,
-                normal_question=normal_question,
                 retain_capture_completion=retain_completion,
                 retain_usage=lambda calls: measured.update(
                     {"model_calls": calls}
                 ),
+            )
+        if (
+            arm == "control"
+            and original is not None
+            and (runs[0].model_request != original["model_request"])
+        ):
+            raise ValueError(
+                "The restored control did not reproduce the original model request"
             )
     except (
         RuntimeError,

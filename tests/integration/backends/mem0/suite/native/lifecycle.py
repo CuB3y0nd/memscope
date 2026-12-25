@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from benchmark_agent.memory.store import Memory
+from memscope_runner.fields import integer, items, record, text
 
 from backends.mem0.suite.native.queries import search_hits
 from backends.mem0.suite.native.vector_order import (
@@ -12,7 +13,6 @@ from backends.mem0.suite.native.vector_order import (
     point_versions,
 )
 from backends.mem0.suite.observations.observer import observe_native
-from benchmarks.inputs.json_fields import integer, items, record, text
 
 HISTORY = "control-history"
 OTHER_HISTORY = "other-history"

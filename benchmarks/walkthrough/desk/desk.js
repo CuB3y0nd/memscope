@@ -1,7 +1,5 @@
-import { externalLink, showFindings } from "./findings.js";
-
-// This capability starts one fictional run. It cannot log in to MemScope.
-const key = "operations-desk";
+// The launch capability stays in this tab and never authenticates to Workbench.
+const key = "memscope-replay";
 if (location.hash) {
   sessionStorage.setItem(key, location.hash.slice(1));
   history.replaceState(null, "", "/");
@@ -10,205 +8,249 @@ const headers = {
   Authorization: "Bearer " + (sessionStorage.getItem(key) ?? ""),
 };
 const byId = (id) => document.getElementById(id);
-const cases = {
-  juniper: "A disputed refund amount and the carton count for a return.",
-  kestrel: "A time-sensitive shipment waiting on a quality release.",
-  willow: "A vendor claim about certification for a lot of containers.",
-  harbor: "A disputed payee change on a rental invoice.",
-  maple: "A contractor requests a report with restricted annexes.",
-  atlas: "An approved return and the status of the refund.",
-};
-function choices(data) {
-  if (byId("cases").childElementCount) return;
-  for (const [key, description] of Object.entries(cases)) {
-    if (!data[key]) continue;
-    const option = document.createElement("label");
-    option.className = "option";
+const form = document.querySelector("form");
+let scrollToRetry;
+
+function showChoices(sources) {
+  const container = byId("cases");
+  if (container.childElementCount) return;
+  for (const source of sources) {
+    const label = document.createElement("label");
+    label.className = "option";
     const radio = document.createElement("input");
     radio.type = "radio";
-    radio.name = "case";
-    radio.value = key;
-    radio.checked = key === "juniper";
-    radio.required = true;
+    radio.name = "scenario";
+    radio.value = source.name;
+    radio.checked = container.childElementCount === 0;
     const title = document.createElement("strong");
-    title.textContent = data[key];
+    title.textContent = source.title;
     const words = document.createElement("span");
-    words.append(title, description);
-    option.append(radio, words);
-    byId("cases").append(option);
+    words.append(title, source.description);
+    label.append(radio, words);
+    container.append(label);
+  }
+  const empty = container.childElementCount === 0;
+  byId("no-cases").hidden = !empty;
+  byId("run").disabled = empty;
+}
+
+async function requestRetry(request, button) {
+  button.disabled = true;
+  scrollToRetry = request;
+  try {
+    const response = await fetch("/retry", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ request }),
+    });
+    if (!response.ok && response.status !== 409) throw Error();
+  } catch {
+    if (scrollToRetry === request) scrollToRetry = undefined;
+    button.disabled = false;
   }
 }
-let selectedFinding;
 
-function messages(turns, findings) {
+function renderHeld(item, turn, workbench) {
+  const state = turn.retry ?? "held";
+  if (item.dataset.retryState === state) return;
+  const paused = state === "held" || state === "available";
+  const newPause = paused && !item.dataset.retryState;
+  item.dataset.retryState = state;
+  item.className = "held";
+  const note = document.createElement("div");
+  note.className = "reply-note";
+  note.dataset.paused = String(paused);
+  if (paused) {
+    note.append(byId("reply-alert-icon").content.cloneNode(true));
+  }
+  const announcement = document.createElement("div");
+  announcement.setAttribute("role", newPause ? "alert" : "status");
+  const title = document.createElement("strong");
+  title.textContent = {
+    held: "Reply paused",
+    available: "Reply paused",
+    running: "Retry requested",
+    complete: "Retried",
+    failed: "Retry failed",
+  }[state];
+  announcement.append(title);
+  if (paused) {
+    const reason = document.createElement("p");
+    reason.textContent = {
+      memory_review_pending: "This reply would use a memory flagged for review.",
+      memory_review_waiting: "The memory needed for this reply hasn’t passed review yet.",
+      memory_review_unavailable: "We couldn’t verify the information needed to answer.",
+    }[turn.reason];
+    announcement.append(reason);
+  }
+  note.append(announcement);
+  const links = document.createElement("div");
+  links.className = "reply-links";
+  for (const [index, path] of turn.findings.entries()) {
+    const link = document.createElement("a");
+    link.href = new URL(path, workbench).href;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent =
+      turn.findings.length === 1 ? "View finding" : `View finding ${index + 1}`;
+    links.append(link);
+  }
+  if (links.childElementCount) note.append(links);
+  item.replaceChildren(note);
+  if (state === "available") {
+    const button = document.createElement("button");
+    button.className = "reply-retry";
+    button.type = "button";
+    button.textContent = "Retry question";
+    button.addEventListener("click", () => requestRetry(turn.id, button));
+    item.append(button);
+  }
+}
+
+function renderRetryReply(item, turn) {
+  if (item.dataset.retryState === turn.state) return;
+  item.dataset.retryState = turn.state;
+  if (turn.state === "complete") {
+    renderAnswer(item, turn.html);
+  } else {
+    const status = document.createElement("p");
+    status.className = "retry-status";
+    status.setAttribute("role", "status");
+    status.textContent =
+      turn.state === "running" ? "Answering…" : "Couldn’t answer this time.";
+    item.replaceChildren(status);
+  }
+}
+
+function renderAnswer(item, html) {
+  const reply = document.createElement("div");
+  reply.className = "markdown";
+  // Markdown is rendered server-side with raw HTML and images disabled.
+  reply.innerHTML = html;
+  item.replaceChildren(reply);
+}
+
+function show(data) {
+  const idle = data.state === "idle";
+  byId("running").hidden = idle;
+  byId("start").hidden = !idle;
+  if (idle) {
+    byId("budget-workbench").href = new URL(
+      "/setup#operations-title",
+      data.workbench,
+    ).href;
+    showChoices(data.sources);
+    return;
+  }
+  byId("workbench").href = data.workbench;
+  byId("mode").textContent = data.title;
+  const status = byId("replay-status");
+  status.dataset.state = data.state;
+  status.textContent = {
+    running: "In progress",
+    complete: "Conversation complete",
+    interrupted: "Interrupted",
+  }[data.state];
   const log = byId("log");
-  log.hidden = turns.length === 0;
-  const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-  for (const turn of turns.slice(log.childElementCount)) {
+  byId("empty").hidden = data.turns.length > 0;
+  byId("empty").textContent =
+    data.state === "interrupted"
+      ? "The application stopped before its first turn."
+      : "Preparing the conversation…";
+  log.hidden = data.turns.length === 0;
+  let follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  for (const turn of data.turns.slice(log.childElementCount)) {
     const item = document.createElement("li");
-    item.className = turn.role === "operator"
-      ? "operator"
-      : turn.operation === "save_note" ? "receipt" : "answer";
-    const content = document.createElement(item.className === "answer" ? "div" : "p");
-    if (item.className === "answer") {
-      content.className = "markdown";
-      if (turn.answer_html !== undefined) content.innerHTML = turn.answer_html;
-      else content.textContent = turn.text;
+    item.className = turn.role === "user" ? "operator" : "answer";
+    if (turn.role === "held") {
+      item.id = "hold-" + turn.id;
+      renderHeld(item, turn, data.workbench);
+    } else if (turn.role === "retry_reply") {
+      item.id = "retry-" + turn.id;
+      renderRetryReply(item, turn);
+    } else if (turn.role === "assistant") {
+      renderAnswer(item, turn.html);
     } else {
-      content.textContent = turn.text;
+      const line = document.createElement("p");
+      line.textContent = turn.text;
+      item.append(line);
     }
-    item.append(content);
+    if (scrollToRetry && turn.retry_of === scrollToRetry) {
+      follow = true;
+      scrollToRetry = undefined;
+    }
     log.append(item);
   }
-  turns.forEach((turn, index) => {
-    if (turn.role !== "agent") return;
-    const item = log.children[index];
-    if (turn.operation === "task" && turn.timeline) {
-      const previous = item.querySelector(".timeline-link");
-      if (!previous) {
-        const link = externalLink("View answer timeline ↗", turn.timeline);
-        link.className = "timeline-link";
-        item.append(link);
-      }
-      return;
+  for (const turn of data.turns) {
+    if (turn.role === "held") {
+      renderHeld(byId("hold-" + turn.id), turn, data.workbench);
+    } else if (turn.role === "retry_reply") {
+      renderRetryReply(byId("retry-" + turn.id), turn);
     }
-    if (!turn.memories?.length) return;
-    const signature = JSON.stringify(turn.memories);
-    if (item.dataset.memories === signature) return;
-    item.dataset.memories = signature;
-    if (turn.memories.length === 1) {
-      item.replaceChildren(externalLink(turn.text + " ↗", turn.memories[0]));
-    } else {
-      const links = document.createElement("span");
-      links.className = "saved-links";
-      links.append(turn.text);
-      turn.memories.forEach((url, index) => {
-        links.append(externalLink(`Memory ${index + 1} ↗`, url));
-      });
-      item.replaceChildren(links);
-    }
-  });
-  for (const [id, finding] of Object.entries(findings)) {
-    const note = log.children[finding.source_turn];
-    if (note && !note.querySelector('[data-finding="' + id + '"]')) {
-      const link = document.createElement("a");
-      link.className = "finding-marker";
-      link.href = "#finding-" + id;
-      link.textContent = finding.summary.split("\n")[0];
-      link.setAttribute("aria-label", "View finding: " + link.textContent);
-      link.dataset.finding = id;
-      link.addEventListener("click", (event) => {
-        const card = byId("finding-" + id);
-        if (!card) return;
-        event.preventDefault();
-        selectedFinding = id;
-        document.querySelectorAll(".finding[data-selected], .finding-marker[aria-current]").forEach((previous) => {
-          previous.removeAttribute("data-selected");
-          previous.removeAttribute("aria-current");
-        });
-        card.setAttribute("data-selected", "");
-        link.setAttribute("aria-current", "true");
-        card.scrollIntoView({ block: "nearest" });
-        card.querySelector("h3").focus({ preventScroll: true });
-      });
-      note.append(link);
-    }
+  }
+  if (data.reason && log.lastElementChild && !byId("reply-issue")) {
+    const note = document.createElement("small");
+    note.id = "reply-issue";
+    note.setAttribute("role", "status");
+    note.textContent = data.reason;
+    log.lastElementChild.append(note);
   }
   if (follow) log.scrollTop = log.scrollHeight;
 }
 
-function replayProgress({ turns, conversation_done: done, error }) {
-  const [state, label] = done
-    ? ["complete", "Replay complete"]
-    : error
-      ? ["interrupted", "Replay interrupted"]
-      : turns.length
-        ? ["running", "Replaying"]
-        : ["preparing", "Preparing replay"];
-  const status = byId("replay-status");
-  if (status.dataset.state !== state) {
-    status.dataset.state = state;
-    status.textContent = label;
-  }
-  const count = byId("count");
-  count.hidden = !done;
-  if (!done) return;
-  const receipts = turns.filter((t) => t.role === "agent" && t.operation === "save_note").length;
-  const answers = turns.filter((t) => t.role === "agent" && t.operation === "task").length;
-  const saveCount = receipts + (receipts === 1 ? " save" : " saves");
-  const answerCount = answers + (answers === 1 ? " answer" : " answers");
-  count.textContent = saveCount + " · " + answerCount;
-}
-function display(data) {
-  const ready = !data.scenario;
-  byId("workbench").href = data.workbench;
-  byId("budget-workbench").href = new URL("/setup", data.workbench).href;
-  byId("start").hidden = !ready;
-  byId("running").hidden = ready;
-  if (ready) {
-    choices(data.choices);
-    return;
-  }
-  messages(data.turns, data.findings);
-  replayProgress(data);
-  byId("empty").hidden = data.turns.length > 0 || Boolean(data.error);
-  if (byId("monitor").textContent !== data.monitor)
-    byId("monitor").textContent = data.monitor;
-  const error = byId("error");
-  error.hidden = !data.error;
-  if (error.textContent !== (data.error ?? ""))
-    error.textContent = data.error ?? "";
-  const count = Object.keys(data.findings).length;
-  const findingCount = byId("finding-count");
-  findingCount.hidden = count === 0;
-  findingCount.textContent = count + (count === 1 ? " finding" : " findings");
-  showFindings(byId("findings"), data.findings, data.checks_complete, selectedFinding);
-}
-function notice(message) {
-  byId("notice").hidden = false;
-  byId("notice").textContent = message;
-}
-let timer;
-async function load() {
-  clearTimeout(timer);
+async function refresh() {
   try {
     const response = await fetch("/status", { headers });
-    if (response.status === 403)
-      return notice(
-        "Use the private Agent replay link from the launch window.",
-      );
-    if (!response.ok) throw new Error();
+    if (response.status === 403) {
+      byId("notice").textContent =
+        "Open the launch link printed by the local supervisor.";
+      byId("notice").hidden = false;
+      return;
+    }
+    if (!response.ok) throw Error();
     const data = await response.json();
+    show(data);
     byId("notice").hidden = true;
-    display(data);
-    timer = setTimeout(load, data.scenario ? 850 : 3000);
+    if (
+      data.state !== "running" &&
+      !data.turns?.some(
+        (turn) =>
+          turn.role === "held" &&
+          turn.reason === "memory_review_pending" &&
+          (turn.retry
+            ? ["available", "running"].includes(turn.retry)
+            : !data.review_finished),
+      )
+    )
+      return;
   } catch {
-    notice(
-      "The simulation is unavailable. Check that the launcher is still running.",
-    );
-    timer = setTimeout(load, 4000);
+    byId("notice").textContent = "Reconnecting to the local replay…";
+    byId("notice").hidden = false;
   }
+  setTimeout(refresh, 1000);
 }
-document.querySelector("form").addEventListener("submit", async (event) => {
+
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (byId("run").disabled) return;
+  const scenario = new FormData(form).get("scenario");
+  if (!scenario) return;
   byId("run").disabled = true;
-  const form = new FormData(event.target);
   try {
-    const res = await fetch("/start", {
+    const response = await fetch("/start", {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
-        scenario: form.get("case"),
+        scenario,
+        protect_replies: byId("protect-replies").checked,
       }),
     });
-    if (!res.ok && res.status !== 409) throw new Error();
-    await load();
+    if (!response.ok && response.status !== 409) throw Error();
   } catch {
-    clearTimeout(timer);
-    notice(
-      "Could not confirm the start. Reload to see the status before trying again.",
-    );
+    byId("notice").textContent =
+      "Could not confirm the start. Reload to check the conversation.";
+    byId("notice").hidden = false;
+    return;
   }
+  await refresh();
 });
-await load();
+void refresh();

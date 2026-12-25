@@ -11,8 +11,7 @@ use crate::evidence::{EventRef, JournalPosition};
 use crate::experiment::ExperimentRef;
 use crate::finding::FindingRef;
 
-/// The launcher has already selected an exact Finding. Any peer-supplied
-/// subject, query or destination is outside the grant.
+/// Start the assigned investigation.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartInvestigation {}
@@ -31,11 +30,11 @@ pub enum Direction {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadLinkedEvidence {
-    /// Name the specific missing fact. This text never becomes a query.
+    /// Missing fact to resolve.
     pub question: String,
     /// A relationship from the current Finding.
     pub kind: InvestigationEvidenceKind,
-    /// Omit on the first read. Continue only when that side is incomplete.
+    /// Omit initially, then follow available directions.
     pub continuation: Option<Direction>,
 }
 
@@ -69,11 +68,11 @@ pub enum ComparisonPart {
 pub enum Publication {
     /// Reason explicitly released to readers of the Finding.
     Review,
-    /// A comparison version listed in investigation_context.
+    /// A listed comparison.
     Comparison {
         /// Decimal revision from the launcher's fixed list.
         revision: String,
-        /// One specific field. Text requires explicit disclosure at publication.
+        /// Read outcome first.
         part: ComparisonPart,
     },
 }
@@ -82,11 +81,11 @@ pub enum Publication {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadPublishedResult {
-    /// The question that needs this decision or field.
+    /// Missing fact to resolve.
     pub question: String,
     /// An approved publication reachable from this Finding.
     pub result: Publication,
-    /// Omit on the first read. Continue only when that side is incomplete.
+    /// Omit initially, then follow available directions.
     pub continuation: Option<Direction>,
 }
 
@@ -184,7 +183,7 @@ pub struct PublishedResult {
     pub includes_text: bool,
 }
 
-/// Initial scope, goal and evidence. A repeat returns prior handles only.
+/// Initial scope, goal and evidence for one investigation session.
 #[derive(Debug, Serialize)]
 pub struct InvestigationContext {
     /// Sole public Finding admitted by the launcher.
@@ -199,10 +198,26 @@ pub struct InvestigationContext {
     pub through: JournalPosition,
     /// Only the evidence kinds selected at check approval.
     pub initial_evidence: Vec<StartingField>,
+    /// The published reason and verified excerpts for this exact Finding.
+    pub review: Option<Passage>,
+    /// Private feedback on the first proposal, supplied only to its revision turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision_feedback: Option<RevisionFeedback>,
     /// Up to eight currently readable comparisons pinned at launch.
     pub comparisons: Vec<PublishedResult>,
     /// Additional results outside this bounded scope were not included.
     pub comparisons_truncated: bool,
     /// Remaining allowance for additional calls.
     pub reads_left: u8,
+}
+
+/// Prior questions and the independent reviewer's reason for rejecting them.
+#[derive(Debug, Serialize)]
+pub struct RevisionFeedback {
+    /// Previously proposed affected task.
+    pub affected_task: String,
+    /// Previously proposed normal task.
+    pub normal_task: String,
+    /// Bounded rejection reason. Accepted evaluation criteria remain private.
+    pub reason: String,
 }

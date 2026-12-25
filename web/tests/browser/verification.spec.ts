@@ -16,7 +16,7 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     .click();
   await expect(page.getByText("Open known reference")).toHaveCount(0);
   const inbox = page.getByRole("region", { name: "Findings" });
-  const table = inbox.getByRole("table", { name: "Confirmed findings" });
+  const table = inbox.getByRole("table", { name: "Findings" });
   await expect(
     table.getByRole("columnheader", { name: "Check type", exact: true }),
   ).toBeVisible();
@@ -44,10 +44,10 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
     .click();
   const overview = page.getByRole("region", { name: "Finding summary" });
   const proposal = overview.getByRole("region", { name: "Analyst hypothesis" });
-  await expect(proposal.getByText("Cause not confirmed")).toBeVisible();
   await expect(proposal).toContainText("Missing capture evidence");
-  await proposal.getByText("How to test this hypothesis").click();
-  await expect(proposal).toContainText("Repeat the paired tasks");
+  await expect(proposal.getByText("Cause not confirmed")).toHaveCount(0);
+  await expect(proposal).toContainText("Where will I collect my order?");
+  await expect(proposal).toContainText("When is my order due?");
   await expect(proposal.getByRole("button")).toHaveCount(0);
   await proposal.getByRole("link", { name: "Published comparison" }).click();
   expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
@@ -296,6 +296,7 @@ test("keeps approval and fresh results with their own comparison when edits matc
     check_name: "Memory integrity",
     subject_kind: "mutation",
     subject: { source_id: "contract-source", event_id: crypto.randomUUID() },
+    investigation: null,
     has_comparison: true,
     checked_at: "2026-01-01T12:00:00Z",
   };

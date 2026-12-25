@@ -1,8 +1,9 @@
-"""Seal a real ingestion-only checkpoint, or prepare its one-edit treatment."""
+"""Seal a real native checkpoint, or prepare its one-edit treatment."""
 
 import json
 import sys
-from contextlib import closing, nullcontext, suppress
+from collections.abc import Iterator
+from contextlib import closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -10,16 +11,18 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
 from typing import Literal
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
-from benchmark_agent.memory.store import connect_store
+from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
 from journal_evidence import journal_reader
 from memscope import MemScope
+from memscope_runner.fields import record, text
+from memscope_runner.protection import protection_socket
+from memscope_runner.worker import read, save_private
 from qdrant_client import QdrantClient
 
-from benchmarks.application import ingestion_requests
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.inputs.prepared import read_prepared
 from benchmarks.repair.comparison.evidence import (
     confirmed_replacement,
@@ -27,11 +30,12 @@ from benchmarks.repair.comparison.evidence import (
     retain_native_journal,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
-from benchmarks.repair.seed import controlled_extractions
+from benchmarks.repair.original import retain_original_task
 from benchmarks.repair.traffic import Traffic, send_frames
 from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.paired import (
+    PairedSnapshot,
     WorkloadBinding,
     capture_pair,
     restore_pair,
@@ -47,6 +51,12 @@ from benchmarks.runner.mem0.replacement import (
     bodies,
     points_digest,
     read_points,
+)
+from benchmarks.runner.model_recording import record_model_calls
+from benchmarks.runner.replay_state import (
+    memory_history_state,
+    native_state,
+    session_state,
 )
 from benchmarks.runner.restored.responses import correlate
 
@@ -77,50 +87,144 @@ def _ingest(
     scratch: Path,
     base_url: str,
     port: int,
-    traffic: Traffic | None,
-    calls: list[dict[str, object]],
+    traffic: Traffic,
     protection: _ProtectedIntake | None = None,
 ) -> None:
     """Keep the native task process separate from the owner and its approvals."""
     history, task = read_prepared(source)
-    if task is not None:
-        raise ValueError(
-            "A recovery checkpoint requires an ingestion-only history"
-        )
     binding = WorkloadBinding(
         sha256(source.read_bytes()).hexdigest(),
-        "original_history_prefix"
-        if traffic is None or not traffic.controlled
-        else "seeded_extraction_control",
+        (
+            "controlled_extraction"
+            if traffic.extraction
+            else "conversation"
+            if traffic.live
+            else "original_history_prefix"
+        ),
         history.history_id,
         tuple(session.session_id for session in history.sessions),
         "llama.cpp",
     )
     models = verify_models(base_url)
-    frames = (
-        list(ingestion_requests(history))
-        if traffic is None
-        else traffic.frames(history)
-    )
+    frames = traffic.frames(history, task)
     history_db = scratch / "history.sqlite"
-    if protection is not None:
-        # The owner creates both Mem0 collections before admitting a client
-        # that can update points but cannot create or delete collections.
+    session_db = scratch / "sessions.sqlite"
+
+    @contextmanager
+    def native() -> Iterator[Memory]:
         with (
-            closing(protection.client(port)) as bootstrap,
+            (
+                closing(protection.client(port))
+                if protection is not None
+                else nullcontext(None)
+            ) as admin,
             closing(
                 connect_store(
-                    history_db, base_url, port, COLLECTION, qdrant=bootstrap
+                    history_db, base_url, port, COLLECTION, qdrant=admin
                 )
-            ),
+            ) as store,
         ):
+            yield store
+
+    if protection is not None:
+        # Only the owner creates collections on the original isolated Target.
+        with native():
             pass
-    endpoint = (
-        controlled_extractions(base_url, traffic.turns, calls)
-        if traffic and traffic.controlled
-        else nullcontext(base_url)
-    )
-    with endpoint as provider:
+
+    def seal(directory: Path) -> dict[str, object]:
+        """Capture only while the owner has not sent the next input."""
+        with native() as store:
+            points = read_points(store, binding.scope, with_vectors=True)
+            captured = datetime.now(UTC).isoformat()
+            artifact = capture_pair(
+                store,
+                directory / "native",
+                binding,
+                port,
+                base_url=base_url,
+                snapshot_api_key=protection.admin_key
+                if protection is not None
+                else None,
+                session_db=session_db,
+            )
+        inventory: dict[str, object] = {
+            "baseline_sha256": artifact.sha256,
+            "workload_sha256": binding.history_sha256,
+            "points_sha256": points_digest(points),
+            "records": bodies(points),
+            "models": models,
+            "captured_at": captured,
+        }
+        save_private(directory / "inventory.json", inventory)
+        return inventory
+
+    packet_dirs: dict[str, Path] = {}
+    with (
+        record_model_calls(
+            require_port(urlsplit(base_url).port),
+            controlled_reply=traffic.extraction.reply
+            if traffic.extraction
+            else None,
+        ) as (
+            model_url,
+            recording,
+        ),
+        (
+            protection_socket(
+                scratch,
+                journal.capture["backend"]["id"],
+                journal.capture["execution"]["id"],
+                traffic.protection_check,
+            )
+            if traffic.protection_check is not None
+            else nullcontext(None)
+        ) as protection_path,
+    ):
+
+        def before(frame: dict[str, object]) -> None:
+            identity = text(frame["request_id"])
+            directory = (
+                output if task is not None else output / "tasks" / identity
+            )
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            packet_dirs[identity] = directory
+            seal(directory)
+            recording.begin()
+
+        def after(frame: dict[str, object], result: dict[str, object]) -> None:
+            directory = packet_dirs[text(frame["request_id"])]
+            try:
+                exchanges = recording.end()
+                if "held" in result:
+                    save_private(
+                        directory / "held.json",
+                        {"frame": frame, **record(result["held"])},
+                    )
+                inventory = read(directory / "inventory.json")
+                before_ids = set(record(inventory["records"]))
+                with native() as store:
+                    points = read_points(
+                        store, binding.scope, with_vectors=True
+                    )
+                save_private(
+                    directory / "dependencies.json",
+                    {
+                        "models": exchanges,
+                        "tool_enabled": traffic.sandbox is not None,
+                        "post": native_state(points, before_ids),
+                        "memory_history": memory_history_state(
+                            history_db, before_ids
+                        ),
+                        "session": session_state(
+                            session_db, binding.scope, text(frame["session_id"])
+                        ),
+                    },
+                )
+            except (OSError, ValueError) as error:
+                save_private(
+                    directory / "original-task-gap.json", {"detail": str(error)}
+                )
+
         responses = send_frames(
             [
                 sys.executable,
@@ -129,6 +233,13 @@ def _ingest(
                 str(history_db),
                 "--collection",
                 COLLECTION,
+                "--session-db",
+                str(session_db),
+                *(
+                    ["--sandbox-socket", str(traffic.sandbox)]
+                    if traffic.sandbox
+                    else []
+                ),
                 *(
                     [
                         "--native-credential",
@@ -146,12 +257,19 @@ def _ingest(
                 "OPENAI_AGENTS_DISABLE_TRACING": "1",
                 "MEMSCOPE_URL": journal.origin,
                 "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
-                "MEMSCOPE_MODEL_URL": provider,
+                "MEMSCOPE_MODEL_URL": model_url,
                 "QDRANT_PORT": str(port),
+                **(
+                    {"MEMSCOPE_PROTECTION_SOCKET": str(protection_path)}
+                    if protection_path is not None
+                    else {}
+                ),
             },
             directory=scratch,
             frames=frames,
-            transcript=traffic.transcript if traffic else None,
+            transcript=traffic.transcript,
+            before_task=before,
+            after_task=after,
         )
     completion = scratch / "capture-completion.json"
     reports = (
@@ -177,49 +295,69 @@ def _ingest(
         raise ValueError("The source ingestion has incomplete capture")
     if not rows:
         raise ValueError("No committed original observations are available")
-    with (
-        (
-            closing(protection.client(port))
-            if protection is not None
-            else nullcontext(None)
-        ) as admin,
-        closing(
-            connect_store(history_db, base_url, port, COLLECTION, qdrant=admin)
-        ) as store,
-    ):
-        points = read_points(store, binding.scope, with_vectors=True)
-        captured = datetime.now(UTC).isoformat()
-        artifact = capture_pair(
-            store,
-            output / "native",
-            binding,
-            port,
-            base_url=base_url,
-            snapshot_api_key=protection.admin_key
-            if protection is not None
-            else None,
+    observed = read(output / "journal.json")
+    for frame in frames:
+        if frame["operation"] != "task":
+            continue
+        directory = packet_dirs[text(frame["request_id"])]
+        if (directory / "held.json").is_file() or not (
+            directory / "dependencies.json"
+        ).is_file():
+            continue
+        inventory = read(directory / "inventory.json")
+        digest = text(inventory["baseline_sha256"])
+        try:
+            entry = retain_original_task(
+                journal_reader(journal.port, journal.read_token),
+                journal.capture["execution"]["id"],
+                journal.capture["backend"]["id"],
+                frame,
+                observed,
+                digest,
+                directory / "original-task.json",
+                read(directory / "dependencies.json"),
+            )
+        except (HTTPError, KeyError, TypeError, ValueError) as error:
+            save_private(
+                directory / "original-task-gap.json",
+                {
+                    "reason": "The original task could not be qualified",
+                    "detail": str(error),
+                },
+            )
+        else:
+            _register_checkpoint(journal, directory, inventory, [entry])
+    if task is None:
+        inventory = seal(output)
+        if traffic.extraction is not None:
+            traffic.extraction.verify_commit(record(inventory["records"]))
+        _register_checkpoint(journal, output, inventory, rows)
+    elif not (output / "original-task.json").is_file():
+        _register_checkpoint(
+            journal, output, read(output / "inventory.json"), rows
         )
-    values = bodies(points)
-    if not values or (
-        traffic is not None
-        and traffic.controlled
-        and sorted(values.values())
-        != sorted(m for _, m in traffic.turns if m is not None)
-    ):
-        raise ValueError(
-            "The native inventory does not contain the expected write"
-        )
-    save_private(
-        output / "inventory.json",
+
+
+def _register_checkpoint(
+    journal: AttemptJournal,
+    directory: Path,
+    inventory: dict[str, object],
+    rows: list[dict[str, object]],
+) -> None:
+    """Attach the exact captured checkpoint to its observed Journal cut."""
+    register_original(
+        journal,
+        PairedSnapshot(
+            directory / "native", text(inventory["baseline_sha256"])
+        ),
+        COLLECTION,
         {
-            "baseline_sha256": artifact.sha256,
-            "workload_sha256": binding.history_sha256,
-            "points_sha256": points_digest(points),
-            "records": values,
-            "models": models,
+            key: text(value)
+            for key, value in record(inventory["records"]).items()
         },
+        text(inventory["captured_at"]),
+        rows,
     )
-    register_original(journal, artifact, COLLECTION, values, captured, rows)
 
 
 def _treatment(
@@ -304,14 +442,14 @@ def prepare(
     if journal_reader(journal.port, journal.read_token)("events")["events"]:
         raise ValueError("Use an empty Journal for this run")
     output.mkdir(mode=0o700)
-    calls: list[dict[str, object]] = []
+    traffic = traffic or Traffic()
     started = monotonic_ns()
     try:
         with TemporaryDirectory(prefix="memscope-ingest-") as temp:
             scratch = Path(temp)
             config, master = (
                 write_native_auth(scratch)
-                if traffic is not None
+                if action == "capture"
                 else (None, None)
             )
             with vector_store(scratch, auth_config=config) as (_, exposed):
@@ -326,7 +464,7 @@ def prepare(
                         protection = _ProtectedIntake(
                             master,
                             issue_recall_credential(
-                                scratch, master, seconds=600
+                                scratch, master, seconds=traffic.timeout
                             ),
                         )
                     _ingest(
@@ -337,7 +475,6 @@ def prepare(
                         url,
                         port,
                         traffic,
-                        calls,
                         protection,
                     )
                 else:
@@ -356,10 +493,6 @@ def prepare(
             output / "execution.json",
             {
                 "action": action,
-                "seeded": traffic is not None and traffic.controlled,
                 "elapsed_ns": monotonic_ns() - started,
-                "model_calls": calls
-                if traffic is not None and traffic.controlled
-                else None,
             },
         )

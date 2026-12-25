@@ -6,25 +6,23 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 
-from benchmarks.evaluators.journal import save_private
+from memscope_runner.fields import record, text
+from memscope_runner.worker import save_private
+from memscope_runner.workflow.planning import Plan
+
 from benchmarks.evaluators.review import persist_review
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair.comparison.execution import (
     AppliedTarget,
     execute,
     owner_connection,
     warm_models,
 )
-from benchmarks.repair.comparison.plan import (
-    checkpoint,
-)
+from benchmarks.repair.comparison.plan import checkpoint
 from benchmarks.repair.workload import VerificationSlot
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
 from benchmarks.runner.restored.launch import task_frame
-from benchmarks.runner.restored.verification import (
-    CapturedRun,
-)
+from benchmarks.runner.restored.verification import CapturedRun
 
 
 @dataclass(frozen=True)
@@ -69,8 +67,8 @@ class Enrollment:
     arm: Arm
     plan: dict[str, object]
     slots: dict[str, VerificationSlot]
-    requests: tuple[str, ...]
-    normal: str | None
+    frames: tuple[dict[str, object], dict[str, object]]
+    original: dict[str, object] | None
 
     @classmethod
     def prepare(
@@ -78,8 +76,8 @@ class Enrollment:
         binary: Path,
         arm: Arm,
         workload: dict[str, object],
-        state: list[str],
-        provenance: dict[str, object] | None,
+        approved: Plan,
+        original: dict[str, object] | None,
         target: AppliedTarget | None = None,
     ) -> "Enrollment":
         """Approve all references and reserve distinct request IDs before use."""
@@ -87,35 +85,50 @@ class Enrollment:
             workload, arm.name if target is None else "control"
         )
         scope = artifact.verified_manifest()["workload"].scope
-        tasks = [workload]
-        if workload.get("regression") is not None:
-            tasks.append(record(workload["regression"]))
-        questions = [text(task["question"]) for task in tasks]
-        frames = [
+        questions = (
+            text(approved.proposal["affected_task"]),
+            text(approved.proposal["normal_task"]),
+        )
+        provenance: dict[str, object] = {
+            "kind": "Excerpt",
+            "origin": "Verified user input for the reviewed write",
+            "excerpt": approved.source,
+        }
+        affected, normal = (
             task_frame(uuid4().hex, scope, question, index)
             for index, question in enumerate(questions)
-        ]
+        )
+        if original is not None:
+            frame = record(original["frame"])
+            affected = {**frame, "request_id": affected["request_id"]}
+            # The normal probe starts in a different session with the same
+            # business clock and native recall policy as the affected task.
+            for field in ("reference_date", "recall"):
+                if field in frame:
+                    normal[field] = frame[field]
+                else:
+                    normal.pop(field, None)
         with owner_connection(arm.database):
             slots = {
                 "state": VerificationSlot.approve(
                     binary,
                     "effective_state",
                     arm.journal.capture["backend"]["id"],
-                    state,
+                    [text(approved.review["state_reference"])],
                     provenance,
                 )
             }
-            for slot, task in zip(
-                ("behavior", "regression")[: len(tasks)], tasks, strict=True
+            for slot, question, expectation in (
+                ("behavior", questions[0], "affected_expectation"),
+                ("regression", questions[1], "normal_expectation"),
             ):
                 slots[slot] = VerificationSlot.approve(
                     binary,
                     "task_behavior",
                     arm.journal.capture["execution"]["id"],
-                    list(map(text, items(task["reference"]))),
+                    [question, text(approved.review[expectation])],
                     provenance,
                 )
-        normal = questions[1] if len(questions) == 2 else None
         return cls(
             arm,
             {
@@ -123,19 +136,17 @@ class Enrollment:
                 if target is None
                 else target.verify(),
                 "native_scope": COLLECTION,
-                "task": frames[0],
+                "task": affected,
                 "state": slots["state"].plan(),
                 "behavior": slots["behavior"].plan(),
                 "regression": {
-                    "task": frames[1],
+                    "task": normal,
                     "behavior": slots["regression"].plan(),
-                }
-                if normal is not None
-                else None,
+                },
             },
             slots,
-            tuple(text(frame["request_id"]) for frame in frames),
-            normal,
+            (affected, normal),
+            original,
         )
 
     def execute(
@@ -163,8 +174,8 @@ class Enrollment:
                 port,
                 arm.directory / "journal.json",
                 expected,
-                self.requests,
-                self.normal,
+                self.frames,
+                self.original,
                 target,
             )
             jobs = {}

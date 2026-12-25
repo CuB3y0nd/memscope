@@ -8,17 +8,17 @@ const ConnectSdk = lazy(async () => ({
   default: (await import("./integration/guide")).ConnectSdk,
 }));
 
-/** Open the connection guide until a registered source reaches the Journal. */
+/** Keep Operations available before the first SDK connection. */
 export function SetupEntry() {
-  return <SetupGate guide={false} />;
+  return <Setup />;
 }
 
 /** Provide a directly reloadable guide until a connection is confirmed. */
 export function SetupGuideEntry() {
-  return <SetupGate guide />;
+  return <SetupGate />;
 }
 
-function SetupGate({ guide }: { guide: boolean }) {
+function SetupGate() {
   const { capabilities, deployment } = useSettings();
   const sources = deployment?.capture_sources;
 
@@ -49,8 +49,7 @@ function SetupGate({ guide }: { guide: boolean }) {
     sources.backend_connection_confirmed ||
     sources.execution_connection_confirmed
   )
-    return guide ? <Navigate to="/setup" replace /> : <Setup />;
-  if (!guide) return <Navigate to="/setup/connect" replace />;
+    return <Navigate to="/setup" replace />;
 
   return (
     <Suspense

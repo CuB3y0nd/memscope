@@ -23,8 +23,8 @@ from backends.mem0.suite.observations.model import FixedEmbeddingClient
 from benchmark_agent.memory.store import Memory
 from memscope import MemScope
 from memscope_runner.storage import seal_baseline
+from memscope_runner.worker import check
 
-from benchmarks.evaluators.journal import check
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COPY_BUDGET
 from benchmarks.runner.mem0.replacement import points_digest, read_points

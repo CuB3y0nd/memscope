@@ -74,6 +74,8 @@ type NotificationHandler = Box<dyn FnMut(&str, Option<&Value>) -> bool + Send>;
 pub struct AppServer<R, W> {
     /// Buffered read side, shared across responses and shutdown.
     input: BufReader<R>,
+    /// Preserve a partial frame if a turn deadline interrupts an idle read.
+    partial: Vec<u8>,
     /// Write side with half-close support for graceful shutdown.
     output: W,
     /// Deadline for each operation, including writing and flushing the request.
@@ -100,8 +102,35 @@ struct Request<'a> {
     params: &'a Value,
 }
 
+/// A single server-initiated tool request. The caller must check its Thread,
+/// Turn, call identifier and authorization before returning a bounded reply.
+/// Dropping the call closes the RPC session to further exchanges.
+pub struct ToolCall<'a, R, W> {
+    client: &'a mut AppServer<R, W>,
+    id: u64,
+    /// Raw arguments for the host's authorized tool dispatcher.
+    pub params: Value,
+}
+
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ToolCall<'_, R, W> {
+    /// Reply once, using the ID supplied by this connection.
+    ///
+    /// # Errors
+    /// Refuses oversized replies and closes on interrupted or failed writes.
+    pub async fn reply(self, result: Value) -> Result<(), AppServerError> {
+        let frame = serde_json::json!({"id":self.id,"result":result});
+        time::timeout(self.client.timeout, self.client.send(frame))
+            .await
+            .map_err(|_| AppServerError::Timeout)??;
+        self.client.usable = true;
+        Ok(())
+    }
+}
+
 /// Peer messages the sequential client can process.
 enum Incoming {
+    /// Permitted only while the caller is actively driving a Turn.
+    Tool(u64, Value),
     /// A peer notification in wire order, with omitted parameters distinct from null.
     Notification(String, Option<Value>),
     /// A request reply includes the echoed ID and its outcome.
@@ -126,6 +155,7 @@ where
     pub fn new(input: R, output: W, timeout: Duration, max_frame: usize) -> Self {
         Self {
             input: BufReader::new(input),
+            partial: Vec::new(),
             output,
             timeout,
             max_frame,
@@ -203,6 +233,36 @@ where
         Ok(())
     }
 
+    /// Receive a tool call or process a notification during a Turn. The caller owns the
+    /// Turn deadline and can cancel this read to issue `turn/interrupt`.
+    ///
+    /// # Errors
+    /// Rejects replies outside a request, unsupported peer requests, closed
+    /// streams and messages rejected by the installed notification policy.
+    pub async fn next_event(&mut self) -> Result<Option<ToolCall<'_, R, W>>, AppServerError> {
+        if !self.usable {
+            return Err(AppServerError::Closed);
+        }
+        let result = match self.receive().await {
+            Ok(Some(Incoming::Tool(id, params))) => {
+                self.usable = false;
+                return Ok(Some(ToolCall {
+                    client: self,
+                    id,
+                    params,
+                }));
+            }
+            Ok(Some(Incoming::Notification(method, params))) => {
+                dispatch(&mut self.handler, &method, params.as_ref())
+            }
+            Ok(Some(Incoming::Reply { .. })) => Err(AppServerError::UnsolicitedReply),
+            Ok(None) => Err(AppServerError::UnexpectedEof),
+            Err(error) => Err(error),
+        };
+        self.usable = result.is_ok();
+        result.map(|()| None)
+    }
+
     /// Close the write side and prove the peer's remaining output ends cleanly.
     ///
     /// # Errors
@@ -216,6 +276,7 @@ where
         }
         let Self {
             mut input,
+            mut partial,
             mut output,
             mut handler,
             timeout,
@@ -225,8 +286,9 @@ where
         time::timeout(timeout, async move {
             output.shutdown().await?;
             drop(output);
-            while let Some(message) = receive(&mut input, max_frame).await? {
+            while let Some(message) = receive(&mut input, &mut partial, max_frame).await? {
                 match message {
+                    Incoming::Tool(..) => return Err(AppServerError::ServerRequest),
                     Incoming::Reply { .. } => return Err(AppServerError::UnsolicitedReply),
                     Incoming::Notification(method, params) => {
                         dispatch(&mut handler, &method, params.as_ref())?;
@@ -241,7 +303,7 @@ where
     }
 
     /// Write and flush one bounded JSON frame without a JSON-RPC version header.
-    async fn send(&mut self, request: Request<'_>) -> Result<(), AppServerError> {
+    async fn send(&mut self, request: impl Serialize) -> Result<(), AppServerError> {
         let mut frame = serde_json::to_vec(&request)?;
         if frame.len() >= self.max_frame {
             return Err(AppServerError::FrameTooLarge);
@@ -258,6 +320,9 @@ where
         expected: u64,
     ) -> Result<Result<Value, AppServerError>, AppServerError> {
         while let Some(message) = self.receive().await? {
+            if let Incoming::Tool(..) = message {
+                return Err(AppServerError::ServerRequest);
+            }
             if let Incoming::Reply { id, result } = message {
                 return if id == expected {
                     Ok(result)
@@ -279,7 +344,7 @@ where
 
     /// Decode one envelope after checking its incoming size and delimiter.
     async fn receive(&mut self) -> Result<Option<Incoming>, AppServerError> {
-        receive(&mut self.input, self.max_frame).await
+        receive(&mut self.input, &mut self.partial, self.max_frame).await
     }
 }
 
@@ -297,12 +362,12 @@ fn dispatch(
 /// Decode one bounded envelope from the shared connection reader.
 async fn receive<R>(
     input: &mut BufReader<R>,
+    frame: &mut Vec<u8>,
     max_frame: usize,
 ) -> Result<Option<Incoming>, AppServerError>
 where
     R: AsyncRead + Unpin,
 {
-    let mut frame = Vec::new();
     loop {
         let chunk = input.fill_buf().await?;
         if chunk.is_empty() {
@@ -321,7 +386,9 @@ where
         frame.extend_from_slice(&chunk[..length]);
         input.consume(length);
         if newline.is_some() {
-            return parse_message(serde_json::from_slice(&frame)?).map(Some);
+            let message = parse_message(serde_json::from_slice(frame)?);
+            frame.clear();
+            return message.map(Some);
         }
     }
 }
@@ -337,7 +404,14 @@ fn parse_message(value: Value) -> Result<Incoming, AppServerError> {
         return Err(AppServerError::InvalidMessage);
     }
     if let Some(method) = message.remove("method") {
-        if message.contains_key("id") {
+        if method == "item/tool/call"
+            && message.len() == 2
+            && let Some(id) = message.get("id").and_then(Value::as_u64)
+            && let Some(params @ Value::Object(_)) = message.remove("params")
+        {
+            return Ok(Incoming::Tool(id, params));
+        }
+        if message.contains_key("id") || method == "item/tool/call" {
             return Err(AppServerError::ServerRequest);
         }
         return if let Value::String(method) = method

@@ -16,16 +16,16 @@ from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
 from memscope import MemScope
 from memscope_runner.docker import IMAGE_ID, docker
+from memscope_runner.fields import record, text
 from memscope_runner.repair import (
     ApprovedReplacement,
     RepairOwner,
     stopped_target,
 )
 from memscope_runner.storage import cold_manifest
+from memscope_runner.worker import save_private
 from qdrant_client import QdrantClient
 
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import record, text
 from benchmarks.repair.comparison.enrollment import Arm, Enrollment
 from benchmarks.repair.comparison.evidence import confirmed_replacement
 from benchmarks.repair.comparison.execution import AppliedTarget
@@ -37,7 +37,7 @@ from benchmarks.repair.comparison.plan import (
 from benchmarks.repair.usage import record_usage
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.comparison import Comparison
-from benchmarks.runner.mem0.paired import PairedSnapshot
+from benchmarks.runner.mem0.paired import SESSION_FILE, PairedSnapshot
 from benchmarks.runner.mem0.qdrant import (
     COLLECTION,
     COPY_BUDGET,
@@ -149,6 +149,8 @@ def prepare_target(
         history = state / "native" / "history.sqlite"
         history.parent.mkdir(parents=True, mode=0o700)
         shutil.copyfile(artifact.directory / "history.sqlite", history)
+        if session := artifact.session():
+            shutil.copyfile(session, history.parent / SESSION_FILE)
         if (
             sha256(history.read_bytes()).hexdigest()
             != artifact.verified_manifest()["files"]["sqlite"]["sha256"]
@@ -323,8 +325,7 @@ def recheck_target(
             directory / "committed-manifest.json",
             text(receipt["after_points_sha256"]),
         )
-        _, state = write_recovery_inputs(plan)
-        source = record(record(plan["origin_finding"])["reference_source"])
+        _, approved, original = write_recovery_inputs(plan)
         arm = Arm(
             "treatment",
             journal,
@@ -332,7 +333,7 @@ def recheck_target(
             directory / "fresh",
         )
         enrolled = Enrollment.prepare(
-            owner.binary, arm, plan, state, source, target
+            owner.binary, arm, plan, approved, original, target
         )
         application = {"application_id": receipt["application_id"]}
         prepared = owner.call(
@@ -340,25 +341,22 @@ def recheck_target(
         )
         save_private(directory / "recheck-plan.json", prepared)
         with TemporaryDirectory(prefix="target-recheck-") as scratch:
-            _, review = enrolled.execute(
-                owner.binary,
-                plan,
-                image,
-                Path(scratch),
-                port,
-                digest,
-                {
-                    "records": plan["records"],
-                    "comparison": {
-                        "task_entry_points_sha256": target.points_sha256
+            with target.clone(Path(scratch)) as applied:
+                _, review = enrolled.execute(
+                    owner.binary,
+                    plan,
+                    image,
+                    Path(scratch),
+                    port,
+                    digest,
+                    {
+                        "records": plan["records"],
+                        "comparison": {
+                            "task_entry_points_sha256": target.points_sha256
+                        },
                     },
-                },
-                target,
-            )
-        print(
-            "Review the fresh state, affected task and normal task in that order.",
-            flush=True,
-        )
+                    applied,
+                )
         binding = review.binding(owner.binary, sys.stdin.buffer)
         save_private(directory / "recheck-binding.json", binding)
         result = owner.call("recheck", data={**application, "binding": binding})
@@ -373,7 +371,7 @@ def recheck_target(
 
 
 def main() -> None:
-    """Prepare, apply or recheck one verified Mem0 target from the owner shell."""
+    """Prepare, apply or recheck one verified Mem0 target via the local worker."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "apply", "recheck"))
     parser.add_argument("plan", type=Path)
@@ -393,6 +391,8 @@ def main() -> None:
     admitted = record(record(verification["admission"])["plan"])
     if (
         report["plan_sha256"] != digest
+        or sha256(Path(text(plan["comparison_file"])).read_bytes()).hexdigest()
+        != admitted["comparison_sha256"]
         or verification["outcome"] != "passed"
         or publication["outcome"] != "passed"
         or not publication.get("recovery")

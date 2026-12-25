@@ -11,6 +11,7 @@ from benchmark_agent.memory.store import Memory, connect_store, open_store
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.types import NativeWrite
 from memscope.capture.memory import record_write
+from memscope_runner.fields import items, record, text
 from qdrant_client.models import Record
 
 from backends.mem0.suite.native.lifecycle import (
@@ -25,7 +26,6 @@ from backends.mem0.suite.native.vector_order import (
     observe_receipts,
     point_versions,
 )
-from benchmarks.inputs.json_fields import items, record, text
 
 
 def _observe_update(

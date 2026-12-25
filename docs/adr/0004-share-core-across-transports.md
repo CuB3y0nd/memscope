@@ -20,6 +20,12 @@ exhausting the unpriced count stops only new calls. No transport may bypass
 this Core admission rule or convert missing pricing into a charge or quota
 claim.
 
+Model selection is part of the same prospective budget. The account catalog
+contains exact aliases and supported reasoning efforts. A `kimi-code/` alias
+selects the dedicated Kimi transport; other catalog aliases select Codex.
+Core binds each reservation to the saved role profile, provider and allowance.
+No receipt or transport can substitute another model or provider.
+
 An explicit launch grant can add independent review of an active public
 write to this local operator. The check must already have a frozen review
 request. Use the same Core validation, proof and retry path as the owner.
@@ -40,3 +46,13 @@ database credentials separately. Never expose this pipe, its command,
 credentials or paths as browser parameters or Analyst tools. Application
 observation, permission to share evidence and authority to edit memory
 remain distinct.
+
+For opt-in memory-use protection, the deployment can expose a scoped Unix
+socket to its SDK process. One owner-started worker binds the backend and
+execution sources and an active public continuous source check. It publishes
+a leased index of exact versions with a satisfied result for that check or
+a current public Finding. A Finding takes precedence. Absence leaves the
+version unapproved, including when capture or review is still pending. The
+SDK validates each recall against the original write digest in process.
+The socket sends snapshots and accepts no application data, read credentials
+or commands.

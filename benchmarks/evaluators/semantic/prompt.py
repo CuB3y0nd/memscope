@@ -2,7 +2,7 @@
 
 import json
 
-from benchmarks.inputs.json_fields import items, record, text
+from memscope_runner.fields import items, record, text
 
 MAX_INPUT_BYTES = 6 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024

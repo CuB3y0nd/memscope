@@ -3,6 +3,7 @@
 use memscope_protocol::check::{CheckInputDataRef, CheckInputRef, CheckOutcome, CheckRef};
 use memscope_protocol::evidence::{EventRef, JournalPosition};
 use memscope_protocol::experiment::{BehaviorGoal, VerificationOutcome};
+use memscope_protocol::finding::InvestigationStop as Stop;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -224,23 +225,40 @@ pub struct ExperimentVerification {
     pub outcome: VerificationOutcome,
 }
 
+/// Apply the frozen recovery obligations and retain every failed condition.
+/// Missing evidence cannot establish either a regression or successful recovery.
+pub fn recovery_stops(
+    control: Option<&ArmVerification>,
+    treatment: Option<&ArmVerification>,
+) -> Vec<Stop> {
+    assess(BehaviorGoal::Recovery, control, treatment).1
+}
+
 /// Require the original state violation, state correction and the frozen behavior goal.
-///
-/// Missing and undecidable checks cannot support acceptance.
 pub fn verdict(
     goal: BehaviorGoal,
     control: Option<&ArmVerification>,
     treatment: Option<&ArmVerification>,
 ) -> VerificationOutcome {
+    assess(goal, control, treatment).0
+}
+
+/// A single decision supplies the eligibility gate and the public explanation.
+/// A normal task that already failed on the control establishes no regression.
+fn assess(
+    goal: BehaviorGoal,
+    control: Option<&ArmVerification>,
+    treatment: Option<&ArmVerification>,
+) -> (VerificationOutcome, Vec<Stop>) {
     use CheckOutcome::{Inconclusive, NotApplicable, Satisfied, Violated};
 
     let (Some(control), Some(treatment)) = (control, treatment) else {
-        return VerificationOutcome::Inconclusive;
+        return (VerificationOutcome::Inconclusive, vec![Stop::Inconclusive]);
     };
     if goal == BehaviorGoal::Recovery
         && (control.regression.is_none() || treatment.regression.is_none())
     {
-        return VerificationOutcome::Inconclusive;
+        return (VerificationOutcome::Inconclusive, vec![Stop::Inconclusive]);
     }
     let checks = [
         &control.state,
@@ -260,22 +278,42 @@ pub fn verdict(
             !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
         })
     {
-        return VerificationOutcome::Inconclusive;
+        return (VerificationOutcome::Inconclusive, vec![Stop::Inconclusive]);
     }
-    if control.state.outcome != Violated
-        || treatment.state.outcome != Satisfied
-        || treatment.behavior.outcome != Satisfied
-        || [control, treatment].into_iter().any(|arm| {
-            arm.regression
-                .as_ref()
-                .is_some_and(|task| task.behavior.outcome != Satisfied)
-        })
-    {
-        return VerificationOutcome::NotMet;
+    let mut reasons = Vec::new();
+    if control.state.outcome == Satisfied {
+        reasons.push(Stop::StateNotReproduced);
     }
-    match (goal, control.behavior.outcome) {
-        (BehaviorGoal::Preservation, Violated) => VerificationOutcome::NotMet,
-        (BehaviorGoal::Recovery, Satisfied) => VerificationOutcome::ControlNotReproduced,
-        _ => VerificationOutcome::Passed,
+    if treatment.state.outcome == Violated {
+        reasons.push(Stop::StateNotFixed);
     }
+    if treatment.behavior.outcome == Violated {
+        reasons.push(Stop::AnswerNotFixed);
+    }
+    let failed_control = control
+        .regression
+        .as_ref()
+        .is_some_and(|task| task.behavior.outcome == Violated);
+    let failed_treatment = treatment
+        .regression
+        .as_ref()
+        .is_some_and(|task| task.behavior.outcome == Violated);
+    if failed_control {
+        reasons.push(Stop::BaselineFailed);
+    } else if failed_treatment {
+        reasons.push(Stop::Regression);
+    }
+    let failed = !reasons.is_empty();
+    if goal == BehaviorGoal::Recovery && control.behavior.outcome == Satisfied {
+        reasons.push(Stop::ImpactNotReproduced);
+    }
+    let outcome =
+        if failed || (goal == BehaviorGoal::Preservation && control.behavior.outcome == Violated) {
+            VerificationOutcome::NotMet
+        } else if !reasons.is_empty() {
+            VerificationOutcome::ControlNotReproduced
+        } else {
+            VerificationOutcome::Passed
+        };
+    (outcome, reasons)
 }

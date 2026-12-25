@@ -1,7 +1,9 @@
 //! Read-only Journal tools over MCP Streamable HTTP.
 
+mod bridge;
 mod investigation;
 
+pub use bridge::InvestigationBridge;
 pub use investigation::InvestigationMcp;
 
 use std::net::SocketAddr;
@@ -136,7 +138,7 @@ fn tool_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
 impl JournalTools {
     /// Read the same public Finding revision as HTTP under the current read grant.
     #[tool(
-        description = "Read an exact public Finding revision and its supporting check reference.",
+        description = "Read a Finding revision and its check reference.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -157,7 +159,7 @@ impl JournalTools {
 
     /// Search the same observed versions as HTTP through the authorized Core query.
     #[tool(
-        description = "Find exact Journal references by case-insensitive literal text without returning their bodies.",
+        description = "Find memory references by case-insensitive substring.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -178,7 +180,7 @@ impl JournalTools {
 
     /// Inspect scoped metadata or a specifically selected content field.
     #[tool(
-        description = "Inspect an exact Journal reference. Returns metadata unless a supported content selection and byte budget are supplied.",
+        description = "Read metadata. For text, specify a field and byte budget.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

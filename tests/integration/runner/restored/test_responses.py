@@ -1,6 +1,9 @@
 """Verify association of a finite workload's actual JSON Lines responses."""
 
+from io import BytesIO, StringIO
+
 import pytest
+from benchmark_agent.protocol import AnswerLimitExceeded, Request, serve
 
 from benchmarks.runner.restored.responses import (
     correlate,
@@ -11,6 +14,28 @@ FIRST = (
     b'{"request_id":"first","status":"completed","result":{"answer":"Nine."}}\n'
 )
 SECOND = b'{"request_id":"second","status":"completed","result":{"answer":"Nine."}}\n'
+
+
+def test_truncation_belongs_to_one_request_and_cannot_supply_an_answer() -> (
+    None
+):
+    """Report a correlated failure without exposing the exception or retrying."""
+
+    def exhaust(_: Request) -> dict[str, object]:
+        raise AnswerLimitExceeded("private partial reply")
+
+    request = (
+        b'{"request_id":"first","operation":"task","history_id":"h",'
+        b'"session_id":"s","task_id":"q","question":"What happened?"}\n'
+    )
+    output = StringIO()
+    assert serve(BytesIO(request), output, exhaust) == 1
+    reply = output.getvalue().encode()
+    assert b"private" not in reply
+    with pytest.raises(AnswerLimitExceeded):
+        correlate(reply, ("first",))
+    with pytest.raises(ValueError, match="associated"):
+        correlate(reply, ("other",))
 
 
 def test_ordered_responses_retain_their_business_results() -> None:

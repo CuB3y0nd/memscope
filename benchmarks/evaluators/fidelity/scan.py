@@ -7,16 +7,17 @@ import subprocess
 from pathlib import Path
 from uuid import uuid4
 
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import check as check_command
+from memscope_runner.worker import private_output, save_private
+
 from benchmarks.evaluators.fidelity.inputs import Turn, plan_turns
-from benchmarks.evaluators.journal import check as check_command
-from benchmarks.evaluators.journal import private_output, save_private
 from benchmarks.evaluators.semantic.codex import (
     CodexSubscriptionReview,
     InvalidCandidate,
 )
 from benchmarks.evaluators.semantic.prompt import METHOD_VERSION
 from benchmarks.evaluators.semantic.review import check_witnesses
-from benchmarks.inputs.json_fields import items, record, text
 
 
 def freeze(binary: Path, capture: Path, output: Path) -> None:

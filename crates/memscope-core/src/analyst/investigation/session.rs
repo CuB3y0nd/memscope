@@ -44,6 +44,16 @@ impl Investigation {
             let passage = history.read(document, None, INITIAL_BYTES)?;
             initial_evidence.push(StartingField { kind, passage });
         }
+        let review = match self
+            .journal
+            .published_field(&self.finding, &Publication::Review)
+            .await?
+        {
+            // Publication bounds the reason to 1024 bytes and each quote to 512.
+            Some(document) => Some(history.read(Some(document), None, 2304)?),
+            None => None,
+        };
+        let revision_feedback = self.revision_feedback().await?;
         let (available, _) = self.journal.published_results(&self.finding).await?;
         self.comparisons
             .retain(|entry| available.iter().any(|item| item.revision == entry.revision));
@@ -56,6 +66,8 @@ impl Investigation {
             checked_at: scope.result.checked_at.clone(),
             through: self.cut.through,
             initial_evidence,
+            review,
+            revision_feedback,
             comparisons: self.comparisons.clone(),
             comparisons_truncated: self.comparisons_truncated,
             reads_left: self.remaining_reads,

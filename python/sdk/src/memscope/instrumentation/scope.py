@@ -16,6 +16,7 @@ from memscope.capture.evidence.time import BusinessTime
 from memscope.capture.evidence.types import OperationStatus
 from memscope.capture.task import SubmittedMemory, TaskEvidence, TaskOutcome
 from memscope.instrumentation.context import ContextHint, RecallEvidence
+from memscope.protection import MemoryUsePaused
 
 _MAX_LOCAL_LINKS = 16
 _MAX_CONTEXT_IDS = 32
@@ -185,6 +186,20 @@ class TaskEntry:
         """Bind the Task Scope to this SDK's existing execution worker."""
         self._current = current
         self._evidence = evidence
+
+    @staticmethod
+    async def outcome(
+        operation: Awaitable[dict[str, object]],
+    ) -> dict[str, object]:
+        """Materialize a normal or held reply for a structured task transport.
+
+        Call outside the Task Scope so its terminal evidence has been emitted.
+        Other application errors propagate to the transport as usual.
+        """
+        try:
+            return await operation
+        except MemoryUsePaused as paused:
+            return {"held": paused.result}
 
     @overload
     def __call__[**P, R](self, function: Callable[P, R]) -> Callable[P, R]: ...
@@ -398,6 +413,9 @@ class _Boundary:
         try:
             outcome: TaskOutcome
             if exc_type is None:
+                outcome = "completed"
+            elif isinstance(exc, MemoryUsePaused):
+                entry.scope.record_result({"status": exc.result["status"]})
                 outcome = "completed"
             elif isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt)):
                 outcome = "cancelled"

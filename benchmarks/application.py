@@ -7,11 +7,13 @@ from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
-from benchmarks.inputs.json_fields import record
+from memscope_runner.fields import record
+
 from benchmarks.inputs.prepared import read_prepared
 from benchmarks.inputs.schema import (
     History,
     Message,
+    TaskInput,
     ingestion_batches,
     source_datetime,
 )
@@ -69,6 +71,13 @@ def requests(
     yield from ingestion_requests(history)
     if task is None:
         return
+    yield task_request(task, recall)
+
+
+def task_request(
+    task: TaskInput, recall: dict[str, object] | None = None
+) -> dict[str, object]:
+    """Build the ordinary independent benchmark task at its source date."""
     frame: dict[str, object] = {
         "request_id": str(uuid4()),
         "operation": "task",
@@ -81,7 +90,7 @@ def requests(
         frame["recall"] = recall
     if day := _date(task.original_time):
         frame["reference_date"] = day
-    yield frame
+    return frame
 
 
 def write_requests(path: Path, recall: dict[str, object] | None = None) -> None:

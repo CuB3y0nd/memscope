@@ -15,11 +15,11 @@ import httpx
 import pytest
 from benchmark_agent.memory.store import Memory, connect_store, open_store
 from benchmark_agent.profile import PROFILE
+from memscope_runner.fields import items, record, text
 from qdrant_client import QdrantClient
 from qdrant_client.models import Record
 
 from backends.mem0.suite.native.queries import search_hits
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.runner.mem0.paired import (
     PairedSnapshot,
     WorkloadBinding,

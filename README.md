@@ -1,46 +1,107 @@
-# MemScope
+<h1 align="center">MemScope</h1>
+<h2 align="center">Debug Long-Term Memory in AI Agents</h2>
 
-Trace how an assistant turned an operator's note into a memory, test the effect on its answers and decide whether to apply one verified edit.
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-## Try a repair from an empty Workbench
+<p align="center">
+  <a href="#run-the-demo">Run the Demo</a> ·
+  <a href="#four-memory-problems">Four Memory Problems</a> ·
+  <a href="#why-memscope">Why MemScope?</a>
+</p>
 
-Install the [walkthrough prerequisites](benchmarks/walkthrough/README.md#start).
-Run this in an interactive terminal at the repository root.
+MemScope is a debugger for agents with persistent memory. It works with
+your existing agent and memory backend to show where memories come from,
+how they change, and which ones reach the model in later sessions.
+
+A memory failure can begin in one conversation and surface several sessions
+later. An agent can store a distorted version of what it learned, keep using
+an outdated fact, or bring a valid memory into the wrong task. If the agent
+writes its own outputs back into memory, those errors can compound.
+
+Use MemScope to:
+
+- **Catch potential faults early.** Run checks as memory changes so you
+  can flag a problem before a later task uses the affected memory.
+- **Investigate across sessions.** Follow the original input, memory
+  versions, and what reached the model. Inspect the evidence in Workbench
+  or have the AI Analyst investigate and propose a patch.
+- **Verify a patch before approving it.** Replay tasks on isolated copies
+  with and without the proposed change. Check whether it fixes the failure
+  and preserves normal behavior before approving it on a registered test
+  instance.
+
+## Four Memory Problems
+
+- **Memory integrity violations.** A summary drops a key restriction, or a
+  write treats an unsupported claim as fact. Trace the stored memory back
+  to its source to see where the meaning changed.
+- **Memory evolution errors.** A correction leaves an outdated fact active,
+  or a merge erases a still-valid exception. Compare versions to find which
+  change left memory in the wrong state.
+- **Memory utilization errors.** A correct memory is missed, dropped from
+  context, or used in the wrong task. Follow what was retrieved, what
+  reached the model, and what the agent did with it.
+- **Cumulative behavioral drift.** Individually reasonable updates can
+  add up to a change in behavior. When the agent writes its own outputs
+  back into memory, mistakes can compound. Compare behavior across
+  sessions and trace the feedback that shaped it.
+
+The current demo covers memory integrity violations only.
+
+## Why MemScope?
+
+A general-purpose agent can look up a memory when a task goes wrong. The
+result may be newer than what the model saw, and on some backends the
+lookup itself can change what gets recalled next.
+
+- **Proactive detection.** Check memory as it changes to flag potential
+  faults before they affect a later task.
+- **Non-interfering memory observation.** MemScope records existing memory
+  writes, updates, and recalls. Investigations use the Journal without
+  triggering extra recalls or changing live memory.
+- **Cross-session evidence.** Trace recorded memory versions from their
+  sources to the model inputs that used them.
+- **Scalable checks.** Start with each new change and its linked evidence,
+  then fetch more only when needed.
+- **Isolated repair tests.** Compare the original and patched behavior
+  from the same starting state to check the fix and catch regressions
+  before approval.
+
+## Run the Demo
+
+Watch a conversation unfold in **REPLAY** while MemScope investigates
+what the Benchmark Agent remembers. The demo uses OpenAI Agents SDK,
+Mem0, and local inference through llama.cpp.
+
+### Before You Start
+
+- Use a Linux host with Docker Engine with Compose, Rust, Node.js,
+  pnpm, and uv. Use the [pinned development tools](CONTRIBUTING.md#contribute-to-memscope).
+- Install `llama-server` from llama.cpp and place the three pinned GGUF
+  files in `~/.local/share/llama.cpp/models/`. [Model downloads](examples/benchmark-agent/README.md#before-you-begin)
+- Install Kimi Code CLI and run `kimi login`. Codex CLI with a ChatGPT login is optional if you also want Codex profiles. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
+
+### Start a Conversation
+
+Run the launcher from the repository root. It builds the demo and prints
+the REPLAY link, the Workbench link, and a temporary access token.
 
 ```sh
 ./scripts/demo
 ```
 
-Open **Agent replay** from the launcher and choose **Start simulation**.
-The fictional application records a shift of notes and questions. The
-[walkthrough](benchmarks/walkthrough/README.md#follow-the-evidence) uses
-your signed-in Codex account to check changed wording, propose a repair
-and evaluate separate Mem0 copies. It may spend Credits. To examine the
-evidence, open the Workbench from the desk and enter the temporary token.
-The [cost and timing study](docs/research/operations-desk.md) explains
-what can be detected before a customer asks a question.
-Only **Approve and apply** permits a change to the stopped test instance.
-**Decline** leaves it untouched. Press Ctrl+C to release the services.
+1. Open **Workbench** and sign in with the printed token. Under **Setup →
+   Operations**, choose the Analyst model, including **Kimi K3.1 Pro**, and
+   its reasoning effort independently of the Reviewer.
+2. Open **REPLAY**, choose a conversation, and select **Start simulation**.
+   This authorizes online review of selected evidence using the saved profiles.
+   The demo starts with **5 estimated Credits** and **24 unpriced Kimi calls**.
+   A request already in progress can exceed its boundary.
+3. Follow the conversation in **REPLAY** and open **Traces** in Workbench.
+   If a **Finding** appears, open it to review the evidence and any proposed
+   change. A verified comparison can offer **Approve and apply** for the
+   stopped test instance.
 
-## Run the local preview
-
-Install the pinned Rust and Node.js versions, pnpm, Docker with Compose, and uv. Download the pinned HaluMem-Medium source file and start llama.cpp with the pinned local models from the example setup. [Example prerequisites](examples/benchmark-agent/README.md#before-you-begin)
-
-Run the example from the repository root.
-
-```sh
-uv run --no-project --no-env-file python -m benchmarks.run \
-  --manifest benchmarks/manifests/dev-halumem.json
-```
-
-Open the Workbench and enter the token printed in the terminal. Select **Traces**, then open a task to see its request, result, and memory evidence in the Inspector. Select a model request to inspect submitted memory and its observed source. Open **Memory activity** to browse backend observations separately. Press Ctrl+C in the launcher terminal to stop the example. [Open Workbench](http://127.0.0.1:5700/workbench)
-
-## Use the preview API
-
-Check that the server can read the Journal.
-
-```sh
-curl --fail-with-body http://127.0.0.1:5700/v1/health
-```
-
-To read a version, call `GET /v1/memory-versions/{version_id}` with the Workbench token as a bearer credential. From a trusted local MCP client, connect to `http://127.0.0.1:5700/mcp` using Streamable HTTP and the same credential. Use `search_memories` to find a typed version reference, then open it with `inspect_evidence`. [Journal API fields](docs/journal-contract.md#journal-api)
+Press Ctrl+C in the launcher terminal to stop the demo. [Full walkthrough](benchmarks/walkthrough/README.md)

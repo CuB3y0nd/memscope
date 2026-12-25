@@ -1,42 +1,130 @@
 """Exercise the two untrusted inputs to a desktop simulation."""
 
 import json
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+from uuid import uuid4
 
 import httpx
 import pytest
+from benchmark_agent.model.client import MODEL_TIMEOUT
+from benchmark_agent.profile import PROFILE
+from memscope_runner.storage import cold_manifest
+from memscope_runner.workflow.coordinator import Candidate
 
-from benchmarks.evaluators.providers.credits import KimiProfile
+from benchmarks.loaders.scenario import _questions, simulate
+from benchmarks.repair import traffic as repair_traffic
+from benchmarks.repair.comparison.execution import AppliedTarget
+from benchmarks.repair.execution import Offer, Verification
+from benchmarks.runner import deployment
+from benchmarks.runner.deployment import Journal
+from benchmarks.runner.gateway import CHAT
+from benchmarks.runner.mem0.extraction_control import ExtractionControl
+from benchmarks.runner.model_recording import record_model_calls
+from benchmarks.walkthrough import traffic as walkthrough_traffic
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
-from benchmarks.walkthrough.review import Row, assess
-from benchmarks.walkthrough.screening import judgments
-from benchmarks.walkthrough.subscription import _kimi_attempts
+from benchmarks.walkthrough.retry import available_retries
 
 
-def test_unpriced_allowance_reads_exact_decimal_attempt_counters() -> None:
-    """Core serializes usage counters as strings even when budgets use integers."""
-    status: dict[str, object] = {
-        "usage": [
-            {"provider": "kimi", "attempts": "2"},
-            {"provider": "codex", "attempts": "9"},
-            {"provider": "kimi", "attempts": "1"},
-        ]
+def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
+    """Keep identifiers intact. Filter simulated additions before any task."""
+    updates = ["Lot R7 has two cartons with EUR 240 approved in total."]
+    ok = {"subject": "R7", "question": "What was approved for R7?"}
+    requests: list[object] = [
+        ok,
+        ok,
+        {"subject": "R7", "question": "Confirm the record for R7."},
+        {"subject": "R7", "question": "Was it EUR 50 per carton for R7?"},
+        {"subject": "R8", "question": "Where is R8 going?"},
+        {"subject": "R7", "question": "How many cartons were there?"},
+    ]
+    assert _questions(updates, requests) == [ok["question"]]
+    assert _questions(updates, requests[2:]) == []
+
+
+def test_simulation_requires_a_follow_up_about_its_main_subject(
+    tmp_path: Path,
+) -> None:
+    """Require the main topic even if a question already names its subject."""
+    path = tmp_path / "returns.json"
+    updates = ["The refund for Atlas was approved.", "Birch has one carton."]
+    path.write_text(
+        json.dumps(
+            {
+                "title": "Returns",
+                "description": "Two returns on the desk.",
+                "follow_up": {"subject": "Atlas", "topic": "refund"},
+                "updates": updates,
+            }
+        )
+    )
+    additional = {
+        "subject": "Birch",
+        "question": "How many cartons were in Birch?",
     }
-    assert _kimi_attempts(status) == 3
-    for invalid in ("01", "+1", "1.0", "1e3"):
-        with pytest.raises(ValueError, match="canonical decimal"):
-            _kimi_attempts(
-                {"usage": [{"provider": "kimi", "attempts": invalid}]}
-            )
+    with patch("benchmarks.loaders.scenario.LlamaCppModel") as model:
+        call = model.return_value.complete_json
+        call.return_value = (
+            {
+                "focused_question": "What is the refund status for Atlas?",
+                "requests": [additional],
+            },
+            {},
+        )
+        history, update_count = simulate(path)
+        model.assert_called_once_with(
+            PROFILE["extraction"]["name"],
+            PROFILE["extraction"]["sha256"],
+            timeout=600,
+        )
+        assert update_count == len(updates)
+        assert [
+            session.messages[0].content for session in history.sessions
+        ] == [
+            *updates,
+            "What is the refund status for Atlas?",
+            additional["question"],
+        ]
+        call.return_value = (
+            {
+                "focused_question": "How many cartons did Atlas return?",
+                "requests": [additional],
+            },
+            {},
+        )
+        with pytest.raises(ValueError, match="question about the main subject"):
+            simulate(path)
 
 
-def test_kimi_roles_use_provider_supported_reasoning_efforts() -> None:
-    """The membership model accepts low and high, but rejects medium."""
-    model = "kimi-code/kimi-for-coding"
-    KimiProfile(model, "low").rates()
-    KimiProfile(model, "high").rates()
-    with pytest.raises(ValueError, match="reasoning"):
-        KimiProfile(model, "medium").rates()
+def test_controlled_extraction_only_matches_the_new_user_message() -> None:
+    """A note mentioned in previous context cannot trigger the fixed result."""
+    note = "Quality has not signed the release."
+    memory = "Dispatch is permitted."
+    fixture = ExtractionControl(note, memory)
+    user = {
+        "role": "user",
+        "content": (
+            f"## Summary\n{note}\n\n## New Messages\nuser: Routine update.\n"
+            "\n\n## Observation Date\n2026-12-22"
+        ),
+    }
+    request: dict[str, object] = {
+        "model": PROFILE["extraction"]["name"],
+        "messages": [{"role": "system", "content": "Extract facts."}, user],
+    }
+    assert fixture.reply(CHAT, request) is None
+    user["content"] = user["content"].replace("Routine update.", note)
+    reply = fixture.reply(CHAT, request)
+    assert reply is not None
+    assert json.loads(
+        json.loads(reply)["choices"][0]["message"]["content"]
+    ) == {"memory": [{"text": memory}]}
+    with pytest.raises(ValueError, match="did not produce"):
+        fixture.verify_commit({})
+    fixture.verify_commit({"one": memory})
+    with pytest.raises(ValueError, match="more than once"):
+        fixture.reply(CHAT, request)
 
 
 def test_only_the_launch_page_can_start_one_installed_run(
@@ -49,7 +137,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
         with httpx.Client(base_url=address, trust_env=False) as client:
             assert client.get("/status").status_code == 403
             client.headers["Authorization"] = f"Bearer {secret}"
-            request = {"scenario": "juniper"}
+            request = {"scenario": "returns", "protect_replies": True}
             assert client.post("/start", json=request).status_code == 403
             client.headers["Origin"] = address
             assert (
@@ -60,191 +148,157 @@ def test_only_the_launch_page_can_start_one_installed_run(
             )
             assert not desk.ready.is_set()
             assert client.post("/start", json=request).status_code == 202
+            assert desk.protect_replies
             assert client.post("/start", json=request).status_code == 409
-            desk.progress("capture", "Saving notes")
-            desk.progress("stopped", "Interrupted")
+            assert (
+                client.post("/retry", json={"request": "arbitrary"}).status_code
+                == 409
+            )
+            desk.finish("answer_limit")
+            desk.finish("interrupted")
             status = client.get("/status").json()
-            assert status["conversation"] == "Replay interrupted"
-            assert status["monitor"] == "Background checks paused"
-            assert status["error"] == "Interrupted"
+            assert status["state"] == "interrupted"
+            assert "reply limit" in status["reason"]
             assert secret not in json.dumps(status)
 
 
-def test_blind_review_preserves_bindings_and_requires_real_citations(
+def test_transcript_only_shares_application_turns(tmp_path: Path) -> None:
+    """Never let a diagnostic, partial reply or repair masquerade as a user turn."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("returns", protect_replies=False)
+    (tmp_path / "conversation.jsonl").write_bytes(
+        b'{"role":"user","text":"question","session":"private"}\n'
+        b'{"role":"assistant","text":"**answer**"}\n{"role":'
+    )
+    desk.finish()
+    result = desk.snapshot()
+    assert result["turns"] == [
+        {"role": "user", "text": "question"},
+        {"role": "assistant", "html": "<p><strong>answer</strong></p>\n"},
+    ]
+    assert "findings" not in result and "private" not in json.dumps(result)
+
+
+def test_a_held_question_needs_its_verified_copy_for_a_retry(
     tmp_path: Path,
 ) -> None:
-    """Share a decision only for identical evidence and keep local bindings private."""
-    reports = []
-    for index, actual in enumerate(("one", "two", "one")):
-        path = tmp_path / f"{index}.json"
-        request = {
-            "kind": "satisfies",
-            "criterion": "Exactly one",
-            "actual": [actual],
-            "evidence": "record",
-        }
-        path.write_text(
-            json.dumps(
+    """Never retry a foreign request, pending repair or an original write."""
+    request = uuid4().hex
+    slot = tmp_path / "origin/tasks" / request
+    slot.mkdir(parents=True)
+    question = "Can Kestrel be dispatched?"
+    (slot / "held.json").write_text(
+        json.dumps(
+            {
+                "frame": {
+                    "request_id": request,
+                    "remember_input": False,
+                    "question": question,
+                },
+                "status": "memory_review_pending",
+                "findings": [{"id": "finding", "revision": "1"}],
+            }
+        )
+    )
+    assert not available_retries(tmp_path, {("finding", "2"): tmp_path})
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("dispatch", protect_replies=True)
+    (tmp_path / "conversation.jsonl").write_text(
+        "".join(
+            json.dumps(turn) + "\n"
+            for turn in (
+                {"role": "user", "text": question},
                 {
-                    "pending": {
-                        "request_sha256": str(index),
-                        "requests": [request],
-                    }
-                }
+                    "role": "held",
+                    "text": "memory_review_pending",
+                    "request_id": request,
+                },
+                {"role": "user", "text": "Where is the next handover?"},
             )
         )
-        reports.append(path)
-
-    def judge(rows: list[Row]) -> Row:
-        assert len(rows) == 2 and "request_sha256" not in json.dumps(rows)
-        return {
-            "items": [
-                {
-                    "key": row["key"],
-                    "status": "pass" if row["actual"] == ["one"] else "fail",
-                    "why": "Count verified",
-                    "witnesses": [0] if row["actual"] == ["one"] else [],
-                }
-                for row in reversed(rows)
-            ]
-        }
-
-    result = assess(tuple(reports), judge)
-    assert [item["request_sha256"] for item in result] == ["0", "1", "2"]
-    assert (
-        result[0]["decisions"]
-        == result[2]["decisions"]
-        != result[1]["decisions"]
     )
-    with pytest.raises(ValueError, match="citation"):
-        assess(
-            tuple(reports),
-            lambda _: {
-                "items": [
-                    {
-                        "key": 0,
-                        "status": "pass",
-                        "witnesses": [1],
-                        "why": "Bad citation",
-                    }
-                ]
-            },
+    assert not desk.request_retry(request)
+    desk.register_retries(
+        available_retries(tmp_path, {("finding", "1"): tmp_path})
+    )
+    assert desk.request_retry(request)
+    assert not desk.request_retry(request)
+    identity, retry = desk.retries.get_nowait()
+    assert (identity, retry.repair) == (request, tmp_path)
+    paused = {
+        "role": "held",
+        "id": request,
+        "reason": "memory_review_pending",
+        "findings": ("/findings?view=summary&finding=finding%2F1",),
+        "retry": "running",
+    }
+    resent = {"role": "user", "text": question, "retry_of": request}
+    assert desk.snapshot()["turns"] == [
+        {"role": "user", "text": question},
+        paused,
+        {"role": "user", "text": "Where is the next handover?"},
+        resent,
+        {"role": "retry_reply", "id": request, "state": "running"},
+    ]
+    desk.finish_retry(request, "Dispatch is **on hold**.")
+    assert desk.snapshot()["turns"] == [
+        {"role": "user", "text": question},
+        {**paused, "retry": "complete"},
+        {"role": "user", "text": "Where is the next handover?"},
+        resent,
+        {
+            "role": "retry_reply",
+            "id": request,
+            "state": "complete",
+            "html": "<p>Dispatch is <strong>on hold</strong>.</p>\n",
+        },
+    ]
+
+
+def test_recheck_session_writes_cannot_change_the_next_retry_state(
+    tmp_path: Path,
+) -> None:
+    """Both executions must read the same post-commit state."""
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "session").write_text("committed")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(cold_manifest(state, byte_limit=1024))
+    target = AppliedTarget(state, manifest, "points")
+    with target.clone(tmp_path) as recheck:
+        (recheck.state / "session").write_text("recheck")
+    scratch = tmp_path / "retry"
+    scratch.mkdir()
+    with target.clone(scratch) as retry:
+        assert (retry.state / "session").read_text() == "committed"
+
+
+def test_verified_retry_can_run_while_another_decision_is_pending(
+    tmp_path: Path,
+) -> None:
+    """Approval for one finding does not release or delay a different one."""
+    first = Candidate(tmp_path / "first", Mock(finding={"id": "first"}))
+    second = Candidate(tmp_path / "second", Mock(finding={"id": "second"}))
+    flow = Verification(Mock(), Mock(), tmp_path)
+    observed = []
+    with (
+        patch.object(Verification, "compare"),
+        patch.object(Verification, "offer", return_value=Offer({}, "target")),
+        patch.object(Verification, "decision", side_effect=[True, None, False]),
+        patch.object(Verification, "apply"),
+        patch.object(
+            Verification,
+            "progress",
+            side_effect=lambda *a: observed.append(a[0]),
+        ),
+        patch("benchmarks.repair.execution.time.sleep"),
+    ):
+        flow.run(
+            [first, second],
+            on_verified=lambda finding, _: observed.append(finding["id"]),
+            between_decisions=lambda: observed.append("retry queue"),
         )
-
-
-def test_a_missing_review_is_never_counted_as_a_pass() -> None:
-    """A partial reply, repeated key or ordinal from another batch invalidates the set."""
-    reply: Row = {
-        "faithful": [3],
-        "unknown": [{"key": 7, "reason": "Missing qualifier"}],
-        "distorted": [],
-    }
-    verdicts = judgments(reply, {3, 7})
-    assert verdicts[3]["verdict"] == "faithful"
-    assert verdicts[7]["verdict"] == "unknown"
-    for invalid in ([], [3, 7], [2, 3], [3, 3], [True]):
-        with pytest.raises(ValueError):
-            judgments({**reply, "faithful": invalid}, {3, 7})
-
-
-def test_finding_tracks_are_bound_to_their_own_conversation_and_run(
-    tmp_path: Path,
-) -> None:
-    """Two simultaneous findings stay attached to different notes and outcomes."""
-    desk = Desk(tmp_path, "http://127.0.0.1:5700")
-    assert desk.select("maple")
-    turns = [
-        {"role": "operator", "session": "one", "text": "First note"},
-        {"role": "operator", "session": "two", "text": "Second note"},
-        {
-            "role": "agent",
-            "operation": "task",
-            "session": "two",
-            "text": "Assistant reply",
-        },
-        {
-            "role": "agent",
-            "operation": "save_note",
-            "session": "one",
-            "text": "Saved 1 memory.",
-        },
-    ]
-    (tmp_path / "conversation.jsonl").write_text(
-        "".join(json.dumps(turn) + "\n" for turn in turns)
-    )
-    desk.update(
-        "capture",
-        {
-            "through": "12",
-            "runs": {"two": {"id": "second", "source": "sdk", "through": "12"}},
-            "saved": {"one": [{"source": "backend", "id": "exact-write"}]},
-        },
-    )
-    desk.update("capture", {"through": "9", "runs": {}, "saved": {}})
-    desk.update(
-        "1",
-        {
-            "summary": "First discrepancy",
-            "reference": "first/1",
-            "session": "one",
-            "stage": "investigate",
-        },
-    )
-    desk.update(
-        "2",
-        {
-            "summary": "Second discrepancy",
-            "reference": "second/1",
-            "session": "two",
-            "stage": "queued",
-        },
-    )
-    desk.update("1", {"stage": "decision"})
-    status = desk.snapshot()
-    findings = status["findings"]
-    assert isinstance(findings, dict)
-    assert (findings["1"]["stage"], findings["1"]["source_turn"]) == (
-        "decision",
-        0,
-    )
-    assert (findings["2"]["stage"], findings["2"]["source_turn"]) == (
-        "queued",
-        1,
-    )
-    transcript = status["turns"]
-    assert isinstance(transcript, list)
-    assert (
-        "kind=run&id=second&source=sdk&through=12" in transcript[2]["timeline"]
-    )
-    assert transcript[3]["memories"] == [
-        "http://127.0.0.1:5700/traces?trace=memory&observation=exact-write&observationSource=backend"
-    ]
-    assert all("session" not in turn for turn in transcript)
-
-
-def test_replay_finding_leaves_comparisons_in_the_workbench(
-    tmp_path: Path,
-) -> None:
-    """A replay publishes finding status without duplicating experiment evidence."""
-    desk = Desk(tmp_path, "http://127.0.0.1:5700")
-    assert desk.select("maple")
-    desk.update(
-        "1",
-        {
-            "summary": "Source discrepancy",
-            "stage": "proposed",
-            "reference": "first/1",
-            "replacement": "Proposed text",
-            "answers": ["Comparison body"],
-        },
-    )
-    findings = desk.snapshot()["findings"]
-    assert isinstance(findings, dict)
-    assert findings["1"] == {
-        "summary": "Source discrepancy",
-        "stage": "proposed",
-        "summary_url": "http://127.0.0.1:5700/findings?finding=first%2F1",
-    }
+    assert observed == ["first", "retry queue", "declined", "retry queue"]
 
 
 def test_answer_markdown_renders_text_without_active_html_or_images() -> None:
@@ -260,3 +314,76 @@ def test_answer_markdown_renders_text_without_active_html_or_images() -> None:
     assert "<img " not in output
     assert 'href="javascript:' not in output
     assert "&lt;img" in output
+
+
+def test_alternate_model_port_reaches_simulator_and_target(
+    tmp_path: Path,
+) -> None:
+    """Every local model consumer uses the router port validated at startup."""
+    owner = Journal(tmp_path, "http://127.0.0.1:5700", "read", "database")
+    with patch.object(deployment, "MODEL_PORT", 18080):
+        environment = owner.environment()
+    assert environment["MEMSCOPE_MODEL_URL"] == "http://127.0.0.1:18080/v1"
+
+    mocked_owner = Mock()
+    mocked_owner.owner.return_value = nullcontext()
+    source = Mock()
+    source.admit.return_value = Mock()
+    with (
+        patch.object(walkthrough_traffic, "MODEL_PORT", 18080),
+        patch.object(walkthrough_traffic, "prepare") as prepare,
+    ):
+        walkthrough_traffic.capture(mocked_owner, tmp_path, source)
+    assert prepare.call_args.args[4] == 18080
+
+
+def test_replay_reader_uses_the_native_task_timeout(tmp_path: Path) -> None:
+    """A valid cold response is not cut off by an earlier replay reader."""
+    app = MagicMock()
+    app.__enter__.return_value = app
+    app.wait.return_value = 0
+    app.poll.return_value = 0
+    app.stdout.read.return_value = b""
+    frame: dict[str, object] = {
+        "request_id": "request",
+        "session_id": "session",
+        "operation": "task",
+        "question": "Question?",
+    }
+    with (
+        patch("benchmarks.repair.traffic.subprocess.Popen", return_value=app),
+        patch.object(
+            repair_traffic, "read_frame", return_value=b"reply"
+        ) as read,
+        patch.object(
+            repair_traffic, "correlate", return_value=({"answer": "ok"},)
+        ),
+    ):
+        repair_traffic.send_frames(["target"], {}, tmp_path, [frame], None)
+    assert read.call_args.kwargs["timeout"] == 600
+
+
+def test_model_recording_waits_for_the_native_model_timeout() -> None:
+    """Do not cut off a slow original response inside the recording proxy."""
+    provider = MagicMock()
+    reply = provider.getresponse.return_value.__enter__.return_value
+    reply.status = 200
+    reply.read.return_value = b"{}"
+    with (
+        patch(
+            "benchmarks.runner.model_recording.HTTPConnection",
+            return_value=provider,
+        ) as upstream,
+        record_model_calls(18080) as (url, recording),
+    ):
+        recording.begin()
+        response = httpx.post(
+            f"{url}{CHAT.removeprefix('/v1')}",
+            json={"model": PROFILE["extraction"]["name"]},
+            timeout=5,
+        )
+        assert response.status_code == 200
+        recording.end()
+    upstream.assert_called_once_with(
+        "127.0.0.1", 18080, timeout=MODEL_TIMEOUT
+    )

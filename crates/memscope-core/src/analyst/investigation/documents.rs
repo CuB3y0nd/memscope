@@ -146,7 +146,17 @@ impl Journal {
                 let Some(review) = self.current_review(finding).await? else {
                     return Ok(None);
                 };
-                (Origin::Review, review.explanation.reason)
+                let explanation = review.explanation;
+                let mut text = explanation.reason;
+                if let Some(source) = explanation.source_excerpt {
+                    text.push_str("\nSource excerpt: ");
+                    text.push_str(&source.text);
+                }
+                if let Some(memory) = explanation.write_excerpt {
+                    text.push_str("\nStored memory excerpt: ");
+                    text.push_str(&memory);
+                }
+                (Origin::Review, text)
             }
             Publication::Comparison { revision, part } => {
                 let Some(report) = self.published_comparison(finding, revision).await? else {

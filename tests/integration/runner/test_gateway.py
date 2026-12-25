@@ -297,18 +297,34 @@ def test_embedding_grant_rejects_an_invalid_provider_vector(
     assert len(posted) == len(capability.usage) == 1
 
 
-def test_reserves_each_frozen_task_once_and_denies_another_question() -> None:
-    """Meter the original and normal task without widening the model grant."""
+@pytest.mark.parametrize("reference_date", [None, "2024-06-01"])
+def test_reserves_each_frozen_task_once_and_denies_another_question(
+    reference_date: str | None,
+) -> None:
+    """Bind the exact dated model input when the raw retrieval query is unchanged."""
     questions = ("What is the label?", "Which original record remains?")
+    model_questions = (
+        questions
+        if reference_date is None
+        else tuple(
+            f"Business reference date: {reference_date}\n{question}"
+            for question in questions
+        )
+    )
     with (
         provider(MODEL) as (port, posted),
-        answer_gateway(port, ANSWER, questions=questions) as capability,
+        answer_gateway(
+            port, ANSWER, questions=questions, model_questions=model_questions
+        ) as capability,
         httpx.Client(
             base_url="http://runner",
             transport=httpx.HTTPTransport(uds=str(capability.address)),
         ) as client,
     ):
-        for question in (*questions, "What did we never approve?"):
+        unapproved = ["What did we never approve?"]
+        if reference_date is not None:
+            unapproved.extend(questions)
+        for question in (*unapproved, *model_questions):
             body = {
                 **_request(),
                 "messages": [
@@ -321,12 +337,9 @@ def test_reserves_each_frozen_task_once_and_denies_another_question() -> None:
             }
             assert client.post(
                 "/v1/chat/completions", json=body
-            ).status_code == (200 if question in questions else 403)
-        assert (
-            client.post("/v1/chat/completions", json=_request()).status_code
-            == 429
-        )
+            ).status_code == (200 if question in model_questions else 403)
+        assert client.post("/v1/chat/completions", json=body).status_code == 429
     assert [
         json.loads(entry)["messages"][-1]["content"] for entry in posted
-    ] == list(questions)
+    ] == list(model_questions)
     assert len(capability.usage) == 2

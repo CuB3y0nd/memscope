@@ -3,7 +3,7 @@ import { z } from "zod";
 const counter = z.string().regex(/^(0|[1-9][0-9]*)$/);
 const credits = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 
-const identifier = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
+const identifier = z.string().regex(/^[A-Za-z0-9._/-]{1,128}$/);
 const profile = z.strictObject({
   model: identifier,
   reasoning: z.union([identifier, z.literal("")]),
@@ -46,6 +46,7 @@ const usage = z.strictObject({
   purpose: z.enum([
     "review",
     "screening",
+    "probe_review",
     "verification",
     "investigation",
     "control",

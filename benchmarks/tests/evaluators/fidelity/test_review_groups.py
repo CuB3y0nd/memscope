@@ -4,12 +4,12 @@ import json
 from pathlib import Path
 
 import pytest
+from memscope_runner.fields import record
 
 from benchmarks.evaluators.fidelity.inputs import plan_turns
 from benchmarks.evaluators.fidelity.scan import review
 from benchmarks.evaluators.semantic.codex import CodexSubscriptionReview
 from benchmarks.evaluators.semantic.shared_entailment import candidates
-from benchmarks.inputs.json_fields import record
 
 
 def _check(

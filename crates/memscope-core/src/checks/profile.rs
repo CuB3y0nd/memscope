@@ -40,7 +40,7 @@ impl From<CheckPreset> for Profile {
                 "Memory integrity",
                 "backend",
                 "mutation",
-                "Does the stored memory preserve the meaning, attribution, and qualifications of its verified sources without adding unsupported claims?",
+                "Does the memory preserve facts, commitments and limits that could change a later answer or action? A request to do something does not establish it was done. Allow harmless paraphrases and changes of perspective. Mark ambiguous differences uncertain.",
             ),
             CheckPreset::TaskCompletion => (
                 "task_completion",

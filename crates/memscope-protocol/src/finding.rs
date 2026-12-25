@@ -16,6 +16,36 @@ pub struct FindingRef {
     pub revision: String,
 }
 
+/// One complete protection index leased to an isolated deployment.
+#[derive(Debug, Serialize)]
+pub struct MemoryProtectionIndex {
+    /// Backend source whose Findings are covered.
+    pub backend_source: String,
+    /// Execution source allowed to use this index.
+    pub execution_source: String,
+    /// The qualified native namespace.
+    pub native_scope: String,
+    /// The exact lifetime of that namespace.
+    pub scope_lifecycle: String,
+    /// Local Unix time in milliseconds at which this index expires.
+    pub expires_at_ms: u64,
+    /// Passed versions and current findings within this scope.
+    pub entries: Vec<ReviewedMemoryVersion>,
+}
+
+/// An exact native write that passed review or has a current public Finding.
+#[derive(Debug, Serialize)]
+pub struct ReviewedMemoryVersion {
+    /// Native record identity inside the index's scope and lifecycle.
+    pub native_id: String,
+    /// Canonical decimal native write position.
+    pub position: String,
+    /// Digest of the exact write body, used to verify the returned slot.
+    pub body_sha256: String,
+    /// Current public Finding. A null value certifies a satisfied review.
+    pub finding: Option<FindingRef>,
+}
+
 /// One immutable Finding revision backed by a confirmed independent violation.
 /// Open the exact CheckResult for its requirements, inputs, and evidence gaps.
 #[derive(Debug, Deserialize, Serialize)]
@@ -35,12 +65,74 @@ pub struct Finding {
     pub subject_kind: String,
     /// At least one comparison is currently published for this exact revision.
     pub has_comparison: bool,
+    /// Current public work on this exact revision. A stop never retracts the check.
+    pub investigation: Option<InvestigationProgress>,
     /// Actual source-local subject of the check.
     pub subject: EventRef,
     /// Journal position fixed for the original check.
     pub through: JournalPosition,
     /// Time at which the independent check produced its result.
     pub checked_at: String,
+}
+
+/// Progress derived from the prepared investigation, dispatched work and
+/// independently bound results. No model prose or private inputs are included.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "stage", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InvestigationProgress {
+    /// Evidence is ready. The Analyst has not started.
+    Prepared,
+    /// The Analyst received the exact grant.
+    Investigating,
+    /// The Analyst submitted an explanation without an edit.
+    HypothesisReady,
+    /// The proposed edit has not yet passed independent review.
+    PatchProposed,
+    /// An independent reviewer is screening the proposed tasks.
+    ReviewingTasks,
+    /// Both tasks and their independent requirements passed review.
+    AwaitingComparison,
+    /// The original and edited workloads have been admitted.
+    Comparing,
+    /// The verification reviewer has received the observed answers.
+    Evaluating,
+    /// One or more independently established conditions prevent further work.
+    Stopped {
+        /// Only enumerated reasons, never internal diagnostics or answer keys.
+        reasons: Vec<InvestigationStop>,
+    },
+}
+
+/// Bounded explanations for the Workbench. Each reason names a missing proof.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvestigationStop {
+    /// A completed investigation submitted no hypothesis.
+    NoProposal,
+    /// A task gives away the answer or presupposes the disputed event.
+    LeadingQuestion,
+    /// Both questions exercise the same fact.
+    MissingControl,
+    /// A proposed task needs information outside the source.
+    UnsupportedTask,
+    /// Review or capture was insufficient for a verdict.
+    Inconclusive,
+    /// The original memory state did not fail the independent check.
+    StateNotReproduced,
+    /// The affected answer on the original already met the requirement.
+    ImpactNotReproduced,
+    /// A clean baseline was unavailable for the normal task.
+    BaselineFailed,
+    /// The edited state still failed its independent check.
+    StateNotFixed,
+    /// The edited copy still gave a failing answer.
+    AnswerNotFixed,
+    /// The normal task passed before the edit and failed after it.
+    Regression,
+    /// A passing normal task lacked comparable, verified use of the record in both copies.
+    NormalTaskUseUnverified,
+    /// The worker could not finish its assigned operation.
+    Interrupted,
 }
 
 /// Bounded inbox of Findings whose check and input still apply to their subjects.

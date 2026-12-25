@@ -15,9 +15,9 @@ from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from memscope_runner.artifacts import ArtifactStore
+from memscope_runner.fields import text
 from memscope_runner.storage import SealedBaseline, seal_baseline
 
-from benchmarks.inputs.json_fields import text
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.journal import AttemptJournal, comparison_journals
 from benchmarks.runner.mem0.qdrant import (
@@ -34,6 +34,7 @@ from benchmarks.runner.mem0.replacement import (
     replace_content,
 )
 from benchmarks.runner.restored.launch import (
+    probe_frames,
     run_restored,
 )
 from benchmarks.runner.restored.verification import (
@@ -322,6 +323,11 @@ def main() -> None:
                 for attempt, journal in zip(
                     (first, second), journals, strict=True
                 ):
+                    (frame,) = probe_frames(_SCOPE, _QUESTIONS[0])
+                    frame.update(
+                        reference_date="2025-04-20",
+                        recall={"top_k": 1, "limit": 1, "bytes": 1024},
+                    )
                     with vector_store(attempt.directory, confined=True) as (
                         container,
                         _,
@@ -333,7 +339,7 @@ def main() -> None:
                                 attempt.directory / _HISTORY,
                                 COLLECTION,
                                 _SCOPE,
-                                _QUESTIONS[0],
+                                (frame,),
                                 original,
                                 canary,
                                 args.live_answer,
@@ -367,7 +373,7 @@ def main() -> None:
                             restore.directory / _HISTORY,
                             COLLECTION,
                             _SCOPE,
-                            questions,
+                            probe_frames(_SCOPE, *questions),
                             canary,
                         )
                         assert tuple(

@@ -12,11 +12,11 @@ from unittest.mock import patch
 import pytest
 from benchmark_agent.memory.store import Memory, open_store
 from benchmark_agent.profile import PROFILE
+from memscope_runner.fields import record
 from qdrant_client.models import Distance, VectorParams
 
 from backends.mem0.suite.native import lifecycle
 from backends.mem0.suite.native.queries import search_hits
-from benchmarks.inputs.json_fields import record
 from benchmarks.runner.mem0.paired import (
     PairedSnapshot,
     WorkloadBinding,

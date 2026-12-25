@@ -15,11 +15,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from benchmark_agent.memory.store import Memory, connect_store
+from memscope_runner.fields import items, record, text
 from memscope_runner.storage import seal_baseline
+from memscope_runner.worker import save_private
 
 from benchmarks.controls.cases import Case, accommodation, synthetic
-from benchmarks.evaluators.journal import save_private
-from benchmarks.inputs.json_fields import items, record, text
 from benchmarks.repair.comparison.execution import warm_models
 from benchmarks.repair.workload import VerificationSlot
 from benchmarks.runner.image import build_agent_image
@@ -30,6 +30,7 @@ from benchmarks.runner.mem0.qdrant import (
     require_port,
     vector_store,
 )
+from benchmarks.runner.restored.launch import probe_frames
 from benchmarks.runner.restored.verification import verify_restored_capture
 
 
@@ -149,14 +150,20 @@ class Trial:
                 directory / "history",
                 COLLECTION,
                 case.name,
-                case.question,
+                probe_frames(
+                    case.name,
+                    *(
+                        (case.question, case.normal)
+                        if final
+                        else (case.question,)
+                    ),
+                ),
                 (identity, body),
                 self.canary,
                 self.port,
                 self.journal,
                 live_embeddings=True,
                 expected_records=1,
-                normal_question=case.normal if final else None,
                 retain_usage=lambda calls: save_private(
                     arm / f"{step}-calls.json", {"calls": calls}
                 ),

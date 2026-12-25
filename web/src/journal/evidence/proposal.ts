@@ -43,7 +43,8 @@ const citation = z
 export const analystProposal = z.strictObject({
   through: journalPosition,
   hypothesis: z.string().min(1),
-  test: z.string().min(1),
+  affected_task: z.string().min(1),
+  normal_task: z.string().min(1),
   prediction: z.string().min(1),
   replacement: z.string().min(1).nullable(),
   citations: z.array(citation).min(1),

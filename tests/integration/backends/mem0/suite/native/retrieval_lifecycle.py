@@ -10,6 +10,7 @@ from unittest.mock import patch
 from benchmark_agent.memory.store import Memory, connect_store, open_store
 from fixtures.authentication import authenticated_caller
 from memscope import MemScope, TaskAuthentication
+from memscope_runner.fields import items, record
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct, QueryResponse, ScoredPoint
 
@@ -21,7 +22,6 @@ from backends.mem0.suite.native.vector_order import (
 )
 from backends.mem0.suite.observations.model import FixedEmbeddingClient
 from backends.mem0.suite.observations.observer import observe_target
-from benchmarks.inputs.json_fields import items, record
 
 
 @dataclass(frozen=True)

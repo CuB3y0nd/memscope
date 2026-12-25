@@ -17,22 +17,26 @@ its own evidence. A completed demonstration does not certify a release.
 | --- | --- |
 | The debugger can explain an observation | Preserve native call behavior. Read the exact authorized historical evidence or show the broken link. Rebuild indexes without changing the answer. |
 | A check confirmed a fault | Approve an evidence profile and question, freeze the actual subject, applicable independent inputs and coverage. Verify the violated obligation and its witness. |
-| A warning arrived in time | Independently confirm a real defect and make it readable in Workbench before first relevant use. Record misses and uncertainty. Report [restored probes](../benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review) and natural arrivals separately. |
-| One edit addressed the observed behavior | Restore two separate writable copies from one verified baseline. Compare actual requests, reproduce the failure and recover the affected behavior. Preserve protected facts and a normal task in both copies. |
+| A warning arrived in time | Independently confirm a real defect and make it readable in Workbench before first relevant use. Record misses and uncertainty. Report [restored probes](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review) and natural arrivals separately. |
+| One edit addressed the observed behavior | Restore two separate writable copies from one verified baseline. For an eligible historical task, preserve its full input and verify the original model request. Reproduce the failure and recover the affected behavior. Preserve a separate fact from the edited record in a normal task and verify that both requests received their own copy of the record. |
 | The demo repair took effect | Approve an exact comparison and one stopped demo independently. Recheck the live precondition, consume one permit, verify the native effect and obtain fresh state and behavior results. Stop on ambiguity. |
 | Automated work is safe to run | Prove scope, isolation, authorized egress, metering, enforceable limits and cleanup for the actual runtime. Keep manual investigation available when a gate fails. |
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
 
-Run the [operations desk](../benchmarks/walkthrough/README.md) for six
-fictional incidents, including a fraudulent payee change, a forged waiver
-and a claim that an approved refund was paid. The desk checks an entire
-shift, proposes one edit, compares actual answers and waits for one browser
-decision. Only this enrolled local exercise can opt into estimated subscription
-spending. Production scheduling still needs enforceable limits. The
-[other native contrasts](../benchmarks/controls/README.md) demonstrate why
-a proposed change must preserve useful behavior. Only the confirmed
-source-integrity examples have the full demo recheck here. The evolution,
-context-use and feedback trials have separate evidence limits.
+Run the [conversation replay](../benchmarks/walkthrough/README.md) from a
+fictional shift or an installed public history. The input contains no
+target memory, correction or test questions. The first unseeded
+[subscription exercise](research/operations-desk.md) reached native
+comparisons. Its controls prevented both applications. Next, reproduce a
+material fault, recover its behavior with an independently proposed edit
+and preserve normal behavior under the same frozen requirements. Only then
+offer a human decision and check the actual committed change. Keep misses
+and rejected comparisons in the denominator. Measure quality and total cost
+on new histories before broadening dispatch.
+
+[Other native contrasts](../benchmarks/controls/README.md) test useful
+behavior that a candidate change might damage. The evolution, context-use
+and feedback trials have separate evidence limits.
 
 ## Sequence
 

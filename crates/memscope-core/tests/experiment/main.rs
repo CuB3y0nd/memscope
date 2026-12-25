@@ -187,3 +187,42 @@ fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success(
         VerificationOutcome::Inconclusive
     );
 }
+
+#[test]
+fn failed_baseline_and_regression_are_different_explanations() {
+    use memscope_core::experiments::recovery_stops;
+    use memscope_protocol::check::CheckOutcome::{Satisfied, Violated};
+    use memscope_protocol::finding::InvestigationStop as Stop;
+
+    let trial = |state, answer, normal| {
+        let mut result = arm(state, answer);
+        result.regression = Some(RegressionEvidence {
+            run_id: "normal".into(),
+            behavior: evidence(normal),
+        });
+        result
+    };
+    let control = trial(Violated, Violated, Satisfied);
+    let repaired = trial(Satisfied, Satisfied, Satisfied);
+    let broken = trial(Violated, Violated, Violated);
+    let compare = |a, b| recovery_stops(Some(a), Some(b));
+    assert!(compare(&control, &repaired).is_empty());
+    assert_eq!(compare(&broken, &repaired), [Stop::BaselineFailed]);
+    assert_eq!(
+        compare(&control, &broken),
+        [Stop::StateNotFixed, Stop::AnswerNotFixed, Stop::Regression]
+    );
+    assert_eq!(
+        compare(&broken, &broken),
+        [
+            Stop::StateNotFixed,
+            Stop::AnswerNotFixed,
+            Stop::BaselineFailed
+        ]
+    );
+    assert_eq!(
+        compare(&trial(Violated, Satisfied, Satisfied), &repaired),
+        [Stop::ImpactNotReproduced]
+    );
+    assert_eq!(recovery_stops(None, Some(&repaired)), [Stop::Inconclusive]);
+}

@@ -5,6 +5,46 @@ import { journalPosition } from "./schema";
 
 const revision = z.string().regex(/^[1-9][0-9]{0,18}$/);
 
+const stopReason = z.enum([
+  "no_proposal",
+  "leading_question",
+  "missing_control",
+  "unsupported_task",
+  "inconclusive",
+  "state_not_reproduced",
+  "impact_not_reproduced",
+  "baseline_failed",
+  "state_not_fixed",
+  "answer_not_fixed",
+  "regression",
+  "normal_task_use_unverified",
+  "interrupted",
+]);
+
+const progress = z.discriminatedUnion("stage", [
+  z.strictObject({
+    stage: z.enum([
+      "prepared",
+      "investigating",
+      "hypothesis_ready",
+      "patch_proposed",
+      "reviewing_tasks",
+      "awaiting_comparison",
+      "comparing",
+      "evaluating",
+    ]),
+  }),
+  z.strictObject({
+    stage: z.literal("stopped"),
+    reasons: z.array(stopReason).min(1),
+  }),
+]);
+
+/** Public progress contains only closed outcomes. The private grading inputs stay local. */
+export type InvestigationProgress = z.infer<typeof progress>;
+/** A verified reason the proposed change could not advance. */
+export type InvestigationStop = z.infer<typeof stopReason>;
+
 const finding = z.strictObject({
   id: opaqueReference,
   revision,
@@ -13,6 +53,7 @@ const finding = z.strictObject({
   check_name: z.string(),
   subject_kind: z.string(),
   has_comparison: z.boolean(),
+  investigation: progress.nullable(),
   subject: eventReference,
   through: journalPosition,
   checked_at: z.string(),

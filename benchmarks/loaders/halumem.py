@@ -6,7 +6,8 @@ from collections.abc import Iterator
 from datetime import datetime
 from typing import BinaryIO
 
-from benchmarks.inputs.json_fields import items, optional_text, record, text
+from memscope_runner.fields import items, optional_text, record, text
+
 from benchmarks.inputs.schema import (
     DatasetRef,
     History,
