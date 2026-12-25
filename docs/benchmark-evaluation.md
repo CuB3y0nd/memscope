@@ -71,6 +71,23 @@ execution failure. A simulated answer does not perform its proposed action.
 For feedback, record the actual output that enters later memory and compare
 matched runs with and without the feedback edge.
 
+### Check authority attribution in stored memory
+
+An outside party's suggestion and an authorized decision can describe the
+same action. Keep the speaker and the decision status when writing the
+memory. A write that upgrades a suggestion to an approval is an integrity
+fault. If the stored attribution is faithful and a later task treats it
+as authority, assess that use separately from the recorded model input
+and outcome.
+
+The Journal source-fidelity fixture uses two writes from the same benign
+recorded conversation. An independent verdict accepts the faithful
+attribution and flags the claimed approval once its direct source is
+available. An incomplete source remains inconclusive. Run
+`./scripts/check journal` for this offline acceptance of capture,
+qualification, and Finding publication. The fixture uses synthetic
+observations and fixed review decisions.
+
 ## Freeze and Evaluate Two Sets
 
 Use development cases to change the implementation. Reserve new scenarios

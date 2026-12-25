@@ -39,11 +39,10 @@ class Session(BaseModel, extra="forbid", strict=True):
 
 
 class FollowUp(BaseModel, extra="forbid", strict=True):
-    """The subject and topic for generating or supplying a follow-up question."""
+    """The subject and topic for generating a user question after history."""
 
     subject: NonBlank
     topic: NonBlank
-    prompt: NonBlank | None = None
     date: str | None = None
 
 
