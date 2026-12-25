@@ -48,7 +48,7 @@ Use MemScope to:
   back into memory, mistakes can compound. Compare behavior across
   sessions and trace the feedback that shaped it.
 
-The current demo covers memory integrity violations only.
+The Kestrel walkthrough focuses on memory integrity.
 
 ## Why MemScope?
 
