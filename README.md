@@ -36,12 +36,15 @@ https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
 
 ## Four Memory Problems
 
+The default branch detects memory integrity violations. The development
+branch also detects memory state evolution errors.
+
 - **Memory integrity violations.** A summary drops a key restriction, or a
   write treats an unsupported claim as fact. Trace the stored memory back
   to its source to see where the meaning changed.
-- **Memory evolution errors.** A correction leaves an outdated fact active,
-  or a merge erases a still-valid exception. Compare versions to find which
-  change left memory in the wrong state.
+- **Memory state evolution errors.** A correction leaves an outdated fact
+  active, or a merge erases a still-valid exception. Compare versions to
+  find which change left memory in the wrong state.
 - **Memory utilization errors.** A correct memory is missed, dropped from
   context, or used in the wrong task. Follow what was retrieved, what
   reached the model, and what the agent did with it.
@@ -49,8 +52,6 @@ https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
   add up to a change in behavior. When the agent writes its own outputs
   back into memory, mistakes can compound. Compare behavior across
   sessions and trace the feedback that shaped it.
-
-The Kestrel walkthrough focuses on memory integrity.
 
 ## Why MemScope?
 
