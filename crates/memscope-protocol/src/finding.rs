@@ -239,7 +239,7 @@ pub struct FindingMemoryUse {
     pub through: JournalPosition,
 }
 
-/// A reviewer-approved description and excerpts for a confirmed memory write violation.
+/// A reviewer-approved description and any verified excerpts for a confirmed Finding.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FindingExplanation {

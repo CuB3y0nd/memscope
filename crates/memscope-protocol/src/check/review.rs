@@ -33,7 +33,7 @@ pub struct VerifiedCheck {
     pub request_sha256: String,
     /// Decisions in the frozen request order.
     pub decisions: Vec<VerifiedDecision>,
-    /// Additional text explicitly approved for readers of a public write violation.
+    /// Additional text explicitly approved for readers of a public violation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publication: Option<FindingExplanation>,
 }

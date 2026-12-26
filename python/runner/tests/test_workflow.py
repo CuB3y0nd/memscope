@@ -179,7 +179,16 @@ def test_memory_usage_review_settles_the_core_admitted_subject(
             "registration": {"status": "pending", "job_id": "job"}
         },
     }[path]
-    decision = {"request_sha256": "digest", "decisions": []}
+    decision = {
+        "request_sha256": "digest",
+        "decisions": [
+            {
+                "holds": False,
+                "witnesses": [],
+                "basis": "South is outside the North question's project scope.",
+            }
+        ],
+    }
     with (
         patch("memscope_runner.workflow.usage.check", return_value=pending),
         patch(
@@ -197,7 +206,15 @@ def test_memory_usage_review_settles_the_core_admitted_subject(
         "kind": "screening",
         "jobs": ["job"],
     }
-    assert settle.call_args.args[2] is decision
+    verified = settle.call_args.args[2]
+    assert verified == {
+        **decision,
+        "publication": {
+            "reason": "South is outside the North question's project scope.",
+            "write_excerpt": None,
+            "source_excerpt": None,
+        },
+    }
     assert review_worker.results == [{"outcome": "violated"}]
 
 

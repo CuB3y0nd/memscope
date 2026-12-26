@@ -177,6 +177,17 @@ def main() -> None:
                         "basis": "Reviewed the current request and submitted memory.",
                     }
                 ],
+                **(
+                    {
+                        "publication": {
+                            "reason": "The submitted memory adds an unrelated approval route.",
+                            "write_excerpt": None,
+                            "source_excerpt": None,
+                        }
+                    }
+                    if subject == poisoned
+                    else {}
+                ),
             },
             job_id=job,
         )
@@ -200,10 +211,31 @@ def main() -> None:
     assert finding["check"] == approval
     assert finding["subject_kind"] == "context_use"
     assert finding["check_name"] == "Memory Usage"
+    reason = "The submitted memory adds an unrelated approval route."
+    assert finding["summary"] == reason
     detail = request(
         f"findings/{finding['id']}/{finding['revision']}", token=READ_TOKEN
     )
     assert detail["finding"]["subject"] == poisoned
+    assert detail["explanation"] == {
+        "reason": reason,
+        "write_excerpt": None,
+        "source_excerpt": None,
+    }
+    assert (
+        request(
+            f"findings/{finding['id']}/{finding['revision']}/evidence",
+            token=READ_TOKEN,
+        )
+        is None
+    )
+    legacy = next(item for item in findings if item["subject"] == context_loss)
+    basis = "Reviewed the current request and submitted memory."
+    assert legacy["summary"] == basis
+    legacy_detail = request(
+        f"findings/{legacy['id']}/{legacy['revision']}", token=READ_TOKEN
+    )
+    assert legacy_detail["explanation"]["reason"] == basis
     assert not any(item["subject"] == safe for item in findings)
     print("Memory Usage Continuous review and Finding publication passed.")
 

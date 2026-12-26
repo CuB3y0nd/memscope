@@ -6,10 +6,10 @@ mod progress;
 
 pub use guard::MemoryProtection;
 
-use memscope_protocol::check::{CheckOutcome, CheckResult};
+use memscope_protocol::check::{CheckOutcome, CheckResult, review::VerifiedCheck};
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::{
-    Finding, FindingDetail, FindingEvidence, FindingExplanation, FindingInbox, FindingInboxEntry,
+    Finding, FindingDetail, FindingEvidence, FindingInbox, FindingInboxEntry,
 };
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, QueryBuilder};
@@ -37,11 +37,22 @@ pub(crate) const FINDING_QUERY: &str = "
         verification.outcome AS verification_outcome,
         trial.finding_revision IS NOT NULL AS reviewed,
         trial.experiment_id IS NOT NULL AS admitted, trial.rejected, trial.stopped,
-        CASE WHEN a.proof #>> '{verification,publication,reason}' IS NOT NULL AND EXISTS (
-            SELECT 1 FROM reviewable_write_sources provenance
-            WHERE provenance.source_id = r.source_id AND provenance.write_event_id = r.event_id
-              AND provenance.extraction_position <= a.through AND provenance.write_position <= a.through
-        ) THEN a.proof #>> '{verification,publication,reason}' END AS summary
+        CASE
+            WHEN b.subject_kind = 'context_use' THEN COALESCE(
+                a.proof #>> '{verification,publication,reason}',
+                (
+                    SELECT decision ->> 'basis'
+                    FROM jsonb_array_elements(a.proof #> '{verification,decisions}') decision
+                    WHERE decision ->> 'holds' = 'false'
+                    LIMIT 1
+                )
+            )
+            WHEN a.proof #>> '{verification,publication,reason}' IS NOT NULL AND EXISTS (
+                SELECT 1 FROM reviewable_write_sources provenance
+                WHERE provenance.source_id = r.source_id AND provenance.write_event_id = r.event_id
+                  AND provenance.extraction_position <= a.through AND provenance.write_position <= a.through
+            ) THEN a.proof #>> '{verification,publication,reason}'
+        END AS summary
     FROM public_finding_revisions f
     JOIN check_registrations r ON r.registration_id = f.finding_id
     JOIN check_attempts a ON a.attempt_id = f.result ->> 'check_id'
@@ -220,7 +231,7 @@ impl Journal {
         revision: &str,
     ) -> Result<Option<FindingEvidence>, Error> {
         let (_, _, review) = self.finding_review(token, id, revision).await?;
-        Ok(review.map(ReviewEvidence::excerpts))
+        Ok(review.and_then(ReviewEvidence::excerpts))
     }
 
     /// Resolve the exact public revision and revalidate its approved text.
@@ -246,15 +257,21 @@ impl Journal {
             .ok_or(Error::NotFound)?;
         let current = row.current;
         let finding = row.finding();
-        let publication = sqlx::query_scalar::<_, Option<Json<FindingExplanation>>>(
-            "SELECT NULLIF(proof #> '{verification,publication}', 'null'::jsonb)
+        let publication = sqlx::query_scalar::<_, Option<Json<VerifiedCheck>>>(
+            "SELECT NULLIF(proof #> '{verification}', 'null'::jsonb)
              FROM check_attempts WHERE attempt_id = $1",
         )
         .bind(&finding.check_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::NotFound)?
-        .map(|Json(explanation)| explanation);
+        .and_then(|Json(review)| {
+            if finding.subject_kind == "context_use" {
+                finding_explanation::from_review(review)
+            } else {
+                review.publication
+            }
+        });
         let review = finding_explanation::readable(&mut tx, &finding, publication).await?;
         tx.commit().await?;
         Ok((finding, current, review))

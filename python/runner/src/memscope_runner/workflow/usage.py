@@ -12,6 +12,28 @@ _BATCH_SIZE = 8
 _COALESCE_SECONDS = 3
 
 
+def _publish_violation(decision: Row) -> Row:
+    """Share the independent reasons for a violated Memory Usage check."""
+    reason = next(
+        (
+            text(record(item)["basis"])
+            for item in map(record, items(decision["decisions"]))
+            if item["holds"] is False
+        ),
+        None,
+    )
+    if reason is None:
+        return decision
+    return {
+        **decision,
+        "publication": {
+            "reason": reason,
+            "write_excerpt": None,
+            "source_excerpt": None,
+        },
+    }
+
+
 class UsageReview:
     """Drain only pending context checks admitted by Core for this approval."""
 
@@ -90,7 +112,7 @@ class UsageReview:
             result = settle(
                 WORKER,
                 job,
-                decision,
+                _publish_violation(decision),
                 self.root / f"usage-result-{job}.json",
                 database=self.owner.database,
             )

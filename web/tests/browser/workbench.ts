@@ -72,10 +72,8 @@ export async function enableChangeNotice(page: Page) {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
         if (url === "/v1/updates") {
-          window.addEventListener(
-            "journal-commit",
-            () => this.dispatchEvent(new Event("changed")),
-            { once: true },
+          window.addEventListener("journal-commit", () =>
+            this.dispatchEvent(new Event("changed")),
           );
         }
       }

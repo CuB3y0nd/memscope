@@ -1,5 +1,6 @@
 //! Validate explicitly published explanations against the original direct evidence.
 
+use memscope_protocol::check::review::VerifiedCheck;
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::{
     ConversationHighlight, Finding, FindingEvidence, FindingExcerpt, FindingExplanation,
@@ -39,11 +40,37 @@ pub(super) fn matches(explanation: &FindingExplanation, input: &WriteEvidence) -
         })
 }
 
-/// Approved publication and the immutable text it still resolves to.
+/// Use an explicit publication, or retain the first failed reviewer's public basis.
+pub(crate) fn from_review(review: VerifiedCheck) -> Option<FindingExplanation> {
+    let VerifiedCheck {
+        publication,
+        decisions,
+        ..
+    } = review;
+    publication.or_else(|| {
+        let decision = decisions
+            .iter()
+            .find(|decision| decision.holds == Some(false))?;
+        Some(FindingExplanation {
+            reason: decision.basis.clone(),
+            write_excerpt: None,
+            source_excerpt: None,
+        })
+    })
+}
+
+/// Accept a reason without pretending it identifies a write or source excerpt.
+pub(crate) fn matches_usage(explanation: &FindingExplanation) -> bool {
+    valid_text(&explanation.reason, MAX_REASON_BYTES)
+        && explanation.write_excerpt.is_none()
+        && explanation.source_excerpt.is_none()
+}
+
+/// Approved publication and any write evidence behind its optional excerpts.
 pub(crate) struct ReviewEvidence {
     /// The exact text approved for publication by the reviewer.
     pub(crate) explanation: FindingExplanation,
-    input: WriteEvidence,
+    input: Option<WriteEvidence>,
 }
 
 /// Locate an exact user passage. Labels on another input (including a date
@@ -61,19 +88,21 @@ pub(super) fn source_turn<'a>(
 impl ReviewEvidence {
     /// Exact user message and approved selection, if the review located one.
     pub(crate) fn source_message(&self) -> Option<(&EventRef, &str, &str)> {
+        let input = self.input.as_ref()?;
         let excerpt = self.explanation.source_excerpt.as_ref()?;
-        let message = source_turn(&self.input, &self.explanation)?;
-        Some((&self.input.extraction, message, &excerpt.text))
+        let message = source_turn(input, &self.explanation)?;
+        Some((&input.extraction, message, &excerpt.text))
     }
 
-    /// Build the small comparison included in the Finding detail response.
-    pub(crate) fn excerpts(self) -> FindingEvidence {
+    /// Build the small write comparison when this Finding has one.
+    pub(crate) fn excerpts(self) -> Option<FindingEvidence> {
+        let input = self.input?;
         let selected = self
             .explanation
             .source_excerpt
             .as_ref()
             .and_then(|excerpt| {
-                let body = self.input.conversation(excerpt.slot)?;
+                let body = input.conversation(excerpt.slot)?;
                 let start = body.find(&excerpt.text)?;
                 Some((body, start, excerpt.text.as_str()))
             });
@@ -88,8 +117,8 @@ impl ReviewEvidence {
             .explanation
             .write_excerpt
             .as_deref()
-            .and_then(|text| quote(&self.input.claim, text, EXCERPT_CONTEXT));
-        FindingEvidence {
+            .and_then(|text| quote(&input.claim, text, EXCERPT_CONTEXT));
+        Some(FindingEvidence {
             source,
             memory,
             conversation: selected.map(|(body, start, text)| ConversationHighlight {
@@ -101,8 +130,8 @@ impl ReviewEvidence {
                 start: body[..start].encode_utf16().count(),
                 text: text.into(),
             }),
-            extraction: self.input.extraction,
-        }
+            extraction: input.extraction,
+        })
     }
 }
 
@@ -168,10 +197,19 @@ pub(crate) async fn readable(
     let Some(explanation) = explanation else {
         return Ok(None);
     };
+    if finding.subject_kind == "context_use" {
+        return Ok(matches_usage(&explanation).then_some(ReviewEvidence {
+            explanation,
+            input: None,
+        }));
+    }
     let input = extraction::for_write(tx, &finding.subject, finding.through.get()).await?;
     Ok(input
         .filter(|input| matches(&explanation, input))
-        .map(|input| ReviewEvidence { explanation, input }))
+        .map(|input| ReviewEvidence {
+            explanation,
+            input: Some(input),
+        }))
 }
 
 #[cfg(test)]

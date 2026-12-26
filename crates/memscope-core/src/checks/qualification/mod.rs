@@ -338,6 +338,11 @@ impl<'a> QualifiedCheck<'a> {
         }
     }
 
+    /// Confirm a qualified live memory-use review without write excerpts.
+    pub(super) fn usage(&self) -> bool {
+        matches!(&self.evidence, Evidence::Usage(_))
+    }
+
     /// Pending bounded questions in independently verifiable order.
     pub(super) fn requests(&self) -> &[SemanticRequest] {
         match &self.assessment {

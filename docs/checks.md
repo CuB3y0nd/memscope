@@ -149,8 +149,10 @@ An observation date can resolve a relative reference in the source.
 It cannot establish the date of an event mentioned without a time link.
 An enrolled Memory Usage check drains up to eight pending model requests with
 the same blind semantic-review protocol. Each original job retains its own
-subject and result. No write-repair investigation starts from this context
-check.
+subject and result. A violation publishes the first failed review basis as its
+Finding explanation without write or source excerpts. Older results use that
+stored basis when no explicit publication exists. No write-repair investigation
+starts from this context check.
 
 A reviewer accepts inferences supported at the precision the write
 claims. A violation needs two unambiguous excerpts that support different

@@ -253,8 +253,9 @@ An extraction shows the memories written by that operation. A write shows its ow
 
 Each Finding opens one investigation page. The opening explanation describes the
 confirmed discrepancy and links to the approved question and result. A memory
-write pairs the published source with the actual stored wording. The **Memory
-Trace** follows qualified observations at the check's boundary.
+write pairs the published source with the actual stored wording. A Memory Usage
+result pairs the current request with the memory fragments submitted to the
+model. The **Memory Trace** follows qualified observations at the check's boundary.
 Verified use points to the actual model request at its own evidence boundary.
 The Analyst hypothesis follows the explanation. Its proposal and citations are
 available on demand.
