@@ -49,7 +49,7 @@ class FollowUp(BaseModel, extra="forbid", strict=True):
 
 
 class Scenario(BaseModel, extra="forbid", strict=True):
-    """Only conversation inputs and an optional one-turn extraction control."""
+    """Only conversation inputs and optional exact-turn extraction controls."""
 
     title: NonBlank
     description: NonBlank
@@ -87,11 +87,9 @@ class Scenario(BaseModel, extra="forbid", strict=True):
         controls = [
             turn for turn in turns if turn.controlled_memory is not None
         ]
-        if len(controls) > 1 or any(
-            updates.count(turn.text) != 1 for turn in controls
-        ):
+        if any(updates.count(turn.text) != 1 for turn in controls):
             raise ValueError(
-                "Bind at most one extraction control to a unique user turn"
+                "Bind each extraction control to a unique user turn"
             )
         if any(len(turn.encode()) > 16384 for turn in updates) or any(
             len((turn.controlled_memory or "").encode()) > 4096

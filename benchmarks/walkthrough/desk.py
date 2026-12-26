@@ -2,7 +2,7 @@
 
 import json
 import secrets
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +18,7 @@ from memscope_runner.fields import items, record, text
 from memscope_runner.worker import read
 
 from benchmarks.runner.image import ROOT
-from benchmarks.walkthrough.retry import Retry
+from benchmarks.walkthrough.retry import RecallRetry, Retry
 from benchmarks.walkthrough.traffic import sources
 
 _ASSETS = {
@@ -76,10 +76,13 @@ class Desk:
         self.protect_replies = False
         self._state = "idle"
         self._review_finished = False
-        self._eligible: dict[str, Retry] = {}
+        self._eligible: dict[str, Retry | RecallRetry] = {}
         self._retry_states: dict[str, dict[str, str]] = {}
         self._retry_prompts: dict[str, str] = {}
-        self.retries: SimpleQueue[tuple[str, Retry]] = SimpleQueue()
+        self._usage_findings: dict[str, tuple[str, ...]] = {}
+        self.retries: SimpleQueue[tuple[str, Retry | RecallRetry]] = (
+            SimpleQueue()
+        )
         self._sources = sources()
 
     def select(self, name: str, *, protect_replies: bool) -> bool:
@@ -93,12 +96,31 @@ class Desk:
             self.ready.set()
             return True
 
-    def register_retries(self, entries: dict[str, Retry]) -> None:
-        """Publish only held read-only questions on verified independent copies."""
+    def register_retries(
+        self, entries: Mapping[str, Retry | RecallRetry]
+    ) -> None:
+        """Publish read-only questions with an isolated, finding-bound retry."""
         with self._lock:
             self._eligible.update(entries)
-            for request in entries:
-                self._retry_states[request] = {"state": "available"}
+            for request, retry in entries.items():
+                self._retry_states[request] = {
+                    "state": "available",
+                    "action": retry.action,
+                }
+                if isinstance(retry, RecallRetry):
+                    self._usage_findings[request] = (
+                        "/findings?"
+                        + urlencode(
+                            {
+                                "finding": "/".join(
+                                    (
+                                        retry.finding["id"],
+                                        retry.finding["revision"],
+                                    )
+                                )
+                            }
+                        ),
+                    )
 
     def finish_review(self) -> None:
         """Let an inactive page stop polling once no more offers can arrive."""
@@ -110,19 +132,27 @@ class Desk:
         with self._lock:
             if (retry := self._eligible.pop(request, None)) is None:
                 return False
-            self._retry_states[request] = {"state": "running"}
+            self._retry_states[request] = {
+                "state": "running",
+                "action": retry.action,
+            }
             self._retry_prompts[request] = text(retry.frame["question"])
             self.retries.put((request, retry))
             return True
 
     def finish_retry(self, request: str, answer: str | None) -> None:
         """Expose a render-safe reply or a failed isolated attempt."""
-        result = (
-            {"state": "complete", "html": render_answer(answer)}
-            if answer is not None
-            else {"state": "failed"}
-        )
         with self._lock:
+            action = self._retry_states[request]["action"]
+            result = (
+                {
+                    "state": "complete",
+                    "html": render_answer(answer),
+                    "action": action,
+                }
+                if answer is not None
+                else {"state": "failed", "action": action}
+            )
             self._retry_states[request] = result
 
     def finish(
@@ -142,6 +172,7 @@ class Desk:
             state, name = self._state, self.name
             replies = dict(self._retry_states)
             retry_prompts = tuple(self._retry_prompts.items())
+            usage_findings = tuple(self._usage_findings.items())
             review_finished = self._review_finished
         result: dict[str, object] = {
             "workbench": self.workbench,
@@ -185,15 +216,40 @@ class Desk:
                                     self.directory, request
                                 ),
                                 "retry": replies.get(request, {}).get("state"),
+                                **(
+                                    {"retry_action": replies[request]["action"]}
+                                    if replies.get(request, {}).get("action")
+                                    not in (None, "Retry question")
+                                    else {}
+                                ),
                             }
                         )
                     else:
                         turns.append({"role": role, "text": body})
+        for request, findings in usage_findings:
+            turns.append(
+                {
+                    "role": "usage_repair",
+                    "id": request,
+                    "reason": "out_of_scope_recall",
+                    "findings": findings,
+                    "retry": replies[request]["state"],
+                    "retry_action": replies[request]["action"],
+                }
+            )
         for request, prompt in retry_prompts:
             turns.extend(
                 (
                     {"role": "user", "text": prompt, "retry_of": request},
-                    {"role": "retry_reply", "id": request, **replies[request]},
+                    {
+                        "role": "retry_reply",
+                        "id": request,
+                        **{
+                            key: value
+                            for key, value in replies[request].items()
+                            if key != "action" or value != "Retry question"
+                        },
+                    },
                 )
             )
         result["turns"] = turns

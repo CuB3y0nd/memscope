@@ -53,34 +53,48 @@ async function requestRetry(request, button) {
 function renderHeld(item, turn, workbench) {
   const state = turn.retry ?? "held";
   if (item.dataset.retryState === state) return;
-  const paused = state === "held" || state === "available";
-  const newPause = paused && !item.dataset.retryState;
+  const usage = turn.role === "usage_repair";
+  const paused = !usage && (state === "held" || state === "available");
+  const newFinding = !item.dataset.retryState;
   item.dataset.retryState = state;
   item.className = "held";
   const note = document.createElement("div");
   note.className = "reply-note";
   note.dataset.paused = String(paused);
-  if (paused) {
+  note.dataset.usage = String(usage);
+  if (paused || usage) {
     note.append(byId("reply-alert-icon").content.cloneNode(true));
   }
   const announcement = document.createElement("div");
-  announcement.setAttribute("role", newPause ? "alert" : "status");
+  announcement.setAttribute("role", newFinding ? "alert" : "status");
   const title = document.createElement("strong");
-  title.textContent = {
-    held: "Reply paused",
-    available: "Reply paused",
-    running: "Retry requested",
-    complete: "Retried",
-    failed: "Retry failed",
-  }[state];
+  title.textContent = usage
+    ? {
+        available: "Memory usage finding",
+        running: "Repairing recall",
+        complete: "Recall repaired",
+        failed: "Recall repair failed",
+      }[state]
+    : {
+        held: "Reply paused",
+        available: "Reply paused",
+        running: "Retry requested",
+        complete: "Retried",
+        failed: "Retry failed",
+      }[state];
   announcement.append(title);
-  if (paused) {
+  if (paused || usage) {
     const reason = document.createElement("p");
-    reason.textContent = {
-      memory_review_pending: "This reply would use a memory flagged for review.",
-      memory_review_waiting: "The memory needed for this reply hasn’t passed review yet.",
-      memory_review_unavailable: "We couldn’t verify the information needed to answer.",
-    }[turn.reason];
+    reason.textContent = usage
+      ? "The reply used a correct but out-of-scope South memory. Repair only the recall depth on an isolated copy; stored memories stay unchanged."
+      : {
+          memory_review_pending:
+            "This reply would use a memory flagged for review.",
+          memory_review_waiting:
+            "The memory needed for this reply hasn’t passed review yet.",
+          memory_review_unavailable:
+            "We couldn’t verify the information needed to answer.",
+        }[turn.reason];
     announcement.append(reason);
   }
   note.append(announcement);
@@ -101,7 +115,7 @@ function renderHeld(item, turn, workbench) {
     const button = document.createElement("button");
     button.className = "reply-retry";
     button.type = "button";
-    button.textContent = "Retry question";
+    button.textContent = turn.retry_action ?? "Retry question";
     button.addEventListener("click", () => requestRetry(turn.id, button));
     item.append(button);
   }
@@ -162,7 +176,7 @@ function show(data) {
   for (const turn of data.turns.slice(log.childElementCount)) {
     const item = document.createElement("li");
     item.className = turn.role === "user" ? "operator" : "answer";
-    if (turn.role === "held") {
+    if (turn.role === "held" || turn.role === "usage_repair") {
       item.id = "hold-" + turn.id;
       renderHeld(item, turn, data.workbench);
     } else if (turn.role === "retry_reply") {
@@ -182,7 +196,7 @@ function show(data) {
     log.append(item);
   }
   for (const turn of data.turns) {
-    if (turn.role === "held") {
+    if (turn.role === "held" || turn.role === "usage_repair") {
       renderHeld(byId("hold-" + turn.id), turn, data.workbench);
     } else if (turn.role === "retry_reply") {
       renderRetryReply(byId("retry-" + turn.id), turn);
@@ -215,8 +229,8 @@ async function refresh() {
       data.state !== "running" &&
       !data.turns?.some(
         (turn) =>
-          turn.role === "held" &&
-          turn.reason === "memory_review_pending" &&
+          ((turn.role === "held" && turn.reason === "memory_review_pending") ||
+            turn.role === "usage_repair") &&
           (turn.retry
             ? ["available", "running"].includes(turn.retry)
             : !data.review_finished),

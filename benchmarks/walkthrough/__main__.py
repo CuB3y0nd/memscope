@@ -28,7 +28,10 @@ from benchmarks.repair.workload import approve_preset
 from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.desk import Desk, serve
-from benchmarks.walkthrough.retry import available_retries
+from benchmarks.walkthrough.retry import (
+    available_retries,
+    available_usage_retries,
+)
 from benchmarks.walkthrough.traffic import replay_timeout
 
 
@@ -121,7 +124,7 @@ def _launch(
     owner.connect()
     _enable(owner)
     memory_usage = (
-        desk.name.startswith("scope-recall-") and not desk.protect_replies
+        desk.name == "scope-recall-combined" and not desk.protect_replies
     )
     with owner.owner():
         approval = approve_preset(
@@ -160,6 +163,8 @@ def _launch(
         finally:
             cancel.set()
             finished.set()
+    if memory_usage:
+        desk.register_retries(available_usage_retries(owner, root))
 
     def publish(finding: Row, repair: Path) -> None:
         if desk.protect_replies:

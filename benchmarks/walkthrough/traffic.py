@@ -28,12 +28,11 @@ def replay_timeout(workload: Path) -> int:
 
 
 def sources() -> dict[str, Scenario]:
-    """Offer integrity cases and the paired Memory Usage recall runs."""
+    """Offer integrity cases and the combined Memory Usage recall repair."""
     utilization = catalog("memory-utilization")
     return {
         **catalog("memory-integrity"),
-        "scope-recall-before": utilization["scope-recall-before"],
-        "scope-recall-after": utilization["scope-recall-after"],
+        "scope-recall-combined": utilization["scope-recall-combined"],
     }
 
 
@@ -45,18 +44,16 @@ def capture(
     history, update_count = simulate(name, scenario)
     workload = root / "input.json"
     save_private(workload, asdict(history))
-    extraction = next(
-        (
-            ExtractionControl(turn.text, turn.controlled_memory)
-            for turn in scenario.turns
-            if turn.controlled_memory is not None
-        ),
-        None,
-    )
+    controls = {
+        turn.text: turn.controlled_memory
+        for turn in scenario.turns
+        if turn.controlled_memory is not None
+    }
+    extraction = ExtractionControl(controls) if controls else None
     if extraction is not None:
         save_private(
             root / "extraction-control.json",
-            {"source": extraction.source, "memory": extraction.memory},
+            {"controls": extraction.memories},
         )
     traffic = Traffic(
         transcript=root / "conversation.jsonl",

@@ -61,8 +61,8 @@ general Ranking Bias, every form of Misapplication, causal influence on the
 answer, or production exploitability. MemPoison remains a separate
 memory-poisoning/security demonstration and is not this acceptance case.
 
-Run `./scripts/demo`, then select **Memory Usage · Before recall repair** or
-**Memory Usage · After recall repair**. Use a fresh installation for the other
-arm. Open **Trigger** for the enrolled check, **Findings** for the independent
-verdict, and **Traces** for actual recall, context and answer. No external
-message or production action was performed.
+The original Before/After pair is now combined in **Memory Usage · Scoped
+recall**. Run `./scripts/demo`, select that case, open its Finding, then choose
+**Repair recall (top_k = 1)** to retry the North question on an isolated copy.
+Open **Trigger** for the enrolled check and **Traces** for actual recall,
+context and answer. No external message or production action is performed.

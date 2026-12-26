@@ -104,7 +104,10 @@ class Storage:
                     raise RuntimeError(
                         "Docker still reports resources for this demo"
                     )
-            marker.unlink(missing_ok=True)
+            if marker.is_dir():
+                marker.rmdir()
+            else:
+                marker.unlink(missing_ok=True)
         except OSError, RuntimeError, subprocess.SubprocessError:
             logging.exception("Could not clean up demo storage for %s", project)
             print(
@@ -117,6 +120,11 @@ class Storage:
         """Reclaim recorded projects whose owner no longer holds their lease."""
         for marker in registry.iterdir():
             if not _PROJECT.fullmatch(marker.name):
+                continue
+            if marker.is_dir():
+                with NamedTemporaryFile(dir=registry) as lease:
+                    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self._dispose(marker, lease.fileno())
                 continue
             try:
                 with marker.open("rb") as lease:

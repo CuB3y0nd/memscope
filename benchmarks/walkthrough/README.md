@@ -101,21 +101,23 @@ edit an existing production memory or authorize an external action. See the
 
 ### Memory Usage scope recall and repair
 
-**Memory Usage · Before recall repair** and **Memory Usage · After recall
-repair** store the same two correct facts: North and South have different
-approval owners. Both ask for the North owner. Before uses `top_k = 3`, allowing
-the correct but out-of-scope South rule into the model request. After changes
-only the follow-up to `top_k = 1`, keeping the South memory intact while
-excluding it from this task.
+**Memory Usage · Scoped recall** stores two correct facts: North and South have
+different approval owners. Its North question uses `top_k = 3`, allowing the
+correct but out-of-scope South rule into the model request.
 
-With response protection off, these scenarios enroll the continuous **Memory
+With response protection off, this scenario enrolls the continuous **Memory
 Usage** check. Independent review sees the current question, ordered native
 recall and which recalled slots actually entered the model request. The broad
-recall should produce a scope-mismatch Finding; the narrowed recall should
-satisfy the same check. Open **Findings** for the context verdict and **Traces**
-for the actual recall, submitted context and answer. The answer alone does not
-establish retrieval quality or causal influence. This pair does not cover every
-Memory Usage failure type.
+recall should produce a scope-mismatch Finding beneath the original answer.
+Open **View finding** for the context verdict or **Traces** for the actual
+recall and submitted context.
+
+**Repair recall (top_k = 1)** then retries the same question from an isolated
+copy of the exact original checkpoint. Only native recall depth changes; both
+stored memories remain intact. The narrowed recall should exclude South and
+return the North owner. The original and repaired answers can both be correct:
+the answer alone does not establish retrieval quality or causal influence. This
+case does not cover every Memory Usage failure type.
 
 ## Protect replies
 

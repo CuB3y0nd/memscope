@@ -11,9 +11,33 @@ use tokio::time;
 use uuid::Uuid;
 
 use super::AnalystRuntime;
-use super::container::{MEMORY_BYTES, RELAY_TARGET, validate_relay};
+use super::container::{MEMORY_BYTES, RELAY_TARGET, same_mount_source, validate_relay};
 
 const IMAGE_ID: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+#[test]
+fn accepts_only_the_current_wsl_guests_unc_mount_source() {
+    let source = Path::new("/tmp/memscope/provider.sock");
+    assert!(same_mount_source(
+        source,
+        "/tmp/memscope/provider.sock",
+        None
+    ));
+    for prefix in ["\\\\wsl.localhost\\", "\\\\wsl$\\"] {
+        let reported = format!(r"{prefix}kali-linux\tmp\memscope\provider.sock");
+        assert!(same_mount_source(source, &reported, Some("kali-linux")));
+    }
+    assert!(!same_mount_source(
+        source,
+        r"\\wsl.localhost\ubuntu\tmp\memscope\provider.sock",
+        Some("kali-linux")
+    ));
+    assert!(!same_mount_source(
+        source,
+        r"\\wsl.localhost\kali-linux\tmp\other\provider.sock",
+        Some("kali-linux")
+    ));
+}
 
 /// Build an isolated fake Docker command that records lifecycle calls.
 fn fake_docker(directory: &Path, relay: &Path) -> std::ffi::OsString {

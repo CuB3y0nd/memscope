@@ -48,6 +48,20 @@ pub(super) fn validate_relay(path: &Path) -> Result<std::path::PathBuf, AnalystR
     Ok(path)
 }
 
+/// Match a Linux bind source with Docker Desktop's UNC spelling for this WSL guest.
+pub(super) fn same_mount_source(source: &Path, reported: &str, distro: Option<&str>) -> bool {
+    let expected = source.to_string_lossy();
+    if reported == expected {
+        return true;
+    }
+    let Some(distro) = distro.filter(|name| !name.is_empty()) else {
+        return false;
+    };
+    let path = expected.replace('/', "\\");
+    reported == format!("\\\\wsl.localhost\\{distro}{path}")
+        || reported == format!("\\\\wsl$\\{distro}{path}")
+}
+
 /// Create a named container with explicit runtime restrictions and no host environment inheritance.
 pub(super) async fn create(
     docker: &OsStr,
@@ -164,11 +178,14 @@ pub(super) async fn verify(
     let host = &container["HostConfig"];
     let config = &container["Config"];
     let mounts = container["Mounts"].as_array();
+    let distro = std::env::var("WSL_DISTRO_NAME").ok();
     let only_expected_mounts = mounts.is_some_and(|mounts| {
         let bound = |source: &Path, target: &str| {
             mounts.iter().any(|mount| {
                 mount["Type"] == "bind"
-                    && mount["Source"] == source.to_string_lossy().as_ref()
+                    && mount["Source"].as_str().is_some_and(|reported| {
+                        same_mount_source(source, reported, distro.as_deref())
+                    })
                     && mount["Destination"] == target
                     && mount["RW"] == false
             })

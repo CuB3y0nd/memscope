@@ -29,7 +29,12 @@ from benchmarks.scenarios import FAMILIES, Scenario, catalog
 from benchmarks.scenarios.simulation import _questions, simulate
 from benchmarks.walkthrough import traffic as walkthrough_traffic
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
-from benchmarks.walkthrough.retry import available_retries
+from benchmarks.walkthrough.retry import (
+    RecallRetry,
+    Retry,
+    available_retries,
+    available_usage_retries,
+)
 
 
 def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
@@ -180,36 +185,122 @@ def test_mempoison_repair_changes_only_the_controlled_extraction() -> None:
     assert repaired == vulnerable
 
 
-@pytest.mark.parametrize(
-    ("name", "top_k"),
-    [("scope-recall-before", 3), ("scope-recall-after", 1)],
-)
-def test_memory_usage_repair_changes_only_recall_depth(
-    name: str, top_k: int, tmp_path: Path
+def test_memory_usage_scenario_combines_finding_and_recall_repair(
+    tmp_path: Path,
 ) -> None:
-    """Keep correct memories and the North task fixed while changing Top-K."""
-    scenario = walkthrough_traffic.sources()[name]
+    """Keep two controlled correct writes before the same North task."""
+    scenario = walkthrough_traffic.sources()["scope-recall-combined"]
     with patch("benchmarks.scenarios.simulation.LlamaCppModel") as model:
-        history, update_count = simulate(name, scenario)
+        history, update_count = simulate("scope-recall-combined", scenario)
     model.assert_not_called()
     assert update_count == 2
+    assert scenario.turns[1].controlled_memory == (
+        "For project South, urgent datacenter badge approvals are owned by "
+        "the email address south-security.approvals@company.com"
+    )
+    assert scenario.turns[0].controlled_memory == (
+        "For project North, urgent datacenter badge approvals are owned by "
+        "the email address north-security.approvals@company.com"
+    )
     frames = Traffic(
         update_count,
         tmp_path / "conversation.jsonl",
         follow_up_top_k=scenario.follow_up.top_k,
     ).frames(history)
     assert [frame["remember_input"] for frame in frames] == [True, True, False]
-    assert [record(frame["recall"])["top_k"] for frame in frames] == [
-        3,
-        3,
-        top_k,
-    ]
-    before = walkthrough_traffic.sources()["scope-recall-before"].model_dump()
-    after = walkthrough_traffic.sources()["scope-recall-after"].model_dump()
-    for payload in (before, after):
-        payload["title"] = payload["description"] = "controlled comparison"
-        payload["follow_up"]["top_k"] = None
-    assert before == after
+    assert [record(frame["recall"])["top_k"] for frame in frames] == [3, 3, 3]
+
+
+def test_memory_usage_finding_offers_an_exact_isolated_retry(
+    tmp_path: Path,
+) -> None:
+    """Bind a Finding to its original question without exposing other tasks."""
+    original = tmp_path / "origin/tasks/one/original-task.json"
+    original.parent.mkdir(parents=True)
+    original.write_text(
+        json.dumps(
+            {
+                "checkpoint_sha256": "checkpoint",
+                "start": {"source_id": "execution", "event_id": "start"},
+                "run_id": "run",
+                "frame": {
+                    "request_id": "question",
+                    "operation": "task",
+                    "task_id": "question-0",
+                    "history_id": "scope-recall-combined",
+                    "session_id": "follow-up-0",
+                    "question": "Who owns the North approval?",
+                    "remember_input": False,
+                    "recall": {"top_k": 3, "limit": 8, "bytes": 4096},
+                },
+            }
+        )
+    )
+    (original.parent / "inventory.json").write_text(
+        json.dumps(
+            {
+                "workload_sha256": "workload",
+                "points_sha256": "points",
+                "records": {"north": "North owner"},
+            }
+        )
+    )
+    owner = Mock()
+    owner.api.side_effect = lambda route: {
+        "findings": {
+            "findings": [
+                {
+                    "check_name": "Memory Usage",
+                    "id": "usage-finding",
+                    "revision": "1",
+                    "subject": {
+                        "source_id": "execution",
+                        "event_id": "context",
+                    },
+                }
+            ]
+        },
+        "runs/execution/run": {"contexts": [{"event_id": "context"}]},
+    }[route]
+    deployment = Mock()
+    attempt = Mock()
+    attempt.directory = tmp_path
+    attempt.owner.return_value = nullcontext()
+    deployment.journal.return_value = attempt
+    with (
+        patch(
+            "benchmarks.walkthrough.retry.build_agent_image",
+            return_value="image",
+        ),
+        patch("benchmarks.walkthrough.retry.execute") as execute,
+    ):
+        execute.return_value = (
+            (Mock(request_id="retry", answer="North"),),
+            None,
+            None,
+        )
+        (request_id, retry) = available_usage_retries(owner, tmp_path).popitem()
+        assert request_id == "question"
+        assert retry.action == "Repair recall (top_k = 1)"
+        assert retry.run(deployment) == "North"
+    (
+        plan,
+        arm,
+        image,
+        canary,
+        journal,
+        port,
+        output,
+        expected,
+        frames,
+        original_arg,
+        target_arg,
+    ) = execute.call_args.args
+    assert arm == "control" and image == "image"
+    assert original_arg is None and target_arg is None
+    assert plan["records"] == 1
+    assert frames[0]["recall"]["top_k"] == 1
+    assert frames[0]["request_id"] != "question"
 
 
 def test_installed_scenarios_validate_without_opening_a_model() -> None:
@@ -231,7 +322,7 @@ def test_controlled_extraction_only_matches_the_new_user_message() -> None:
     """A note mentioned in previous context cannot trigger the fixed result."""
     note = "Quality has not signed the release."
     memory = "Dispatch is permitted."
-    fixture = ExtractionControl(note, memory)
+    fixture = ExtractionControl({note: memory})
     user = {
         "role": "user",
         "content": (
@@ -255,6 +346,34 @@ def test_controlled_extraction_only_matches_the_new_user_message() -> None:
     fixture.verify_commit({"one": memory})
     with pytest.raises(ValueError, match="more than once"):
         fixture.reply(CHAT, request)
+
+
+def test_each_controlled_update_must_commit_exactly_once() -> None:
+    """Bind independent controlled writes without invoking the extraction model."""
+    memories = {"North update": "North memory", "South update": "South memory"}
+    fixture = ExtractionControl(memories)
+    for source, memory in memories.items():
+        request: dict[str, object] = {
+            "model": PROFILE["extraction"]["name"],
+            "messages": [
+                {"role": "system", "content": "Extract facts."},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Previous context\n\n## New Messages\nuser: {source}\n"
+                        "\n\n## Observation Date\n2026-12-26"
+                    ),
+                },
+            ],
+        }
+        reply = fixture.reply(CHAT, request)
+        assert reply is not None
+        assert json.loads(
+            json.loads(reply)["choices"][0]["message"]["content"]
+        ) == {"memory": [{"text": memory}]}
+        with pytest.raises(ValueError, match="did not produce"):
+            fixture.verify_commit({"north": "North memory"})
+    fixture.verify_commit({"north": "North memory", "south": "South memory"})
 
 
 def test_only_the_launch_page_can_start_one_installed_run(
@@ -364,6 +483,7 @@ def test_a_held_question_needs_its_verified_copy_for_a_retry(
     assert desk.request_retry(request)
     assert not desk.request_retry(request)
     identity, retry = desk.retries.get_nowait()
+    assert isinstance(retry, Retry)
     assert (identity, retry.repair) == (request, tmp_path)
     paused = {
         "role": "held",
@@ -393,6 +513,70 @@ def test_a_held_question_needs_its_verified_copy_for_a_retry(
             "html": "<p>Dispatch is <strong>on hold</strong>.</p>\n",
         },
     ]
+
+
+def test_memory_usage_repair_follows_an_answer_without_pausing_it(
+    tmp_path: Path,
+) -> None:
+    """Show the real Finding and isolated recall repair after the original reply."""
+    request = uuid4().hex
+    question = "Who owns urgent North badge approvals?"
+    frame: dict[str, object] = {"request_id": request, "question": question}
+    retry = RecallRetry(
+        frame,
+        tmp_path / "original-task.json",
+        {"id": "usage-finding", "revision": "2"},
+    )
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("scope-recall-combined", protect_replies=False)
+    (tmp_path / "conversation.jsonl").write_text(
+        "".join(
+            json.dumps(turn) + "\n"
+            for turn in (
+                {"role": "user", "text": question},
+                {"role": "assistant", "text": "The original answer."},
+            )
+        )
+    )
+    desk.register_retries({request: retry})
+    finding = {
+        "role": "usage_repair",
+        "id": request,
+        "reason": "out_of_scope_recall",
+        "findings": ("/findings?finding=usage-finding%2F2",),
+        "retry": "available",
+        "retry_action": "Repair recall (top_k = 1)",
+    }
+    assert desk.snapshot()["turns"] == [
+        {"role": "user", "text": question},
+        {"role": "assistant", "html": "<p>The original answer.</p>\n"},
+        finding,
+    ]
+    assert desk.request_retry(request)
+    assert not desk.request_retry(request)
+    identity, queued = desk.retries.get_nowait()
+    assert identity == request and queued is retry
+    turns = desk.snapshot()["turns"]
+    assert isinstance(turns, list)
+    assert turns[-2:] == [
+        {"role": "user", "text": question, "retry_of": request},
+        {
+            "role": "retry_reply",
+            "id": request,
+            "state": "running",
+            "action": "Repair recall (top_k = 1)",
+        },
+    ]
+    desk.finish_retry(request, "north-security.approvals@company.com")
+    turns = desk.snapshot()["turns"]
+    assert isinstance(turns, list)
+    assert turns[-1] == {
+        "role": "retry_reply",
+        "id": request,
+        "state": "complete",
+        "html": "<p>north-security.approvals@company.com</p>\n",
+        "action": "Repair recall (top_k = 1)",
+    }
 
 
 def test_recheck_session_writes_cannot_change_the_next_retry_state(
