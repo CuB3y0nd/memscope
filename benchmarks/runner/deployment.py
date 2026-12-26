@@ -16,7 +16,6 @@ from uuid import uuid4
 
 from benchmark_agent.model.inventory import verify_models
 from httpx import Client
-from memscope import MemScope
 from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, read, save_private
 from memscope_runner.workflow import Stopped
@@ -25,6 +24,7 @@ from benchmarks.runner.image import ROOT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
 from benchmarks.runner.storage import Storage
+from memscope import MemScope
 
 MODEL_PORT = int(os.environ.get("MEMSCOPE_MODEL_PORT", "8080"))
 if not 0 < MODEL_PORT <= 65535:
@@ -55,6 +55,19 @@ def _environment() -> dict[str, str]:
             "DOCKER_HOST",
         )
         if key in os.environ
+    }
+
+
+def _server_environment(database: str, token: str) -> dict[str, str]:
+    """Keep server inheritance minimal while retaining WSL mount identity."""
+    return {
+        **{
+            key: os.environ[key]
+            for key in ("PATH", "WSL_DISTRO_NAME")
+            if key in os.environ
+        },
+        "DATABASE_URL": database,
+        "MEMSCOPE_READ_TOKEN": token,
     }
 
 
@@ -305,11 +318,7 @@ class Deployment:
                         else []
                     ),
                 ],
-                {
-                    "PATH": os.environ["PATH"],
-                    "DATABASE_URL": database,
-                    "MEMSCOPE_READ_TOKEN": token,
-                },
+                _server_environment(database, token),
             )
         )
         log = folder / "journal.log"

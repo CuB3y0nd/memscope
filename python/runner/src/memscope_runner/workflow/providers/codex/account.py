@@ -13,6 +13,7 @@ def account_environment() -> dict[str, str]:
             "CODEX_HOME",
             "XDG_RUNTIME_DIR",
             "DOCKER_HOST",
+            "WSL_DISTRO_NAME",
             "HTTPS_PROXY",
             "https_proxy",
             "MEMSCOPE_ANALYST_IMAGE",

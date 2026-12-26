@@ -1,6 +1,7 @@
 """Exercise the two untrusted inputs to a desktop simulation."""
 
 import json
+import os
 from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
@@ -272,6 +273,7 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
             "benchmarks.walkthrough.retry.build_agent_image",
             return_value="image",
         ),
+        patch("benchmarks.walkthrough.retry.MODEL_PORT", 18080),
         patch("benchmarks.walkthrough.retry.execute") as execute,
     ):
         execute.return_value = (
@@ -297,6 +299,7 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
         target_arg,
     ) = execute.call_args.args
     assert arm == "control" and image == "image"
+    assert port == 18080
     assert original_arg is None and target_arg is None
     assert plan["records"] == 1
     assert frames[0]["recall"]["top_k"] == 1
@@ -436,6 +439,18 @@ def test_transcript_only_shares_application_turns(tmp_path: Path) -> None:
         {"role": "assistant", "html": "<p><strong>answer</strong></p>\n"},
     ]
     assert "findings" not in result and "private" not in json.dumps(result)
+
+
+def test_analysis_failure_interrupts_a_completed_conversation(
+    tmp_path: Path,
+) -> None:
+    """Do not report success when the Analyst fails after the original reply."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("scope-recall-combined", protect_replies=False)
+    desk.finish()
+    desk.finish("interrupted")
+    desk.finish_review()
+    assert desk.snapshot()["state"] == "interrupted"
 
 
 def test_a_held_question_needs_its_verified_copy_for_a_retry(
@@ -638,6 +653,13 @@ def test_answer_markdown_renders_text_without_active_html_or_images() -> None:
     assert "<img " not in output
     assert 'href="javascript:' not in output
     assert "&lt;img" in output
+
+
+def test_journal_server_preserves_wsl_mount_identity() -> None:
+    """Let Core recognize Docker Desktop's UNC spelling for this WSL guest."""
+    with patch.dict(os.environ, {"WSL_DISTRO_NAME": "test-distro"}):
+        environment = deployment._server_environment("database", "read-token")
+    assert environment["WSL_DISTRO_NAME"] == "test-distro"
 
 
 def test_alternate_model_port_reaches_simulator_and_target(

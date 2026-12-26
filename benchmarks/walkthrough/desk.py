@@ -161,9 +161,11 @@ class Desk:
             "complete", "interrupted", "answer_limit"
         ] = "complete",
     ) -> None:
-        """The conversation finishes independently of any ongoing investigation."""
+        """Record completion, or a later analysis interruption, exactly once."""
         with self._lock:
-            if self._state == "running":
+            if self._state == "running" or (
+                outcome == "interrupted" and self._state == "complete"
+            ):
                 self._state = outcome
 
     def snapshot(self) -> dict[str, object]:

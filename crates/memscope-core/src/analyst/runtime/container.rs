@@ -225,33 +225,52 @@ pub(super) async fn verify(
         })
     });
     let tmpfs = &host["Tmpfs"];
-    Ok(container["Image"] == image
-        && config["User"] == "65532:65532"
-        && host["LogConfig"]["Type"] == "none"
-        && host["CgroupnsMode"] == "private"
-        && host["NetworkMode"] == "none"
-        && host["ReadonlyRootfs"] == true
-        && host["Privileged"] == false
-        && host["CapDrop"]
-            .as_array()
-            .is_some_and(|caps| caps.iter().any(|cap| cap == "ALL"))
-        && host["SecurityOpt"].as_array().is_some_and(|options| {
-            options
-                .iter()
-                .any(|option| option == "no-new-privileges:true")
-        })
-        && host["CpuPeriod"] == 100_000
-        && host["CpuQuota"] == 100_000
-        && host["Memory"] == MEMORY_BYTES
-        && host["MemorySwap"] == MEMORY_BYTES
-        && host["PidsLimit"] == 64
-        && host["UsernsMode"].as_str().unwrap_or("").is_empty()
-        && tmpfs["/state"].is_string()
-        && tmpfs["/work"].is_string()
-        && tmpfs["/tmp"].is_string()
-        && entrypoint_is_restricted
-        && only_expected_mounts
-        && environment_is_restricted)
+    let required = [
+        ("image", container["Image"] == image),
+        ("user", config["User"] == "65532:65532"),
+        ("log_driver", host["LogConfig"]["Type"] == "none"),
+        ("cgroupns", host["CgroupnsMode"] == "private"),
+        ("network", host["NetworkMode"] == "none"),
+        ("read_only", host["ReadonlyRootfs"] == true),
+        ("privileged", host["Privileged"] == false),
+        (
+            "capabilities",
+            host["CapDrop"]
+                .as_array()
+                .is_some_and(|caps| caps.iter().any(|cap| cap == "ALL")),
+        ),
+        (
+            "security_options",
+            host["SecurityOpt"].as_array().is_some_and(|options| {
+                options
+                    .iter()
+                    .any(|option| option == "no-new-privileges:true")
+            }),
+        ),
+        ("cpu_period", host["CpuPeriod"] == 100_000),
+        ("cpu_quota", host["CpuQuota"] == 100_000),
+        ("memory", host["Memory"] == MEMORY_BYTES),
+        ("memory_swap", host["MemorySwap"] == MEMORY_BYTES),
+        ("pids_limit", host["PidsLimit"] == 64),
+        (
+            "user_namespace",
+            host["UsernsMode"].as_str().unwrap_or("").is_empty(),
+        ),
+        ("state_tmpfs", tmpfs["/state"].is_string()),
+        ("work_tmpfs", tmpfs["/work"].is_string()),
+        ("tmp_tmpfs", tmpfs["/tmp"].is_string()),
+        ("entrypoint", entrypoint_is_restricted),
+        ("mounts", only_expected_mounts),
+        ("environment", environment_is_restricted),
+    ];
+    let mismatches = required
+        .iter()
+        .filter_map(|(name, valid)| (!valid).then_some(*name))
+        .collect::<Vec<_>>();
+    if !mismatches.is_empty() {
+        eprintln!("Analyst isolation mismatch: {}", mismatches.join(", "));
+    }
+    Ok(mismatches.is_empty())
 }
 
 /// Attach to the already-created container while preserving separate App Server stdout.

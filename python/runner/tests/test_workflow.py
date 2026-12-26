@@ -1,6 +1,7 @@
 """Protect review boundaries, anonymous answer binding and source positions."""
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
@@ -10,6 +11,8 @@ import pytest
 from memscope_runner.fields import items, record
 from memscope_runner.workflow import Row, Stopped, coordinator, subscription
 from memscope_runner.workflow.planning import Plan, investigate
+from memscope_runner.workflow.providers.codex import account as codex_account
+from memscope_runner.workflow.providers.kimi import runtime as kimi_runtime
 from memscope_runner.workflow.review import assess
 from memscope_runner.workflow.screening import (
     PendingWrite,
@@ -894,3 +897,15 @@ def test_saved_kimi_profile_controls_provider_and_receipt(
     assert reservation["provider"] == "kimi"
     assert reservation["model"] == "kimi-code/k3.1-pro"
     assert worker.call_args_list[-1].args[1] == "usage"
+
+
+@pytest.mark.parametrize(
+    "account_environment",
+    [codex_account.account_environment, kimi_runtime.account_environment],
+)
+def test_provider_worker_preserves_wsl_mount_identity(
+    account_environment: Callable[[], dict[str, str]],
+) -> None:
+    """Pass the active WSL guest through the scrubbed worker environment."""
+    with patch.dict(os.environ, {"WSL_DISTRO_NAME": "test-distro"}):
+        assert account_environment()["WSL_DISTRO_NAME"] == "test-distro"

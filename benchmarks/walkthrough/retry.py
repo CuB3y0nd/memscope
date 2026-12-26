@@ -3,19 +3,16 @@
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
 from uuid import uuid4
 
-from benchmark_agent.profile import model_url
 from memscope_runner.fields import items, record, text
 from memscope_runner.repair import stopped_target
 from memscope_runner.worker import read, save_private
 from memscope_runner.workflow import Owner
 
 from benchmarks.repair.comparison.execution import AppliedTarget, execute
-from benchmarks.runner.deployment import Deployment
+from benchmarks.runner.deployment import MODEL_PORT, Deployment
 from benchmarks.runner.image import build_agent_image
-from benchmarks.runner.mem0.qdrant import require_port
 from benchmarks.runner.restored.verification import qualified_task
 
 
@@ -64,7 +61,7 @@ class Retry:
                     text(stopped["image_sha256"]),
                     canary,
                     owner.attempt,
-                    8080,
+                    MODEL_PORT,
                     owner.directory / "retry.json",
                     {
                         "records": plan["records"],
@@ -132,7 +129,7 @@ class RecallRetry:
                     image,
                     canary,
                     owner.attempt,
-                    require_port(urlsplit(model_url()).port),
+                    MODEL_PORT,
                     owner.directory / "retry.json",
                     {
                         "records": plan["records"],

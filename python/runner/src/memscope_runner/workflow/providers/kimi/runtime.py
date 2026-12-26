@@ -26,6 +26,7 @@ def account_environment() -> dict[str, str]:
             "KIMI_CODE_HOME",
             "XDG_RUNTIME_DIR",
             "DOCKER_HOST",
+            "WSL_DISTRO_NAME",
             "HTTPS_PROXY",
             "https_proxy",
             "MEMSCOPE_KIMI_IMAGE",

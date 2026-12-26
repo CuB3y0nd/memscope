@@ -225,17 +225,13 @@ async function refresh() {
     const data = await response.json();
     show(data);
     byId("notice").hidden = true;
-    if (
-      data.state !== "running" &&
-      !data.turns?.some(
-        (turn) =>
-          ((turn.role === "held" && turn.reason === "memory_review_pending") ||
-            turn.role === "usage_repair") &&
-          (turn.retry
-            ? ["available", "running"].includes(turn.retry)
-            : !data.review_finished),
-      )
-    )
+    const retryPending = data.turns?.some(
+      (turn) =>
+        ((turn.role === "held" && turn.reason === "memory_review_pending") ||
+          turn.role === "usage_repair") &&
+        ["available", "running"].includes(turn.retry),
+    );
+    if (data.state !== "running" && data.review_finished && !retryPending)
       return;
   } catch {
     byId("notice").textContent = "Reconnecting to the local replay…";

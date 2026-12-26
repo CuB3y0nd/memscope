@@ -15,8 +15,7 @@ PATH and run `kimi login` with a membership that includes Kimi Code. The
 script builds a pinned Kimi Code image and uses a temporary copy of the
 current access credential. Rerun `kimi login` if it expires.
 Codex
-with a ChatGPT login is optional. The launcher uses loopback ports 5700 and
-5701. It starts a local model router on port 8080 or validates the pins of an
+with a ChatGPT login is optional. The launcher uses loopback ports 5700 and 5701. It starts a local model router on port 8080 or validates the pins of an
 existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
 The walkthrough allows 600 seconds per frozen input frame plus 90 seconds for
 cleanup. This covers both authored updates and generated follow-ups without
@@ -208,7 +207,9 @@ reserved can finish and its usage must still be accounted for.
 
 Check **Settings → Operations** for an unavailable profile, usage or a
 pending receipt. Look in the specific Finding for the condition that
-stopped it. Local diagnostics are in the directory printed at startup.
+stopped it. If analysis fails after the original conversation finishes,
+REPLAY changes from **Conversation complete** to **Interrupted**. Local
+diagnostics are in the directory printed at startup.
 Do not replay a billable request on the assumption that a timeout means
 nothing ran. The [evaluation report](../../docs/research/memory-debugging-results.md)
 records a verified repair and a separately interrupted comparison.
