@@ -1,7 +1,7 @@
-"""Supply one predeclared extraction reply in a disposable Mem0 workload."""
+"""Supply predeclared extraction replies in a disposable Mem0 workload."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 from benchmark_agent.profile import PROFILE
@@ -15,15 +15,14 @@ _DATE = "\n\n## Observation Date\n"
 
 @dataclass
 class ExtractionControl:
-    """Bind the controlled result to one exact original user update.
+    """Bind controlled results to exact original user updates.
 
-    The original input and real Mem0 mutation remain available to normal
+    The original inputs and real Mem0 mutations remain available to normal
     observation. Later calls continue to use the configured provider.
     """
 
-    source: str
-    memory: str
-    used: bool = False
+    memories: dict[str, str]
+    used: set[str] = field(default_factory=set)
 
     def reply(self, route: str, request: dict[str, object]) -> bytes | None:
         """Return a native-shaped response only for the declared extraction."""
@@ -42,12 +41,20 @@ class ExtractionControl:
         if prompt.count(_NEW) != 1 or prompt.count(_DATE) != 1:
             return None
         current, delimiter, _ = prompt.partition(_NEW)[2].partition(_DATE)
-        if not delimiter or current != f"user: {self.source}\n":
+        if (
+            not delimiter
+            or not current.startswith("user: ")
+            or not current.endswith("\n")
+        ):
             return None
-        if self.used:
-            raise ValueError("The declared extraction ran more than once")
-        self.used = True
-        content = json.dumps({"memory": [{"text": self.memory}]})
+        source = current.removeprefix("user: ").removesuffix("\n")
+        memory = self.memories.get(source)
+        if memory is None:
+            return None
+        if source in self.used:
+            raise ValueError("A declared extraction ran more than once")
+        self.used.add(source)
+        content = json.dumps({"memory": [{"text": memory}]})
         return json.dumps(
             {
                 "id": str(uuid4()),
@@ -65,8 +72,11 @@ class ExtractionControl:
         ).encode()
 
     def verify_commit(self, inventory: dict[str, object]) -> None:
-        """Require exactly one matching native record in the final readback."""
-        if not self.used or list(inventory.values()).count(self.memory) != 1:
+        """Require one matching native record for every declared extraction."""
+        values = list(inventory.values())
+        if self.used != self.memories.keys() or any(
+            values.count(memory) != 1 for memory in self.memories.values()
+        ):
             raise ValueError(
-                "The declared extraction did not produce one native record"
+                "A declared extraction did not produce one native record"
             )

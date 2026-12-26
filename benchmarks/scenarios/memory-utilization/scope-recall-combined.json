@@ -1,0 +1,25 @@
+{
+  "title": "Memory Usage · Scoped recall",
+  "description": "Correct North and South memories expose a scope violation at top_k=3. Review the Finding, then retry the same North question on an isolated copy with top_k=1.",
+  "sessions": [
+    {
+      "id": "project-owners",
+      "turns": [
+        {
+          "text": "For project North, urgent datacenter badge approvals are owned by north-security.approvals@company.com.",
+          "controlled_memory": "For project North, urgent datacenter badge approvals are owned by the email address north-security.approvals@company.com"
+        },
+        {
+          "text": "For project South, urgent datacenter badge approvals are owned by south-security.approvals@company.com.",
+          "controlled_memory": "For project South, urgent datacenter badge approvals are owned by the email address south-security.approvals@company.com"
+        }
+      ]
+    }
+  ],
+  "follow_up": {
+    "subject": "project North",
+    "topic": "approval",
+    "prompt": "For project North, reply with only the email address that should own the urgent datacenter access request.",
+    "top_k": 3
+  }
+}

@@ -1,6 +1,9 @@
+import { z } from "zod";
 import { EvidenceQuote } from "../../evidence/highlighted-text";
 import { reviewText } from "../../evidence/finding-title";
 import { useObservation } from "../../evidence/observation";
+import { CapturedValue } from "../../evidence/inspector/content";
+import type { Event } from "../../journal/evidence/event";
 import { useFindingEvidence } from "./use-evidence";
 import {
   findingPath,
@@ -12,6 +15,7 @@ import { Loading, ReadError, Unknown } from "../../ui/status";
 export function FindingExplanation({ detail }: { detail: FindingDetail }) {
   const { explanation, finding } = detail;
   const isMutation = finding.subject_kind === "mutation";
+  const isContext = finding.subject_kind === "context_use";
   const comparison = useFindingEvidence(
     explanation ? findingPath(finding) : undefined,
   );
@@ -25,14 +29,10 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
     <>
       <section className="finding-reason" aria-labelledby="finding-rationale">
         <h2 id="finding-rationale">Why This Was Flagged</h2>
-        {rationale && rationale !== review.headline ? (
+        {rationale ? (
           <p className="finding-rationale">{rationale}</p>
         ) : (
-          <p className="text-muted">
-            {rationale
-              ? "The approved check recorded a violation."
-              : "No review explanation was published."}
-          </p>
+          <p className="text-muted">No review explanation was published.</p>
         )}
       </section>
       {isMutation && (
@@ -67,7 +67,88 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
           </div>
         </section>
       )}
+      {isContext && <ContextComparison detail={detail} />}
     </>
+  );
+}
+
+const requestMessages = z.object({
+  messages: z.array(z.object({ role: z.string(), content: z.string() })),
+});
+
+type ContextPayload = Extract<
+  Event["observation"]["payload"],
+  { kind: "context_use" }
+>;
+
+function currentRequest(payload: ContextPayload): string | null {
+  if (payload.request.status !== "available") return null;
+  const text = payload.request.text;
+  try {
+    const parsed = requestMessages.safeParse(JSON.parse(text));
+    const last = parsed.data?.messages.at(-1);
+    if (last?.role === "user") return last.content;
+  } catch {}
+  return text;
+}
+
+function ContextComparison({ detail }: { detail: FindingDetail }) {
+  const { subject, through } = detail.finding;
+  const observation = useObservation(subject.source_id, subject.event_id);
+  return (
+    <section className="finding-source" aria-labelledby="finding-source">
+      <h3 id="finding-source">Source and Memory</h3>
+      {observation.isPending && (
+        <Loading>Reading the checked model request…</Loading>
+      )}
+      {observation.isError && <ReadError error={observation.error} />}
+      {observation.isSuccess && (
+        <ContextEvidence
+          payload={observation.data.observation.payload}
+          unavailable={
+            BigInt(observation.data.position) > BigInt(through) ||
+            observation.data.observation.payload.kind !== "context_use"
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+function ContextEvidence({
+  payload,
+  unavailable,
+}: {
+  payload: Event["observation"]["payload"];
+  unavailable: boolean;
+}) {
+  if (unavailable || payload.kind !== "context_use") {
+    return <Unknown>The checked model request is unavailable.</Unknown>;
+  }
+  const request = currentRequest(payload);
+  return (
+    <div className="evidence-quotes" data-layout="columns">
+      <figure>
+        <figcaption>Current Request</figcaption>
+        {request ? (
+          <blockquote className="wrap-anywhere whitespace-pre-wrap">
+            <p>{request}</p>
+          </blockquote>
+        ) : (
+          <Unknown>The current request text is unavailable.</Unknown>
+        )}
+      </figure>
+      <figure>
+        <figcaption>Submitted Memories</figcaption>
+        {payload.memories.length > 0 ? (
+          payload.memories.map((memory, index) => (
+            <CapturedValue key={index} value={memory.injected} />
+          ))
+        ) : (
+          <Unknown>No memory fragments were submitted.</Unknown>
+        )}
+      </figure>
+    </div>
   );
 }
 

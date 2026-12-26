@@ -102,6 +102,77 @@ function writeFinding(write: Event): FindingDetail["finding"] {
   };
 }
 
+test("shows Memory Usage reasoning with the request and submitted memories", async ({
+  page,
+  request,
+}) => {
+  const { baseUrl, token } = credentials();
+  const context = eventFixture.parse(runObservations.events[0]);
+  const recorded = await request.get(
+    `${baseUrl}/v1/events/${execution}/${context.event_id}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  expect(recorded.ok()).toBe(true);
+  const stored = journalEvent.parse(await recorded.json());
+  const reason = "South is outside the North question's project scope.";
+  const finding: FindingDetail["finding"] = {
+    id: context.event_id,
+    revision: "1",
+    check_id: "browser-usage-check",
+    check: { id: "browser-usage-approval", revision: "1" },
+    check_name: "Memory Usage",
+    subject_kind: "context_use",
+    investigation: null,
+    has_comparison: false,
+    subject: {
+      source_id: stored.source_id,
+      event_id: context.event_id,
+    },
+    through: stored.position,
+    checked_at: stored.received_at,
+  };
+  const selection = findingPath(finding);
+  const explanation = {
+    reason,
+    write_excerpt: null,
+    source_excerpt: null,
+  };
+  await page.route("**/v1/findings", (route) =>
+    route.fulfill({
+      json: { findings: [{ ...finding, summary: reason }], truncated: false },
+    }),
+  );
+  await page.route(`**/v1/findings/${selection}`, (route) =>
+    route.fulfill({ json: { finding, current: true, explanation } }),
+  );
+  await page.route(`**/v1/findings/${selection}/evidence`, (route) =>
+    route.fulfill({ contentType: "application/json", body: "null" }),
+  );
+  await page.route(`**/v1/findings/${selection}/proposal`, (route) =>
+    route.fulfill({ contentType: "application/json", body: "null" }),
+  );
+  await page.goto(`${baseUrl}/findings`);
+  await signIn(page);
+  await page
+    .getByRole("region", { name: "Findings" })
+    .getByRole("link", { name: reason, exact: true })
+    .click();
+  const summary = page.getByRole("region", { name: "Finding summary" });
+  await expect(
+    summary.getByRole("region", { name: "Why This Was Flagged" }),
+  ).toContainText(reason);
+  const comparison = summary.getByRole("region", {
+    name: "Source and Memory",
+  });
+  await expect(comparison.getByText("Current Request")).toBeVisible();
+  await expect(comparison.getByText("Submitted Memories")).toBeVisible();
+  await expect(
+    comparison.getByText("The deployment uses the west region.", {
+      exact: true,
+    }),
+  ).toHaveCount(2);
+});
+
 test("follows a Finding fixture to the original extraction stored in the Journal", async ({
   page,
   request,

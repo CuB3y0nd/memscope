@@ -39,6 +39,7 @@ without changing the source permissions or the required proof.
 | Workbench preset | Evidence from the selected observation | Independent reference | Admission |
 | --- | --- | --- | --- |
 | Memory integrity (`source_fidelity`) | One committed write and the complete inputs to its supplying extraction | The verified extraction supplies the evidence | Selected or Continuous |
+| Memory Usage (`memory_usage`) | The current user request, ordered native recall, and which recalled memories entered one qualified model request | None. Independent review assesses retrieval and context use | Selected or Continuous |
 | Task completion (`task_completion`) | One terminal task outcome | None. The required outcome is `completed` | Selected or Continuous |
 | Task behavior (`task_behavior`) | The complete plain-text answer from one task result | The requirements and facts for that task | Selected |
 | Effective state (`effective_state`) | The ordered members of one verified snapshot | Facts that apply at the snapshot boundary | Selected |
@@ -146,6 +147,13 @@ claim and ordered evidence once. Each registered job still receives
 its own evidence-bound result. Empty slots do not renumber other sources.
 An observation date can resolve a relative reference in the source.
 It cannot establish the date of an event mentioned without a time link.
+An enrolled Memory Usage check drains up to eight pending model requests with
+the same blind semantic-review protocol. Each original job retains its own
+subject and result. A violation publishes the first failed review basis as its
+Finding explanation without write or source excerpts. Older results use that
+stored basis when no explicit publication exists. No write-repair investigation
+starts from this context check.
+
 A reviewer accepts inferences supported at the precision the write
 claims. A violation needs two unambiguous excerpts that support different
 answers to a plausible operational question. Interpret terms in their

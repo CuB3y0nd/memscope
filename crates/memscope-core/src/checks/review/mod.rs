@@ -162,9 +162,10 @@ async fn verify(
     if let Some(explanation) = &verified.publication
         && (approved.private
             || result.outcome != CheckOutcome::Violated
-            || !check
+            || !(check
                 .write()
-                .is_some_and(|input| publication::matches(explanation, input)))
+                .is_some_and(|input| publication::matches(explanation, input))
+                || (check.usage() && publication::matches_usage(explanation))))
     {
         return Err(CheckError::InvalidJudgment);
     }

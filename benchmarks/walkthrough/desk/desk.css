@@ -241,12 +241,19 @@ button:disabled {
   font-size: 14px;
   line-height: 20px;
 }
-.reply-note[data-paused="true"] {
+.reply-note[data-paused="true"],
+.reply-note[data-usage="true"] {
   display: grid;
   grid-template-columns: 15px minmax(0, 1fr);
   column-gap: 8px;
+}
+.reply-note[data-paused="true"] {
   background: var(--ms-danger-bg);
   color: var(--ms-danger);
+}
+.reply-note[data-usage="true"] {
+  background: var(--ms-accent-bg);
+  color: var(--accent);
 }
 .reply-icon {
   margin-top: 3px;
@@ -263,7 +270,8 @@ button:disabled {
   gap: 4px;
   margin-top: 8px;
 }
-.reply-note[data-paused="true"] .reply-links {
+.reply-note[data-paused="true"] .reply-links,
+.reply-note[data-usage="true"] .reply-links {
   grid-column: 2;
 }
 .reply-links a {

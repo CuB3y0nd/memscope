@@ -224,6 +224,8 @@ A HaluMem-Medium employment transition replay confirmed that a stale unemploymen
 
 The two-session HaluMem utilization workload independently required a previously stated employment fact at the sole decision request. Real Mem0 returned the fact at recall position two. The tool-free Target injected position one only. Core matched the approved task and capture boundary, resolved the injected origin, and retained a private Violated check over the actual submitted memory. The application completed with an abstention. This verifies one memory-use obligation, while answer causation and a qualified repair need a separate comparison. [Reproduce the memory-context check](https://github.com/CuB3y0nd/memscope/blob/07d72c9ad59ff36edb7dd486d7f64baa38baae82/benchmarks/README.md#verify-a-memory-context-obligation)
 
+The public Memory Usage preset now supports Selected and Continuous independent review of the current request, ordered native recall and actual submitted fragments. In a controlled pair with only correct North and South memories, `top_k = 3` introduced both projects into the North task and produced a public Finding; `top_k = 1` retained only North and satisfied the same check. Both answers were correct, demonstrating why answer quality cannot replace retrieval evidence. The repair changed recall depth without editing memory. [Measured configuration, evidence and limits](research/memory-usage-trigger-results.md)
+
 ## Locked dependencies and roles
 
 | Area | Verified implementation or future gate |

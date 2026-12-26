@@ -20,7 +20,7 @@ from benchmark_agent.protocol import AnswerLimitExceeded
 from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Row, Stopped, failure_cause
-from memscope_runner.workflow.coordinator import monitor
+from memscope_runner.workflow.coordinator import monitor, monitor_usage
 from memscope_runner.workflow.providers.codex.account import account_environment
 
 from benchmarks.repair.execution import Verification
@@ -28,7 +28,10 @@ from benchmarks.repair.workload import approve_preset
 from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.desk import Desk, serve
-from benchmarks.walkthrough.retry import available_retries
+from benchmarks.walkthrough.retry import (
+    available_retries,
+    available_usage_retries,
+)
 from benchmarks.walkthrough.traffic import replay_timeout
 
 
@@ -120,29 +123,39 @@ def _launch(
     root.mkdir(mode=0o700)
     owner.connect()
     _enable(owner)
+    memory_usage = (
+        desk.name == "scope-recall-combined" and not desk.protect_replies
+    )
     with owner.owner():
         approval = approve_preset(
             WORKER,
-            "source_fidelity",
-            owner.attempt.capture["backend"]["id"],
-            name="Memory Integrity",
+            "memory_usage" if memory_usage else "source_fidelity",
+            owner.attempt.capture["execution" if memory_usage else "backend"][
+                "id"
+            ],
+            name="Memory Usage" if memory_usage else "Memory Integrity",
             continuous=True,
-            investigate=not manual_investigation,
+            investigate=not manual_investigation and not memory_usage,
         )
         dispatch(WORKER, "enroll", approval)
     save_private(root / "approval.json", approval)
     finished = Event()
     cancel = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:
-        background = pool.submit(
-            monitor,
-            owner,
-            root,
-            approval,
-            finished,
-            cancel,
-            wait_for_preparation=manual_investigation,
-        )
+        if memory_usage:
+            background = pool.submit(
+                monitor_usage, owner, root, approval, finished, cancel
+            )
+        else:
+            background = pool.submit(
+                monitor,
+                owner,
+                root,
+                approval,
+                finished,
+                cancel,
+                wait_for_preparation=manual_investigation,
+            )
         try:
             _replay(owner, desk)
             finished.set()
@@ -150,6 +163,8 @@ def _launch(
         finally:
             cancel.set()
             finished.set()
+    if memory_usage:
+        desk.register_retries(available_usage_retries(owner, root))
 
     def publish(finding: Row, repair: Path) -> None:
         if desk.protect_replies:

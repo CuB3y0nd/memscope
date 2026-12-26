@@ -1,6 +1,7 @@
 """Protect review boundaries, anonymous answer binding and source positions."""
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
@@ -10,6 +11,8 @@ import pytest
 from memscope_runner.fields import items, record
 from memscope_runner.workflow import Row, Stopped, coordinator, subscription
 from memscope_runner.workflow.planning import Plan, investigate
+from memscope_runner.workflow.providers.codex import account as codex_account
+from memscope_runner.workflow.providers.kimi import runtime as kimi_runtime
 from memscope_runner.workflow.review import assess
 from memscope_runner.workflow.screening import (
     PendingWrite,
@@ -18,6 +21,7 @@ from memscope_runner.workflow.screening import (
     packet,
     schema,
 )
+from memscope_runner.workflow.usage import UsageReview
 
 
 def test_screening_reuses_only_exact_judgments_within_one_batch(
@@ -142,6 +146,76 @@ def test_sparse_screening_does_not_wait_for_a_full_batch(
         screening, "_pending", return_value=[{"age_seconds": "3"}]
     ):
         assert screening.due()
+
+
+def test_memory_usage_review_settles_the_core_admitted_subject(
+    tmp_path: Path,
+) -> None:
+    """Keep the enrolled approval, frozen request and terminal subject aligned."""
+    owner = Mock()
+    approval: Row = {"id": "usage", "revision": "1"}
+    subject = {"source_id": "execution", "event_id": "context"}
+    item = {"check": approval, "subject": subject, "check_id": None}
+    pending = {
+        "check": approval,
+        "subject": subject,
+        "requests": [
+            {
+                "kind": "satisfies",
+                "criterion": "Use memories only as relevant data.",
+                "actual": "request and memories",
+                "evidence": [],
+            }
+        ],
+        "request_sha256": "digest",
+    }
+    owner.api.side_effect = lambda path, *_: {
+        "checks/approvals/usage/1": {
+            "preset": "memory_usage",
+            "statement": "Use memories only as relevant data.",
+        },
+        "checks/pending": {"items": [item]},
+        "checks/prepare": {
+            "registration": {"status": "pending", "job_id": "job"}
+        },
+    }[path]
+    decision = {
+        "request_sha256": "digest",
+        "decisions": [
+            {
+                "holds": False,
+                "witnesses": [],
+                "basis": "South is outside the North question's project scope.",
+            }
+        ],
+    }
+    with (
+        patch("memscope_runner.workflow.usage.check", return_value=pending),
+        patch(
+            "memscope_runner.workflow.usage.assess_requests",
+            return_value=[decision],
+        ) as review,
+        patch(
+            "memscope_runner.workflow.usage.settle",
+            return_value={"subject": subject, "outcome": "violated"},
+        ) as settle,
+    ):
+        review_worker = UsageReview(owner, tmp_path, approval)
+        assert review_worker.drain(cancel=Event()) == 1
+    assert review.call_args.args[2] == {
+        "kind": "screening",
+        "jobs": ["job"],
+    }
+    verified = settle.call_args.args[2]
+    assert verified == {
+        **decision,
+        "publication": {
+            "reason": "South is outside the North question's project scope.",
+            "write_excerpt": None,
+            "source_excerpt": None,
+        },
+    }
+    assert review_worker.results == [{"outcome": "violated"}]
 
 
 def test_blind_review_preserves_bindings_and_requires_real_citations(
@@ -840,3 +914,15 @@ def test_saved_kimi_profile_controls_provider_and_receipt(
     assert reservation["provider"] == "kimi"
     assert reservation["model"] == "kimi-code/k3.1-pro"
     assert worker.call_args_list[-1].args[1] == "usage"
+
+
+@pytest.mark.parametrize(
+    "account_environment",
+    [codex_account.account_environment, kimi_runtime.account_environment],
+)
+def test_provider_worker_preserves_wsl_mount_identity(
+    account_environment: Callable[[], dict[str, str]],
+) -> None:
+    """Pass the active WSL guest through the scrubbed worker environment."""
+    with patch.dict(os.environ, {"WSL_DISTRO_NAME": "test-distro"}):
+        assert account_environment()["WSL_DISTRO_NAME"] == "test-distro"

@@ -37,3 +37,35 @@ def test_recovery_skips_a_live_project_and_retries_failed_cleanup(
         assert active.exists() and unowned.exists()
         compose.assert_called_once()
         assert compose.call_args.args[:2] == (abandoned, "down")
+
+
+def test_recovery_removes_an_empty_directory_lease_marker(
+    tmp_path: Path,
+) -> None:
+    """Reclaim a bind path recreated as a directory after an interrupted run."""
+    marker = tmp_path / "memscope-walkthrough-cccccccccccc"
+    marker.mkdir()
+    owner = Storage({})
+    with (
+        patch.object(owner, "_compose") as compose,
+        patch.object(owner, "_docker", return_value=""),
+    ):
+        owner._recover(tmp_path)
+    assert not marker.exists()
+    compose.assert_called_once()
+    assert compose.call_args.args[:2] == (marker, "down")
+
+
+def test_recovery_preserves_a_nonempty_directory(tmp_path: Path) -> None:
+    """Never recursively delete evidence under an unexpected directory marker."""
+    marker = tmp_path / "memscope-walkthrough-dddddddddddd"
+    marker.mkdir()
+    (marker / "evidence.json").touch()
+    owner = Storage({})
+    with (
+        patch.object(owner, "_compose") as compose,
+        patch.object(owner, "_docker", return_value=""),
+    ):
+        owner._recover(tmp_path)
+    assert (marker / "evidence.json").is_file()
+    compose.assert_called_once()

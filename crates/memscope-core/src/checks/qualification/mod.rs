@@ -57,6 +57,8 @@ enum Evidence<'a> {
     Recall(Vec<&'a str>),
     /// Qualified injected fragments at one planned invocation.
     Context(Vec<&'a str>),
+    /// Current user request and actual injected fragments at one live invocation.
+    Usage(context::UsageEvidence<'a>),
     /// A required observation or verified link is missing.
     Missing(&'static str),
     /// The approved guard did not match, such as removal instead of a write.
@@ -126,6 +128,15 @@ impl<'a> SubjectEvidence<'a> {
                     Evidence::Recall(hits.iter().map(|hit| hit.text.as_str()).collect())
                 } else {
                     Evidence::Missing("The complete native recall response has not been verified.")
+                }
+            }
+            (CheckPreset::MemoryUsage, ObservationEvent::ContextUse { .. }) => {
+                match context::memory_usage(tx, self.subject, self.through, event).await? {
+                    context::UsageQualification::NotApplicable => Evidence::NotApplicable,
+                    context::UsageQualification::Missing => Evidence::Missing(
+                        "The current request, native recall or complete submitted memory mapping could not be verified.",
+                    ),
+                    context::UsageQualification::Qualified(usage) => Evidence::Usage(usage),
                 }
             }
             (CheckPreset::ContextCoverage, ObservationEvent::ContextUse { .. }) => {
@@ -220,6 +231,14 @@ impl Evidence<'_> {
         let (actual, criterion_name) = match self {
             Self::Write(inputs) => {
                 return Assessment::review(source_fidelity::request(question, inputs));
+            }
+            Self::Usage(usage) => {
+                return Assessment::review(SemanticRequest::Satisfies {
+                    actual: SemanticText::Text(usage.actual.clone()),
+                    evidence: Vec::new(),
+                    criterion_name: profile.key.into(),
+                    criterion: profile.question(question).into(),
+                });
             }
             Self::Completion(outcome) => {
                 return Assessment::Local(*outcome == TaskOutcome::Completed);
@@ -317,6 +336,11 @@ impl<'a> QualifiedCheck<'a> {
             Evidence::Write(write) => Some(write),
             _ => None,
         }
+    }
+
+    /// Confirm a qualified live memory-use review without write excerpts.
+    pub(super) fn usage(&self) -> bool {
+        matches!(&self.evidence, Evidence::Usage(_))
     }
 
     /// Pending bounded questions in independently verifiable order.

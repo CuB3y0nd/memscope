@@ -116,6 +116,27 @@ or final verified request packet arrives. A changed dependency can produce
 another attempt without overwriting the previous result. Approval and
 registration do not dispatch a model.
 
+### Check actual memory use
+
+The `memory_usage` preset accepts Execution Hook `context_use` subjects when
+the deployment qualifies complete context mapping. It reads the current user
+request, one native recall in original order, and which recalled slots actually
+entered the model request. Core requires a complete available model request,
+one decision invocation, verified recall origins and no relevant capture gaps.
+A missing task entry, incomplete mapping or unavailable fragment leaves the
+check inconclusive. A context with neither native recall nor injected memory is
+not applicable. A recalled slot that was not submitted remains visible to the
+reviewer instead of being treated as absent evidence.
+
+The preset supports Selected and Continuous public approvals without an
+independent reference. Its reviewer judges whether recall and context use fit
+the current request's person, project, tenant, environment, time and task scope,
+whether unrelated memories were introduced, and whether a needed retrieved
+memory was dropped. It does not judge stored-memory truth or final-answer
+causation. Missing Recall without sufficient independent evidence, general
+Ranking Bias and production exploitability remain outside its claim. A public
+violation uses the ordinary Finding inbox and exact `context_use` subject.
+
 ### Supply independent data and retry a submission
 
 Use `expected_input: null` if preparation returned no current binding.
@@ -256,7 +277,8 @@ solely because an operator edits a budget.
 
 The Journal treats the included quota as unknown. A budget change keeps
 prior usage. Only the deployment owner can enroll an exact continuous public
-source check with automatic investigation preparation. Replacement or
+check for independent review. Automatic investigation preparation remains
+specific to source-fidelity write checks. Replacement or
 revocation invalidates that enrollment. Screening reservations must name
 distinct pending jobs from one enrollment. The worker records each charged
 attempt once, locks the current budget and rejects overlapping or stale work.
@@ -439,8 +461,8 @@ For approvals, review work, and usage, see [Prepare and run a check](#prepare-an
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads entry, native recall, context, tool operations, result, and capture coverage for a run in the named Execution Hook source. Optional `through` selects an inclusive Journal position. |
 | `GET /findings` | Lists up to 32 independently confirmed public check violations. Supply both `source_id` and `event_id` to restrict the list to one exact observation before applying the limit. Each row includes a reviewer-approved `summary` when its evidence remains available. `truncated` indicates additional matches. |
-| `GET /findings/{id}/{revision}` | Opens an immutable Finding revision, its current applicability and the explanation explicitly published for it, when available. |
-| `GET /findings/{id}/{revision}/evidence` | Returns approved excerpts, the exact extraction reference, and a verified selection in the conversation when available. The Workbench read grant is required. |
+| `GET /findings/{id}/{revision}` | Opens an immutable Finding revision, its current applicability and the published explanation when available. Memory Usage results without an older explicit publication use the first failed independent review basis. |
+| `GET /findings/{id}/{revision}/evidence` | Returns approved write excerpts, the exact extraction reference, and a verified selection in the conversation when available. Memory Usage explanations have no write excerpts and return null. The Workbench read grant is required. |
 | `GET /findings/{id}/{revision}/investigation` | Previews the starting evidence for a current public Finding. Before preparation, returns up to eight recent completed tasks with verified use of the reviewed version. A focused investigation identifies its exact selected reply. Unavailable content has a null body. |
 | `POST /findings/{id}/{revision}/investigation` | Records the operator's explicit preparation. Send an empty object to start from the reviewed write or `task_result` containing the exact `source_id` and `event_id` to start from a qualified reply. Core verifies the submitted memory version and fixes the task and Journal cutoff. Repeating the same preparation preserves it. A different selection conflicts with existing preparation. The browser requires its normal operator session and CSRF validation. |
 | `GET /findings/{id}/{revision}/proposal` | Read one unverified [Analyst suggestion](analyst-runtime.md#inspect-a-suggestion) under the Finding grant. It contains a hypothesis, `affected_task`, `normal_task`, prediction, optional replacement, fixed cutoff and server-resolved citation ranges. Returns `null` without current authorization for the complete supporting record. |

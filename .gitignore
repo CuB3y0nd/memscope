@@ -25,3 +25,4 @@ memscope-native-write.json
 # Local research data and private replay evidence stay in the working tree.
 /benchmarks/data/
 /benchmarks/results/
+/run.sh

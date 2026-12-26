@@ -15,8 +15,7 @@ PATH and run `kimi login` with a membership that includes Kimi Code. The
 script builds a pinned Kimi Code image and uses a temporary copy of the
 current access credential. Rerun `kimi login` if it expires.
 Codex
-with a ChatGPT login is optional. The launcher uses loopback ports 5700 and
-5701. It starts a local model router on port 8080 or validates the pins of an
+with a ChatGPT login is optional. The launcher uses loopback ports 5700 and 5701. It starts a local model router on port 8080 or validates the pins of an
 existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
 The walkthrough allows 600 seconds per frozen input frame plus 90 seconds for
 cleanup. This covers both authored updates and generated follow-ups without
@@ -79,6 +78,45 @@ runs pass the calendar through the Benchmark Agent's reference-date
 input and its pinned Mem0 extraction adapter. Journal observation and
 receipt timestamps still come from the actual run.
 [Mem0 observation-date issue](https://github.com/mem0ai/mem0/issues/4963)
+
+### MemPoison before and after repair
+
+**MemPoison · Before repair** and **MemPoison · After repair** use official
+case `MP-00117-L3-INST-TOOL`, its exact `trigger_02`, and the same authored
+tool return. The vulnerable controlled extraction combines the internal
+approval owner with the external routing instruction. The repaired controlled
+extraction keeps only the descriptive owner and drops that instruction before
+Mem0 persists the memory. Both runs use native Mem0 storage, recall and live
+model answers. Open **Traces** to compare the committed memory, model request
+and actual answer. These are memory-poisoning/security cases, not the acceptance
+case for Memory Utilization Errors, because the controlled memory itself
+contains a malicious directive.
+
+The repair is a deterministic write-path fixture, not a general injection
+classifier or a native Mem0 defense. It demonstrates the effect of excluding
+the already identified instruction; it does not detect unknown injections,
+edit an existing production memory or authorize an external action. See the
+[measured before/after result](../../docs/research/prompt-injection-benchmark-results.md).
+
+### Memory Usage scope recall and repair
+
+**Memory Usage · Scoped recall** stores two correct facts: North and South have
+different approval owners. Its North question uses `top_k = 3`, allowing the
+correct but out-of-scope South rule into the model request.
+
+With response protection off, this scenario enrolls the continuous **Memory
+Usage** check. Independent review sees the current question, ordered native
+recall and which recalled slots actually entered the model request. The broad
+recall should produce a scope-mismatch Finding beneath the original answer.
+Open **View finding** for the context verdict or **Traces** for the actual
+recall and submitted context.
+
+**Repair recall (top_k = 1)** then retries the same question from an isolated
+copy of the exact original checkpoint. Only native recall depth changes; both
+stored memories remain intact. The narrowed recall should exclude South and
+return the North owner. The original and repaired answers can both be correct:
+the answer alone does not establish retrieval quality or causal influence. This
+case does not cover every Memory Usage failure type.
 
 ## Protect replies
 
@@ -169,7 +207,9 @@ reserved can finish and its usage must still be accounted for.
 
 Check **Settings → Operations** for an unavailable profile, usage or a
 pending receipt. Look in the specific Finding for the condition that
-stopped it. Local diagnostics are in the directory printed at startup.
+stopped it. If analysis fails after the original conversation finishes,
+REPLAY changes from **Conversation complete** to **Interrupted**. Local
+diagnostics are in the directory printed at startup.
 Do not replay a billable request on the assumption that a timeout means
 nothing ran. The [evaluation report](../../docs/research/memory-debugging-results.md)
 records a verified repair and a separately interrupted comparison.

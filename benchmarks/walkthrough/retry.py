@@ -8,9 +8,11 @@ from uuid import uuid4
 from memscope_runner.fields import items, record, text
 from memscope_runner.repair import stopped_target
 from memscope_runner.worker import read, save_private
+from memscope_runner.workflow import Owner
 
 from benchmarks.repair.comparison.execution import AppliedTarget, execute
-from benchmarks.runner.deployment import Deployment
+from benchmarks.runner.deployment import MODEL_PORT, Deployment
+from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.restored.verification import qualified_task
 
 
@@ -20,6 +22,7 @@ class Retry:
 
     frame: dict[str, object]
     repair: Path
+    action: str = "Retry question"
 
     def run(self, deployment: Deployment) -> str:
         """Verify the repair state again and observe a fresh model invocation."""
@@ -58,7 +61,7 @@ class Retry:
                     text(stopped["image_sha256"]),
                     canary,
                     owner.attempt,
-                    8080,
+                    MODEL_PORT,
                     owner.directory / "retry.json",
                     {
                         "records": plan["records"],
@@ -76,6 +79,117 @@ class Retry:
                 {"original": self.frame["request_id"], "retry": run.request_id},
             )
         return run.answer
+
+
+@dataclass(frozen=True)
+class RecallRetry:
+    """Retry one observed question with a smaller recall on an isolated copy."""
+
+    frame: dict[str, object]
+    original_task: Path
+    finding: dict[str, str]
+    top_k: int = 1
+    action: str = "Repair recall (top_k = 1)"
+
+    def run(self, deployment: Deployment) -> str:
+        """Restore the exact original state and change only native recall depth."""
+        original = read(self.original_task)
+        inventory = read(self.original_task.parent / "inventory.json")
+        request_id = uuid4().hex
+        frame = {
+            **self.frame,
+            "request_id": request_id,
+            "recall": {
+                **record(self.frame["recall"]),
+                "top_k": self.top_k,
+            },
+        }
+        qualified_task(frame)
+        checkpoint = text(original["checkpoint_sha256"])
+        plan = {
+            "checkpoints": {
+                "control": {
+                    "directory": str(self.original_task.parent / "native"),
+                    "sha256": checkpoint,
+                }
+            },
+            "workload_sha256": inventory["workload_sha256"],
+            "records": len(record(inventory["records"])),
+        }
+        with TemporaryDirectory(prefix="memory-usage-retry-") as directory:
+            scratch = Path(directory)
+            image = build_agent_image(scratch)
+            owner = deployment.journal(f"usage_retry_{request_id[:16]}")
+            canary = scratch / "run"
+            canary.mkdir()
+            with owner.owner():
+                runs, _, _ = execute(
+                    plan,
+                    "control",
+                    image,
+                    canary,
+                    owner.attempt,
+                    MODEL_PORT,
+                    owner.directory / "retry.json",
+                    {
+                        "records": plan["records"],
+                        "comparison": {
+                            "task_entry_points_sha256": inventory[
+                                "points_sha256"
+                            ]
+                        },
+                    },
+                    (frame,),
+                    None,
+                    None,
+                )
+            (run,) = runs
+            save_private(
+                owner.directory / "retry-origin.json",
+                {"original": self.frame["request_id"], "retry": run.request_id},
+            )
+        return run.answer
+
+
+def available_usage_retries(
+    owner: Owner, directory: Path
+) -> dict[str, RecallRetry]:
+    """Offer one scoped recall retry for each exact Memory Usage Finding."""
+    findings = [
+        finding
+        for finding in map(record, items(owner.api("findings")["findings"]))
+        if finding["check_name"] == "Memory Usage"
+    ]
+    entries = {}
+    for original in (directory / "origin/tasks").glob("*/original-task.json"):
+        task = read(original)
+        frame = record(task["frame"])
+        top_k = record(frame["recall"])["top_k"]
+        if frame["remember_input"] or type(top_k) is not int or top_k <= 1:
+            continue
+        start = record(task["start"])
+        run = owner.api(f"runs/{start['source_id']}/{task['run_id']}")
+        contexts = {
+            text(record(context)["event_id"])
+            for context in map(record, items(run["contexts"]))
+        }
+        matching = [
+            finding
+            for finding in findings
+            if record(finding["subject"])["event_id"] in contexts
+            and record(finding["subject"])["source_id"] == start["source_id"]
+        ]
+        if len(matching) == 1:
+            finding = matching[0]
+            entries[text(frame["request_id"])] = RecallRetry(
+                frame,
+                original,
+                {
+                    "id": text(finding["id"]),
+                    "revision": text(finding["revision"]),
+                },
+            )
+    return entries
 
 
 def available_retries(

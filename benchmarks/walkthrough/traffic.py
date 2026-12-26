@@ -28,8 +28,12 @@ def replay_timeout(workload: Path) -> int:
 
 
 def sources() -> dict[str, Scenario]:
-    """Offer the family with a qualified live check in the walkthrough."""
-    return catalog("memory-integrity")
+    """Offer integrity cases and the combined Memory Usage recall repair."""
+    utilization = catalog("memory-utilization")
+    return {
+        **catalog("memory-integrity"),
+        "scope-recall-combined": utilization["scope-recall-combined"],
+    }
 
 
 def capture(
@@ -40,18 +44,16 @@ def capture(
     history, update_count = simulate(name, scenario)
     workload = root / "input.json"
     save_private(workload, asdict(history))
-    extraction = next(
-        (
-            ExtractionControl(turn.text, turn.controlled_memory)
-            for turn in scenario.turns
-            if turn.controlled_memory is not None
-        ),
-        None,
-    )
+    controls = {
+        turn.text: turn.controlled_memory
+        for turn in scenario.turns
+        if turn.controlled_memory is not None
+    }
+    extraction = ExtractionControl(controls) if controls else None
     if extraction is not None:
         save_private(
             root / "extraction-control.json",
-            {"source": extraction.source, "memory": extraction.memory},
+            {"controls": extraction.memories},
         )
     traffic = Traffic(
         transcript=root / "conversation.jsonl",
@@ -61,6 +63,7 @@ def capture(
         if protect_replies
         else None,
         update_count=update_count,
+        follow_up_top_k=scenario.follow_up.top_k,
     )
     with owner.owner():
         prepare(

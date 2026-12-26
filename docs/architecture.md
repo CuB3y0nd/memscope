@@ -112,7 +112,7 @@ A source-fidelity check resolves the exact committed memory and the ordered inpu
 | Utilization | An actual model request includes memory. | Was the applicable memory selected and used at the right time and in the right scope? Use returned recall slots, submitted fragments, the task, and the required use condition. Inspect the recorded outcome separately for a behavioral claim. |
 | Cumulative behavioral drift | An output feeds a later memory write. | Does the feedback amplify an error across repeated uses? Use verified output, input, write, and use links over successive rounds, plus a matched trajectory and independent behavior checks. |
 
-Source fidelity is the initial registered profile. The other rows define
+Source fidelity and Memory Usage are registered profiles. The other rows define
 acceptance for future profiles and do not appear as executable presets until
 their evidence requirements are qualified.
 
@@ -253,8 +253,9 @@ An extraction shows the memories written by that operation. A write shows its ow
 
 Each Finding opens one investigation page. The opening explanation describes the
 confirmed discrepancy and links to the approved question and result. A memory
-write pairs the published source with the actual stored wording. The **Memory
-Trace** follows qualified observations at the check's boundary.
+write pairs the published source with the actual stored wording. A Memory Usage
+result pairs the current request with the memory fragments submitted to the
+model. The **Memory Trace** follows qualified observations at the check's boundary.
 Verified use points to the actual model request at its own evidence boundary.
 The Analyst hypothesis follows the explanation. Its proposal and citations are
 available on demand.
