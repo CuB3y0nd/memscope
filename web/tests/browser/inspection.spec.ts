@@ -94,6 +94,10 @@ test("clears the Inspector between views and preserves direct evidence links", a
 
 test.describe("Journal receipt and task time", () => {
   test.use({ timezoneId: "Asia/Shanghai", locale: "en-US" });
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: "wait" });
+  });
+
   test("shows the exact business time and links to the recorded task input", async ({
     page,
   }) => {
