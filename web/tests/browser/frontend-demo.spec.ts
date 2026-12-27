@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import kestrel from "../../demo/recordings/kestrel.json" with { type: "json" };
 
 const baseUrl = process.env["MEMSCOPE_PREVIEW_URL"];
 
@@ -58,7 +59,15 @@ test.describe("frontend demo", () => {
     await expect(page.locator("#log .markdown").first()).toBeVisible({
       timeout: 25_000,
     });
-    expect(performance.now() - started).toBeGreaterThan(14_500);
+    const [first] = kestrel.turns;
+    if (!first) throw new Error("Missing Kestrel conversation");
+    const receipt = (position: string) => {
+      const event = kestrel.events.find((item) => item.position === position);
+      if (!event) throw new Error("Missing Kestrel receipt");
+      return Date.parse(event.received_at.replace(" ", "T") + "Z");
+    };
+    const minReplyTime = (receipt(first.result) - receipt(first.input)) / 2.5;
+    expect(performance.now() - started).toBeGreaterThanOrEqual(minReplyTime);
     await page.getByRole("button", { name: "Choose another scenario" }).click();
   });
 
@@ -215,6 +224,40 @@ test.describe("frontend demo", () => {
       await expect(
         workbench.getByRole("region", { name: "Finding summary" }),
       ).toBeVisible();
+      if (scenario.title === "Kestrel") {
+        await workbench
+          .getByRole("navigation", { name: "Workbench", exact: true })
+          .getByRole("link", { name: "Findings", exact: true })
+          .click();
+        await workbench
+          .getByRole("link", {
+            name: "Collection changed into a display",
+            exact: true,
+          })
+          .click();
+        const comparison = workbench.getByRole("article", {
+          name: "Verified memory replacement",
+        });
+        await expect(comparison).toBeVisible({ timeout: 30_000 });
+        const affected = comparison.getByRole("region", {
+          name: "Affected task",
+        });
+        await expect(affected.getByText("Problem Reproduced")).toBeVisible();
+        await expect(
+          affected.getByText("Passed", { exact: true }),
+        ).toBeVisible();
+        await comparison
+          .getByRole("tab", { name: "Independent Checks" })
+          .click();
+        await expect(
+          comparison
+            .getByRole("region", { name: "Normal task" })
+            .getByText("Passed", { exact: true }),
+        ).toHaveCount(2);
+        await expect(
+          comparison.getByRole("button", { name: "Apply" }),
+        ).toHaveCount(0);
+      }
       await page
         .getByRole("button", { name: "Choose another scenario" })
         .click();

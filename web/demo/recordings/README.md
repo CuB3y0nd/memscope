@@ -7,15 +7,17 @@ checks, comparisons, and repair receipts.
 
 | Scenario | Capture    |
 | -------- | ---------- |
-| Kestrel  | 2026-12-25 |
+| Kestrel  | 2026-12-27 |
 | Maple    | 2026-12-25 |
 | Cedar    | 2026-12-26 |
 
-Conversation output matches the application transcript and Journal. The
-replacement, questions, four comparison answers, and recheck come from the
-same run. At 1×, the playback follows the recorded timing. Apply and Retry
-start their recorded stages when clicked. The full runner makes those calls
-when someone runs `./scripts/demo` instead.
+Conversation output matches the application transcript and Journal. Each
+comparison and any subsequent recheck come from the same run. Kestrel
+includes passed comparisons for the dispatch hold and Birch collection.
+The dispatch repair was applied, rechecked, and retried in that run. At 1×,
+the playback follows the recorded timing. Apply and Retry start their
+recorded stages when clicked. The full runner makes those calls when
+someone runs `./scripts/demo` instead.
 
 To update a clip, use `benchmarks.walkthrough.export_preview` with the
 scenario key, a completed local run directory, and the destination JSON.
