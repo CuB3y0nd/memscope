@@ -28,10 +28,8 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
         {comparison.isError && <ReadError error={comparison.error} />}
         <div className="divide-y divide-rule">
           <Concern
-            headline={null}
-            reason={
-              review.explanation === review.headline ? "" : review.explanation
-            }
+            headline={review.headline}
+            reason={review.explanation}
             source={source ? <EvidenceQuote excerpt={source} /> : null}
             memory={write ? <EvidenceQuote excerpt={write} /> : null}
             missing={null}
@@ -104,7 +102,7 @@ function Concern({
   memory,
   missing,
 }: {
-  headline: string | null;
+  headline: string;
   reason: string;
   source: ReactNode;
   memory: ReactNode;
@@ -113,13 +111,12 @@ function Concern({
   return (
     <section className="grid gap-2 py-4 first:pt-2 last:pb-0">
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        {headline && <h3 className="text-ink">{headline}</h3>}
-        <span
-          className="finding-stage text-xs"
-          data-stage={missing ? "attention" : "open"}
-        >
-          {missing ? "Needs Evidence" : "Confirmed"}
-        </span>
+        <h3 className="text-ink">{headline}</h3>
+        {missing && (
+          <span className="finding-stage text-xs" data-stage="attention">
+            Needs Evidence
+          </span>
+        )}
       </header>
       {reason && reason !== headline && (
         <p className="max-w-[72ch] text-sm">{reason}</p>
