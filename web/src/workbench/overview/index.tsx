@@ -245,7 +245,7 @@ function Priority({ data }: { data: OverviewData | undefined }) {
             return (
               <li key={findingPath(item)}>
                 <Link to="/findings" search={{ finding: findingPath(item) }}>
-                  <span className="flex min-w-0 items-start gap-2">
+                  <span className="finding-title-line">
                     <span className="priority-title">{title}</span>
                     <FindingConcernTag count={concerns} />
                   </span>

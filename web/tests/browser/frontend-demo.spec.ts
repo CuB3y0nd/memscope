@@ -30,6 +30,29 @@ test.describe("frontend demo", () => {
       "2×",
       "2.5×",
     ]);
+    await speed.evaluate((element) => {
+      const native = Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        "value",
+      );
+      const getValue = native?.get?.bind(element);
+      const setValue = native?.set?.bind(element);
+      if (!getValue || !setValue)
+        throw new Error("Missing native select value accessor");
+      Object.defineProperty(element, "value", {
+        get: getValue,
+        set(value: string) {
+          element.setAttribute("data-rate-written", "true");
+          setValue(value);
+        },
+      });
+    });
+    for (let poll = 0; poll < 2; poll++) {
+      await page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/status",
+      );
+    }
+    await expect(speed).not.toHaveAttribute("data-rate-written", "true");
 
     const firstPrompt = page.locator("#log .operator").first();
     await expect(firstPrompt).toBeVisible();
@@ -259,7 +282,9 @@ test.describe("frontend demo", () => {
           .filter({ has: groupedFinding });
         const singleRow = workbench.getByRole("row").filter({ has: finding });
         await expect(
-          groupedRow.getByText("2 concerns", { exact: true }),
+          groupedRow
+            .locator(".finding-title-line")
+            .getByText("2 concerns", { exact: true }),
         ).toBeVisible();
         await expect(singleRow.locator(".finding-concern-tag")).toHaveCount(0);
         await groupedFinding.click();

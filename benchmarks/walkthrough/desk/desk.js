@@ -176,8 +176,12 @@ function show(data) {
     return;
   }
   if (speed && !speed.disabled) {
-    speed.value = String(data.rate);
-    speed.dataset.applied = speed.value;
+    const rate = String(data.rate);
+    // Assigning the same value can reset a highlight in the native menu.
+    if (speed.dataset.applied !== rate) {
+      speed.value = rate;
+      speed.dataset.applied = rate;
+    }
   }
   byId("workbench").href = data.workbench;
   byId("mode").textContent = data.title;

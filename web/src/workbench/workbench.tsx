@@ -128,7 +128,7 @@ export function Workbench({
               Back to findings
             </Link>
           )}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <div className="finding-title-line flex-wrap gap-x-2.5">
             <h1 id="workbench-title" ref={heading} tabIndex={-1}>
               {title}
             </h1>

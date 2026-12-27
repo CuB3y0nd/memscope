@@ -164,7 +164,11 @@
   }
 
   .finding-concern-tag {
-    @apply inline-flex w-fit shrink-0 items-center rounded-sm border border-rule bg-subtle px-1.5 py-0.5 text-xs leading-none font-medium whitespace-nowrap text-muted tabular-nums;
+    @apply inline-grid h-5 w-fit shrink-0 place-items-center rounded-sm border border-rule bg-subtle px-1.5 text-center text-xs leading-4 font-medium whitespace-nowrap text-muted tabular-nums;
+  }
+
+  .finding-title-line {
+    @apply flex min-w-0 items-center gap-x-2 gap-y-1;
   }
 
   .lineage-workspace {

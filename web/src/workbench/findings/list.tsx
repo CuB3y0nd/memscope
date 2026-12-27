@@ -165,19 +165,19 @@ export function FindingList({
                       return (
                         <tr key={finding}>
                           <td className="finding-name">
-                            <Link
-                              className="finding-open record-preview"
-                              to="/findings"
-                              search={{ finding }}
-                            >
-                              {title}
-                            </Link>
-                            <div className="finding-type flex min-w-0 items-center gap-x-2 gap-y-1 flex-wrap">
-                              <span className="record-preview">
-                                {item.check_name}
-                              </span>
+                            <div className="finding-title-line">
+                              <Link
+                                className="finding-open record-preview"
+                                to="/findings"
+                                search={{ finding }}
+                              >
+                                {title}
+                              </Link>
                               <FindingConcernTag count={concerns} />
                             </div>
+                            <span className="finding-type record-preview">
+                              {item.check_name}
+                            </span>
                           </td>
                           <td className="finding-status">
                             {item.has_comparison ? (
