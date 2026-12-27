@@ -556,7 +556,7 @@ def test_walkthrough_outer_deadline_scales_with_frozen_frames(
     )
     workload = tmp_path / "input.json"
     workload.write_text(json.dumps(asdict(history)))
-    assert walkthrough_traffic.replay_timeout(workload) == 13 * 600 + 90
+    assert walkthrough_traffic.replay_timeout(workload) == 13 * LIVE_TASK_SECONDS + 90
 
 
 def test_replay_reader_uses_the_native_task_timeout(tmp_path: Path) -> None:
