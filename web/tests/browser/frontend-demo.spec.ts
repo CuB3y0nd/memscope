@@ -165,10 +165,14 @@ test.describe("frontend demo", () => {
       await expect(
         page.getByText(scenario.question, { exact: true }),
       ).toHaveCount(2);
+      await expect(page.getByText("Retried", { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
       await expect(
-        page.getByText(scenario.reply, { exact: true }).last(),
-      ).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByText("Retried", { exact: true })).toBeVisible();
+        page
+          .locator('#log li[id^="retry-"] .markdown')
+          .getByText(scenario.reply, { exact: true }),
+      ).toBeVisible();
       await workbench.goto(base + "/traces?trace=tasks");
       const tasks = workbench.getByRole("region", { name: "Recorded tasks" });
       const retry = tasks
