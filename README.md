@@ -32,23 +32,22 @@ Use MemScope to:
   and preserves normal behavior before approving it on a registered test
   instance.
 
-https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
+https://github.com/user-attachments/assets/f787a5e8-f14d-44aa-921f-dab379762719
 
 ## Four Memory Problems
 
-MemScope currently detects memory integrity violations and memory state
-evolution errors.
+Checked items have detection support.
 
-- **Memory integrity violations.** A summary drops a key restriction, or a
+- [x] **Memory integrity violations.** A summary drops a key restriction, or a
   write treats an unsupported claim as fact. Trace the stored memory back
   to its source to see where the meaning changed.
-- **Memory state evolution errors.** A correction leaves an outdated fact
+- [x] **Memory state evolution errors.** A correction leaves an outdated fact
   active, or a merge erases a still-valid exception. Compare versions to
   find which change left memory in the wrong state.
-- **Memory utilization errors.** A correct memory is missed, dropped from
+- [ ] **Memory utilization errors.** A correct memory is missed, dropped from
   context, or used in the wrong task. Follow what was retrieved, what
   reached the model, and what the agent did with it.
-- **Cumulative behavioral drift.** Individually reasonable updates can
+- [ ] **Cumulative behavioral drift.** Individually reasonable updates can
   add up to a change in behavior. When the agent writes its own outputs
   back into memory, mistakes can compound. Compare behavior across
   sessions and trace the feedback that shaped it.
