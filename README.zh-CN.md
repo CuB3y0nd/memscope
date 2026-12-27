@@ -21,7 +21,7 @@
 - **跨会话追查原因。** 在 Workbench 里对照原始输入、记忆的各个版本，以及模型当时收到的内容。也可以让 AI Analyst 接着查，给出补丁建议。
 - **先验证，再批准补丁。** 从同一个状态恢复两份隔离副本，只改其中一份，再把任务各跑一遍。看看问题有没有解决、原本正常的任务还能不能过，再决定是否把补丁用到已登记的测试实例上。
 
-https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
+https://github.com/user-attachments/assets/f787a5e8-f14d-44aa-921f-dab379762719
 
 ## 四类记忆问题
 

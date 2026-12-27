@@ -32,7 +32,7 @@ Use MemScope to:
   and preserves normal behavior before approving it on a registered test
   instance.
 
-https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
+https://github.com/user-attachments/assets/f787a5e8-f14d-44aa-921f-dab379762719
 
 ## Four Memory Problems
 
