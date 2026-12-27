@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { findingExperiments } from "../../src/journal/evidence/experiment";
-import { chooseOption, credentials, inspector, signIn } from "./workbench";
+import {
+  chooseOption,
+  credentials,
+  enableChangeNotice,
+  inspector,
+  signIn,
+} from "./workbench";
 
 test("opens a persisted comparison from home with the actual checks and gaps", async ({
   page,
@@ -40,13 +46,18 @@ test("opens a persisted comparison from home with the actual checks and gaps", a
       exact: true,
     })
     .click();
-  const proposal = page.getByRole("region", { name: "Analyst Hypothesis" });
-  await proposal.getByRole("button", { name: "Experiment Proposal" }).click();
-  await expect(proposal).toContainText("Missing capture evidence");
-  await expect(proposal.getByText("Cause not confirmed")).toHaveCount(0);
-  await expect(proposal).toContainText("Where will I collect my order?");
-  await expect(proposal).toContainText("When is my order due?");
-  await proposal.getByRole("link", { name: "Published comparison" }).click();
+  await expect(
+    page.getByRole("region", { name: "Analyst Hypothesis" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Published review" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "View comparison", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Investigate", exact: true }),
+  ).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get("finding")).toBe(finding);
 
   const verification = page.getByRole("region", {
@@ -168,7 +179,6 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
     .locator(`a[href*="${finding.split("/")[0] ?? ""}"]`)
     .first()
     .click();
-  await page.getByRole("link", { name: "View comparison" }).click();
 
   const patch = page.getByRole("region", { name: "Memory change" });
   await expect(patch).toHaveCount(1);
@@ -178,14 +188,14 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   );
   expect(authorized.ok()).toBe(true);
   const { experiments } = findingExperiments.parse(await authorized.json());
-  const previous = page.getByText(/^Earlier comparison/);
-  await expect(previous).toHaveCount(experiments.length - 1);
-  for (const item of await previous.all()) await item.click();
-  await expect(patch).toHaveCount(
-    experiments.filter(({ recovery }) => recovery).length,
-  );
+  const comparisons = page.getByRole("tablist", { name: "Comparisons" });
+  const selectComparison = async (index: number) => {
+    if (experiments.length > 1)
+      await comparisons.getByRole("tab").nth(index).click();
+  };
   const answers = page.getByRole("region", { name: "Task answers and checks" });
-  for (const { reference, recovery } of experiments) {
+  for (const [index, { reference, recovery }] of experiments.entries()) {
+    await selectComparison(index);
     if (!recovery) continue;
     const report = page.locator(
       `#comparison-${reference.id}-${reference.revision}`,
@@ -233,6 +243,18 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
       answerWords(normal.corrected),
     );
   }
+  const approvedTarget = process.env["MEMSCOPE_TEST_APPROVED_TARGET"];
+  const verified = process.env["MEMSCOPE_TEST_VERIFIED_TARGET"];
+  const visibleIndex = experiments.findIndex(
+    ({ recovery, repair_approval }) =>
+      recovery &&
+      (verified
+        ? repair_approval?.state === "verified"
+        : approvedTarget
+          ? repair_approval?.state === "approved"
+          : true),
+  );
+  await selectComparison(Math.max(visibleIndex, 0));
   await answers
     .getByRole("tab", { name: "Independent Checks", exact: true })
     .first()
@@ -242,8 +264,6 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   ).toBeVisible();
 
   const application = page.getByRole("region", { name: "Repair application" });
-  const approvedTarget = process.env["MEMSCOPE_TEST_APPROVED_TARGET"];
-  const verified = process.env["MEMSCOPE_TEST_VERIFIED_TARGET"];
   if (verified) {
     const matching = application.filter({ hasText: "Repair verified" });
     await expect(matching.first()).toBeVisible();
@@ -260,7 +280,7 @@ test("reviews the verified edit and recorded answers on a live recovery", async 
   } else {
     await expect(application).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Approve and apply" }),
+      page.getByRole("button", { name: "Apply", exact: true }),
     ).toHaveCount(0);
   }
   await expect(application.getByRole("button")).toHaveCount(0);
@@ -315,11 +335,67 @@ test("keeps approval and fresh results with their own comparison when edits matc
     checked_at: "2026-01-01T12:00:00Z",
   };
   await page.route(`**/v1/findings/${selection}`, (route) =>
-    route.fulfill({ json: { finding, current: true, explanation: null } }),
+    route.fulfill({
+      json: {
+        finding,
+        current: true,
+        explanation: {
+          reason: "Booking reported as completed\nThe user discussed booking.",
+          write_excerpt: "booked",
+          source_excerpts: [{ slot: 4, text: "considered a ticket" }],
+          concerns: [
+            {
+              headline: "Seat reservation is unconfirmed",
+              reason: "The user asked for a seat.",
+              write_excerpt: "reserved",
+              source_excerpt: { slot: 4, text: "asked for a window seat" },
+              evidence_needed: "A reservation confirmation.",
+            },
+          ],
+        },
+        repair_attempts: [],
+      },
+    }),
+  );
+  const hypothesis =
+    "The extractor treated a booking discussion as a completed reservation.";
+  await page.route(`**/v1/findings/${selection}/proposal`, (route) =>
+    route.fulfill({
+      json: {
+        through: finding.through,
+        hypothesis,
+        affected_task: "Did they have a booking?",
+        normal_task: "Where did they want to go?",
+        prediction: "The answer describes the user's plan.",
+        replacement: "The user considered a ticket.",
+        citations: [{ origin: { kind: "review" }, start: 0, end: 5 }],
+      },
+    }),
+  );
+  const relatedFinding = {
+    ...finding,
+    id: crypto.randomUUID(),
+    check_id: crypto.randomUUID(),
+    check_name: "Memory State Evolution",
+    summary: "The update dropped an earlier restriction.",
+    has_comparison: false,
+  };
+  await page.route(/\/v1\/findings\?source_id=/, (route) =>
+    route.fulfill({
+      json: {
+        findings: [{ ...finding, summary: null }, relatedFinding],
+        truncated: false,
+      },
+    }),
   );
   const recovery = {
-    original_memory: "The user booked a ticket.",
-    replacement_memory: "The user considered a ticket.",
+    original_memory: "The user booked a ticket. They reserved a window seat.",
+    replacement_memory:
+      "The user considered a ticket. They asked for a window seat.",
+    edits: [
+      { before: "booked", after: "considered", concerns: [0] },
+      { before: "reserved", after: "asked for", concerns: [1] },
+    ],
     affected: {
       task: "Did they have a booking?",
       original: [
@@ -405,6 +481,13 @@ test("keeps approval and fresh results with their own comparison when edits matc
   const earlier = experiment();
   const queued = experiment();
   const pending = experiment();
+  const offer = {
+    target_id: crypto.randomUUID(),
+    target_label: "Stopped travel instance",
+    declined: false,
+  };
+  let publishOffer = false;
+  let publishEdits = false;
   await page.route(`**/v1/findings/${selection}/experiments`, (route) =>
     route.fulfill({
       json: {
@@ -412,13 +495,22 @@ test("keeps approval and fresh results with their own comparison when edits matc
           { ...current, repair_approval: verified },
           { ...earlier, repair_approval: partial },
           { ...queued, repair_approval: approved },
-          pending,
+          publishOffer
+            ? {
+                ...pending,
+                recovery: publishEdits
+                  ? pending.recovery
+                  : { ...pending.recovery, edits: undefined },
+                repair_offer: offer,
+              }
+            : pending,
         ],
         truncated: false,
       },
     }),
   );
   await page.setViewportSize({ width: 390, height: 760 });
+  await enableChangeNotice(page);
   await page.goto(
     `${baseUrl}/workbench?view=verification&finding=${encodeURIComponent(selection)}`,
   );
@@ -431,6 +523,11 @@ test("keeps approval and fresh results with their own comparison when edits matc
     "id",
     `comparison-${current.reference.id}-1`,
   );
+  await expect(page.locator(".finding-case > section > h2")).toHaveText([
+    "Repair Experiment",
+    "Memory Trace",
+  ]);
+  await expect(page.getByText(hypothesis, { exact: true })).toHaveCount(0);
   const answer = reports
     .getByRole("region", { name: "Affected task", exact: true })
     .getByRole("definition")
@@ -448,23 +545,71 @@ test("keeps approval and fresh results with their own comparison when edits matc
   const checks = page.getByRole("region", { name: "Post-application checks" });
   await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
   await expect(reports).toContainText("Repair verified");
-  const prior = page.getByText(/^Earlier comparison/);
-  await expect(prior).toHaveCount(3);
-  await prior.nth(0).click();
-  await prior.nth(1).click();
-  await prior.nth(2).click();
-  await expect(reports).toHaveCount(4);
-  await expect(reports.nth(1)).toContainText("Repair partially applied");
-  await expect(reports.nth(1)).toContainText("Keep the target stopped");
-  await expect(reports.nth(2)).toContainText("Approved to apply");
-  await expect(reports.nth(2)).toContainText("Waiting for the repair worker");
-  await expect(reports.nth(2)).not.toContainText("finding 1 copy");
+  const pick = (name: string) =>
+    page
+      .getByRole("tablist", { name: "Comparisons" })
+      .getByRole("tab", { name, exact: true })
+      .click();
+  await pick("Earlier 1");
+  await expect(reports).toHaveCount(1);
+  await expect(reports).toContainText("Repair partially applied");
+  await expect(reports).toContainText("Keep the target stopped");
+  await expect(reports).not.toContainText("Travel sandbox");
+  await pick("Earlier 2");
+  await expect(reports).toContainText("Approved to apply");
+  await expect(reports).toContainText("Waiting for the repair worker");
+  await expect(reports).not.toContainText("finding 1 copy");
+  await pick("Earlier 3");
+  const decision = reports.getByRole("region", { name: "Repair decision" });
+  await expect(decision).toHaveCount(0);
+  await expect(checks).toHaveCount(0);
+
+  publishOffer = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(reports.getByRole("status")).toContainText(
+    "Approval needs the verified list of changes",
+  );
+  await expect(decision).toHaveCount(0);
+  publishEdits = true;
+  await page.reload();
+  await pick("Earlier 3");
+  const scope = reports.getByRole("list", { name: "Patch scope" });
+  await expect(scope.getByRole("listitem")).toHaveText([
+    "Booking reported as completedVerified In This Patch",
+    "Seat reservation is unconfirmedWording Verified",
+  ]);
+  await expect(reports.locator("del")).toHaveText(["booked", "reserved"]);
+  await expect(reports.locator("ins")).toHaveText(["considered", "asked for"]);
+  await expect(decision.getByRole("heading")).toHaveText(
+    "Apply to Agent Memory",
+  );
+  await expect(decision.getByRole("button")).toHaveText(["Apply", "Decline"]);
+  await expect(decision).toContainText(
+    "Replace this memory with the tested version, then rerun the affected task and the normal task to verify the repair.",
+  );
+  await decision.getByRole("link", { name: "Review related findings" }).click();
   await expect(
-    reports.nth(3).getByRole("region", { name: "Repair decision" }),
-  ).toHaveCount(0);
-  await expect(checks).toHaveCount(1);
-  await expect(reports.nth(1)).not.toContainText("Travel sandbox");
-  await expect(reports.nth(3)).not.toContainText("sandbox");
+    page
+      .getByRole("region", { name: "Other Findings on This Write" })
+      .getByRole("link", {
+        name: "The update dropped an earlier restriction.",
+      }),
+  ).toHaveAttribute("href", new RegExp(relatedFinding.id));
+
+  const decisionRoute = `**/v1/experiments/${pending.reference.id}/1/decision`;
+  const request = page.waitForRequest((candidate) =>
+    candidate
+      .url()
+      .endsWith(`/v1/experiments/${pending.reference.id}/1/decision`),
+  );
+  await page.route(decisionRoute, (route) =>
+    route.fulfill({ json: pending.reference }),
+  );
+  await decision.getByRole("button", { name: "Apply", exact: true }).click();
+  expect((await request).postDataJSON()).toEqual({
+    target_id: offer.target_id,
+    decision: "approve",
+  });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);

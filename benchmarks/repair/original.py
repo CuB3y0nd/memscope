@@ -200,11 +200,15 @@ def retain_original_task(
 
 
 def _matches_frame(row: dict[str, object], frame: dict[str, object]) -> bool:
+    """Match a full application frame among other recorded task inputs."""
     value = record(record(record(row["observation"])["payload"])["input"])
-    return (
-        value["status"] == "available"
-        and json.loads(text(value["text"])) == frame
-    )
+    if value["status"] != "available":
+        return False
+    try:
+        candidate: object = json.loads(text(value["text"]))
+    except json.JSONDecodeError:
+        return False
+    return candidate == frame
 
 
 def recorded_tools(

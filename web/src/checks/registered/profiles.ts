@@ -19,6 +19,8 @@ export const profileEvidence: Record<CheckTemplate["preset"], string> = {
     "The recorded task outcome. Completion alone cannot establish whether the answer was correct.",
   task_behavior:
     "The recorded task result and an independently approved reference for that task.",
+  state_transition:
+    "The stored version and the verified change notice. Updates also include the previous version.",
   effective_state:
     "A recorded memory snapshot and independent facts applicable at that point in time.",
   recall_coverage:

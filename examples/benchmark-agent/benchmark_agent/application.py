@@ -32,13 +32,12 @@ from benchmark_agent.memory.qualification import (
 )
 from benchmark_agent.memory.store import Memory
 from benchmark_agent.model.bash import Bash
-from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.model.prompt import (
     INSTRUCTIONS,
     MEMORY_PREFIX,
     TOOL_INSTRUCTIONS,
 )
-from benchmark_agent.profile import PROFILE
+from benchmark_agent.profile import ANSWER_TIMEOUT_SECONDS, PROFILE
 from benchmark_agent.protocol import (
     AnswerLimitExceeded,
     IngestRequest,
@@ -52,7 +51,6 @@ if TYPE_CHECKING:
     from agents.items import ModelResponse
 
 _MAX_ANSWER_BYTES = 16 * 1024
-_TASK_TIMEOUT = MODEL_TIMEOUT
 
 
 class AnswerError(RuntimeError):
@@ -173,7 +171,7 @@ class BenchmarkAgent:
                 hits,
                 request.recall,
                 self.sdk.reviewed_slots,
-                requires_recall=not request.remember_input,
+                requires_recall=request.requires_recall,
             )
             turns = _Turns(inserted.removeprefix(MEMORY_PREFIX) or None)
             bash = self.bash
@@ -226,11 +224,11 @@ class BenchmarkAgent:
                     messages,
                     origins=origins,
                     complete=bash is None,
-                    require_memory=not request.remember_input,
+                    require_memory=request.requires_recall,
                 ),
                 closing(SQLiteSession(session_key, self.session_db)) as session,
             ):
-                async with asyncio.timeout(_TASK_TIMEOUT):
+                async with asyncio.timeout(ANSWER_TIMEOUT_SECONDS):
                     result = await Runner.run(
                         agent,
                         question,

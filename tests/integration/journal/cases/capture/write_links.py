@@ -82,16 +82,25 @@ def verify_source_fidelity_gap(write: WireObject) -> None:
             },
         },
     )
-    payload = {**write["payload"], "native_id": "registered-check-new-write"}
-    del payload["extraction_event_id"]
     later = {
         **write,
         "event_id": str(uuid.uuid4()),
         "operation_id": str(uuid.uuid4()),
         "producer_epoch": str(uuid.uuid4()),
-        "payload": payload,
+        "payload": {
+            **write["payload"],
+            "native_id": "registered-check-new-write",
+        },
     }
-    submit([later])
+    direct = {
+        **later,
+        "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
+        "producer_epoch": str(uuid.uuid4()),
+        "payload": {**write["payload"], "native_id": "direct-write"},
+    }
+    del direct["payload"]["extraction_event_id"]
+    submit([direct, later])
     new_selection = {
         "check": automatic,
         "subject": {"source_id": SOURCE_ID, "event_id": later["event_id"]},
@@ -111,6 +120,15 @@ def verify_source_fidelity_gap(write: WireObject) -> None:
         ]
         == "inconclusive"
     )
+    direct_preparation = request(
+        "checks/prepare",
+        body={
+            "check": automatic,
+            "subject": {"source_id": SOURCE_ID, "event_id": direct["event_id"]},
+        },
+        token=READ_TOKEN,
+    )
+    assert direct_preparation["registration"] is None
     request(
         "checks/prepare",
         404,

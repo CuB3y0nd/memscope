@@ -3,12 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { Flag } from "lucide-react";
 import type { Event } from "../../journal/evidence/event";
 import { findingPath, type FindingEntry } from "../../journal/evidence/finding";
-import { useFindingInbox, writeFindingsQuery } from "../finding-inbox";
+import {
+  subjectKey,
+  useFindingInbox,
+  writeFindingsQuery,
+} from "../finding-inbox";
 import { findingHeadline } from "../finding-title";
-
-function subjectKey(source: string, event: string) {
-  return JSON.stringify([source, event]);
-}
 
 /** Annotate the current page from the public inbox and complete a truncated lookup by write. */
 export function useActivityFindings(events: Event[], enabled: boolean) {

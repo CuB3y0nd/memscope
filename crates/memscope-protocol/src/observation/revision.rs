@@ -53,6 +53,9 @@ pub struct NativeWrite {
     pub scope_lifecycle: String,
     /// Completed native write position as a canonical unsigned decimal string.
     pub position: String,
+    /// True for an observed update and false for an observed add. Absent if unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update: Option<bool>,
     /// Observed predecessor, when the qualified adapter can identify it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous: Option<PreviousWrite>,

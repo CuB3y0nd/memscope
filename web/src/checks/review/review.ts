@@ -56,7 +56,7 @@ export function reviewRequest(
     ...proof,
     publication: {
       reason: basis,
-      source_excerpt: source,
+      source_excerpts: [source],
       write_excerpt: memory.text,
     },
   };

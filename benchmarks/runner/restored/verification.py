@@ -24,6 +24,10 @@ from benchmarks.runner.restored.launch import (
 )
 
 
+class IncompleteCapture(ValueError):
+    """The execution returned without uniquely qualified observations."""
+
+
 @dataclass(frozen=True)
 class CapturedRun:
     """Evidence for comparing independently restored attempts.
@@ -207,8 +211,10 @@ def _verify_evidence(
     # the largest allowed single page and reject any truncated inventory.
     page = request("events?include_runs=true&limit=100")
     if page["next_cursor"] is not None:
-        raise ValueError("The isolated attempt exceeds a single evidence page")
-    (start,) = [
+        raise IncompleteCapture(
+            "The isolated attempt exceeds a single evidence page"
+        )
+    starts = [
         row
         for row in page["events"]
         if row["source_id"] == execution_source
@@ -219,6 +225,9 @@ def _verify_evidence(
         ]
         == reply.request_id
     ]
+    if len(starts) != 1:
+        raise IncompleteCapture("Expected one complete task entry")
+    start = starts[0]
     start_event = start["observation"]
     recorded = json.loads(start_event["payload"]["input"]["text"])
     if recorded != task.frame or start_event["session_id"] != task.session_id:
@@ -249,7 +258,10 @@ def _verify_evidence(
             "The terminal observation does not match the restored task"
         )
 
-    (recall,) = run["recalls"]["searches"]
+    searches = run["recalls"]["searches"]
+    if len(searches) != 1:
+        raise IncompleteCapture("Expected one captured native search")
+    recall = searches[0]
     if (
         recall["source_id"] != backend_source
         or recall["query"] != task.question
@@ -267,17 +279,20 @@ def _verify_evidence(
             "The restored search returned a different native record"
         )
 
-    (context,) = [
+    contexts = [
         row
         for row in events
         if row["observation"]["payload"]["kind"] == "context_use"
     ]
+    if len(contexts) != 1:
+        raise IncompleteCapture("Expected one captured model request")
+    context = contexts[0]
     client_request = context["observation"]["payload"]["request"]
     if (
         context["source_id"] != execution_source
         or client_request["status"] != "available"
     ):
-        raise ValueError("The actual application request is unavailable")
+        raise IncompleteCapture("The actual application request is unavailable")
     model_request = json.loads(client_request["text"])
     if model_request["model"] != PROFILE["answer"]["name"] or model_request[
         "messages"
@@ -336,7 +351,9 @@ def _verify_evidence(
         (backend_source, "unknown"),
         (execution_source, "unknown"),
     ]:
-        raise ValueError("Unexpected source coverage or a reported capture gap")
+        raise IncompleteCapture(
+            "Unexpected source coverage or a reported capture gap"
+        )
     return CapturedRun(
         reply.request_id,
         run_id,

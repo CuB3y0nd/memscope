@@ -20,6 +20,7 @@ from backends.mem0.suite.native.retrieval_lifecycle import (
 from backends.mem0.suite.native.update_evidence import verify_update_evidence
 from backends.mem0.suite.observations.capture import verify_capture
 from backends.mem0.suite.observations.continuation import verify_continuation
+from backends.mem0.suite.snapshots.state_evolution import verify_state_evolution
 from backends.mem0.suite.snapshots.verification import verify_snapshot
 
 
@@ -68,6 +69,8 @@ def main() -> None:
             "reset",
             "retention",
             "snapshot",
+            "state-evolution",
+            "state-evolution-live",
             "retrieval-lifecycle",
         ),
     )
@@ -88,7 +91,10 @@ def main() -> None:
     model_port = urlsplit(args.base_url).port
     assert model_port is not None
     allowed_ports = {args.qdrant_port}
-    if not args.fixture_embeddings and args.stage != "retrieval-lifecycle":
+    if not args.fixture_embeddings and args.stage not in {
+        "retrieval-lifecycle",
+        "state-evolution",
+    }:
         allowed_ports.add(model_port)
     blocked = restrict_connections(allowed_ports)
 
@@ -108,6 +114,13 @@ def main() -> None:
     elif args.stage == "retrieval-lifecycle":
         checks = verify_retrieval_lifecycle(
             args.scratch, args.base_url, args.qdrant_port
+        )
+    elif args.stage in {"state-evolution", "state-evolution-live"}:
+        checks = verify_state_evolution(
+            args.scratch,
+            args.base_url,
+            args.qdrant_port,
+            live_answers=args.stage == "state-evolution-live",
         )
     elif args.stage == "snapshot":
         if not args.fixture_embeddings:

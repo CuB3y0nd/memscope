@@ -59,6 +59,15 @@ pub enum InspectSection {
         /// Maximum UTF-8 bytes permitted for this chunk.
         maximum_bytes: u16,
     },
+    /// Verified native predecessors and successors of the exact MemoryRef.
+    MemoryLineage {
+        /// Inclusive Journal cut. Omit to use the current recorded boundary.
+        #[serde(default, deserialize_with = "JournalPosition::deserialize_present")]
+        #[schemars(with = "JournalPosition")]
+        through: Option<JournalPosition>,
+        /// Maximum hops in each direction (1 to 8, defaults to 4).
+        maximum_hops: Option<u8>,
+    },
     /// The beginning of the frozen text for an exact MemoryRef.
     MemoryText {
         /// Maximum UTF-8 bytes permitted for this excerpt.

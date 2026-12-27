@@ -2,15 +2,22 @@
 
 import json
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from threading import Event
 from unittest.mock import ANY, Mock, patch
 
 import pytest
 from memscope_runner.fields import items, record
-from memscope_runner.workflow import Row, Stopped, coordinator, subscription
-from memscope_runner.workflow.planning import Plan, investigate
-from memscope_runner.workflow.review import assess
+from memscope_runner.workflow import (
+    Row,
+    Stopped,
+    concerns,
+    coordinator,
+    subscription,
+)
+from memscope_runner.workflow.planning import Plan, _cited_source, investigate
+from memscope_runner.workflow.review import assess, assess_pending, evaluate
 from memscope_runner.workflow.screening import (
     PendingWrite,
     Screening,
@@ -144,6 +151,81 @@ def test_sparse_screening_does_not_wait_for_a_full_batch(
         assert screening.due()
 
 
+@pytest.mark.parametrize("adjudication_available", [True, False])
+def test_adjudication_sends_only_unresolved_observations(
+    tmp_path: Path,
+    adjudication_available: bool,
+) -> None:
+    """One independent pass cannot change an unresolved decision to a pass."""
+    (tmp_path / "finding.json").write_text(
+        json.dumps({"id": "finding", "revision": "1"})
+    )
+    paths = tuple(
+        tmp_path / f"{value}.json" for value in ("clear", "uncertain")
+    )
+    for path in paths:
+        path.write_text(
+            json.dumps(
+                {
+                    "pending": {
+                        "request_sha256": path.stem,
+                        "requests": [
+                            {
+                                "kind": "satisfies",
+                                "criterion": "Return the supported amount.",
+                                "actual": path.stem,
+                                "evidence": ["Verified amount"],
+                            }
+                        ],
+                    },
+                }
+            )
+        )
+
+    def judge(*args: object, **_: object) -> Row:
+        subject = record(args[2])
+        slots = list(map(record, items(args[3])))
+        if subject["round"] == 2:
+            assert [slot["actual"] for slot in slots] == ["uncertain"]
+            if not adjudication_available:
+                raise Stopped(
+                    "The budget cannot reserve an additional reviewer"
+                )
+        return {
+            "items": [
+                {
+                    "key": slot["key"],
+                    "status": "pass",
+                    "why": "Supported",
+                    "witnesses": [0],
+                }
+                if subject["round"] == 2 or slot["actual"] == "clear"
+                else {
+                    "key": slot["key"],
+                    "status": "unknown",
+                    "why": "Ambiguous",
+                    "witnesses": [],
+                }
+                for slot in slots
+            ]
+        }
+
+    with patch(
+        "memscope_runner.workflow.review.turn", side_effect=judge
+    ) as calls:
+        decisions = evaluate(Mock(), tmp_path, paths, experiment="experiment")
+    assert calls.call_count == 2
+    clear, unknown = (record(items(row["decisions"])[0]) for row in decisions)
+    assert clear["holds"] is True
+    assert unknown == {
+        "holds": None,
+        "basis": "Independent reviewers disagreed."
+        if adjudication_available
+        else "Ambiguous",
+        "witnesses": [],
+    }
+
+
 def test_blind_review_preserves_bindings_and_requires_real_citations(
     tmp_path: Path,
 ) -> None:
@@ -206,6 +288,227 @@ def test_blind_review_preserves_bindings_and_requires_real_citations(
         )
 
 
+@pytest.mark.parametrize(
+    "status,baseline,holds",
+    [
+        ("pass", "pass", True),
+        ("fail", "pass", False),
+        ("unknown", "fail", None),
+    ],
+)
+def test_patch_requires_a_separate_review_for_each_included_concern(
+    status: str,
+    baseline: str,
+    holds: bool | None,
+) -> None:
+    """Keep an uncertain or failed addition from approving the entire patch."""
+    source = "Birch pickup is Friday. Loading asked for two spaces."
+    review: Row = {
+        "state_reference": "Preserve the reported status of both items.",
+        "affected_expectation": "Report the collection and reservation status.",
+        "concern_expectations": [
+            {
+                "concern": 0,
+                "source_quote": "Birch pickup",
+                "state": "Pickup",
+                "answer": "Pickup",
+            },
+            {
+                "concern": 1,
+                "source_quote": "asked for two spaces",
+                "state": "Reservation requested",
+                "answer": "Do not claim a reservation was confirmed",
+            },
+        ],
+    }
+    frozen: Row = {}
+    primary, secondary = map(record, items(review["concern_expectations"]))
+    copied = review | {
+        "concern_expectations": [primary, primary | {"concern": 1}]
+    }
+    assert not concerns.freeze(copied, frozen, [0, 1], source)
+    assert not concerns.freeze(
+        review
+        | {
+            "concern_expectations": [
+                primary,
+                secondary | {"source_quote": "Friday"},
+            ]
+        },
+        frozen,
+        [0, 1],
+        source,
+        anchors={0: "Birch pickup", 1: "asked for two spaces"},
+    )
+    assert not concerns.freeze(review, frozen, [0], source)
+    assert concerns.freeze(review, frozen, [0, 1], source)
+    actual = (
+        "Pickup is on Friday. It is unclear whether any spaces were reserved."
+    )
+    pending: list[Row] = [
+        {
+            "request_sha256": "sealed",
+            "requests": [
+                {
+                    "kind": "satisfies",
+                    "criterion": "Answer the question",
+                    "actual": actual,
+                    "evidence": [
+                        "What is the pickup and reservation status?",
+                        frozen["affected_expectation"],
+                    ],
+                }
+            ],
+        }
+    ]
+
+    def judge(obligations: list[Row]) -> Row:
+        assert len(obligations) == 3
+        assert all(entry["actual"] == actual for entry in obligations)
+        result = []
+        for entry in obligations:
+            evidence = items(entry["evidence"])
+            outcome = (
+                status if "Do not claim" in str(evidence[-1]) else baseline
+            )
+            result.append(
+                {
+                    "key": entry["key"],
+                    "status": outcome,
+                    "why": "Reviewed against the source",
+                    "witnesses": [0] if outcome == "pass" else [],
+                }
+            )
+        return {"items": result}
+
+    (receipt,) = assess_pending(pending, judge)
+    assert receipt["request_sha256"] == "sealed"
+    assert record(items(receipt["decisions"])[0])["holds"] is holds
+
+
+def test_review_can_retain_a_second_concern_without_confirming_it() -> None:
+    """Preserve an unresolved issue grounded in the actual user input."""
+    write = PendingWrite(
+        "job",
+        "digest",
+        {},
+        "Birch is on display. Two spaces are reserved.",
+        (
+            "New Messages:\nuser: Birch pickup is Friday.\nLoading asked for two spaces.\nassistant: No other updates.",
+        ),
+        None,
+    )
+    secondary: Row = {
+        "headline": "Reservation status uncertain",
+        "reason": "The message records a request.",
+        "slot": 0,
+        "source_quote": "asked for two spaces",
+        "memory_quote": "spaces are reserved",
+        "evidence_needed": "Confirmation the spaces were reserved",
+        "effect": None,
+    }
+    proposal = write.verification(
+        {
+            "verdict": "distorted",
+            "reason": "Pickup and display describe different operations.",
+            "headline": "Pickup became a display",
+            "slot": 0,
+            "source_quote": "Birch pickup",
+            "memory_quote": "Birch is on display",
+            "effect": {
+                "source_support": "supported",
+                "question": "How is Birch being handled?",
+                "source_answer": "Arrange pickup",
+                "memory_answer": "Arrange display",
+                "requirement": None,
+            },
+            "concerns": [
+                secondary | {"source_quote": "No other updates."},
+                secondary,
+            ],
+        }
+    )
+    publication = record(proposal["publication"])
+    (pending,) = map(record, items(publication["concerns"]))
+    assert pending["evidence_needed"] == "Confirmation the spaces were reserved"
+    assert pending["source_excerpt"] == {
+        "slot": 0,
+        "text": "asked for two spaces",
+    }
+
+
+def test_probe_reviewer_gets_only_cited_words_from_the_verified_extraction() -> (
+    None
+):
+    """Keep later context and other observations out of the independent review."""
+    original = "Birch pickup is Friday."
+    confirmation = "user: Two spaces were reserved."
+    body = confirmation + "\nassistant: Another conversation."
+    write = PendingWrite(
+        "job",
+        "digest",
+        {},
+        "Birch is on display.",
+        ("New Messages:\n" + body,),
+        None,
+    )
+    extraction: Row = {"source_id": "mem0", "event_id": "extraction"}
+    citation = {
+        "origin": {
+            "kind": "recording",
+            "field": "extraction_conversation",
+            "event": extraction,
+            "slot": 0,
+        },
+        "start": 0,
+        "end": len(confirmation.encode()),
+    }
+    wrong = citation | {
+        "origin": record(citation["origin"])
+        | {"event": {**extraction, "event_id": "other"}},
+        "end": len(body.encode()),
+    }
+    assert (
+        _cited_source(
+            write, extraction, original, {"citations": [citation, wrong]}
+        )
+        == original + "\n\n" + confirmation
+    )
+
+
+def test_transition_batch_shares_criteria_across_distinct_source_groups() -> (
+    None
+):
+    """Share the full approved condition without conflating the facts or check kind."""
+    writes = [
+        PendingWrite(
+            f"job-{index}",
+            f"digest-{index}",
+            {},
+            "The new rate applies.",
+            sources,
+            criterion,
+            transition=True,
+        )
+        for index, (sources, criterion) in enumerate(
+            (
+                (("Prior rate A.", "Notice A."), "Check the update."),
+                (("Prior rate B.", "Notice B."), "Check the update."),
+                (("Initial notice C.",), "Check the creation."),
+            )
+        )
+    ]
+    payload = packet("Approved question", writes)
+    groups = list(map(record, items(payload["groups"])))
+    assert payload["criteria"] == ["Check the update.", "Check the creation."]
+    assert [group["criterion"] for group in groups] == [0, 0, 1]
+    assert [group["sources"] for group in groups] == [
+        {0: ["Prior rate A."], 1: ["Notice A."]},
+        {0: ["Prior rate B."], 1: ["Notice B."]},
+        {0: ["Initial notice C."]},
+    ]
+
+
 def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
     """Citations remain local even when two writes share one source group."""
     slots = (
@@ -257,7 +560,7 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
     assert write.verification(decision[0])["publication"] == {
         "reason": "Travel confirmed\nThe plan is tentative.",
         "write_excerpt": "is travelling",
-        "source_excerpt": {"slot": 1, "text": "may travel"},
+        "source_excerpts": [{"slot": 1, "text": "may travel"}],
     }
     assert other.verification(decision[1])["decisions"] == [
         {
@@ -368,17 +671,19 @@ def test_screening_needs_a_grounded_reason_to_escalate_unstated_details() -> (
 
 
 @pytest.mark.parametrize(
-    ("supports_control", "revision_supported", "can_revise"),
+    ("supports_control", "scoped_control", "revision_supported", "can_revise"),
     [
-        (True, False, False),
-        (False, True, True),
-        (False, False, True),
-        (False, False, False),
+        (True, True, False, False),
+        (True, False, True, True),
+        (False, True, True, True),
+        (False, True, False, True),
+        (False, True, False, False),
     ],
 )
 def test_control_requires_a_retained_fact_from_both_versions(
     tmp_path: Path,
     supports_control: bool,
+    scoped_control: bool,
     revision_supported: bool,
     can_revise: bool,
 ) -> None:
@@ -388,13 +693,15 @@ def test_control_requires_a_retained_fact_from_both_versions(
     ref = {"id": "one", "revision": "1"}
     subject: Row = {"source_id": "backend", "event_id": "write"}
     finding = {**ref, "check_id": "check", "subject": subject}
+    scope = "Reply with only the carton count."
     proposal = {
         "affected_task": "Is the shipment's gate open?",
-        "normal_task": "How many cartons does the shipment contain?",
+        "normal_task": "How many cartons does the shipment contain?"
+        + (f" {scope}" if scoped_control else ""),
         "replacement": source,
     }
     revised = proposal | {
-        "normal_task": "What is the carton count for the shipment?"
+        "normal_task": f"What is the carton count for the shipment? {scope}"
     }
     quote = "contains four cartons"
     review: Row = {
@@ -409,6 +716,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
         "normal_evidence": {
             "source_quote": "contains four cartons",
             "memory_quote": quote if supports_control else "five cartons",
+            "answer_scope_quote": scope,
         },
     }
     owner = Mock()
@@ -424,13 +732,14 @@ def test_control_requires_a_retained_fact_from_both_versions(
         },
         {"prepared": True, "focused_task": None},
         {
+            "extraction": {"source_id": "backend", "event_id": "extraction"},
             "source": {
                 "earlier": False,
                 "later": False,
                 "before": "",
                 "highlight": source,
                 "after": "",
-            }
+            },
         },
         proposal,
         revised,
@@ -443,9 +752,13 @@ def test_control_requires_a_retained_fact_from_both_versions(
         assert isinstance(decision, dict)
         assert "normal_evidence" not in decision
         first = payload["round"] == 1
-        admitted = supports_control if first else revision_supported
+        admitted = (
+            supports_control and scoped_control if first else revision_supported
+        )
         assert decision["independent_control"] is admitted
         assert decision["revisable"] is (can_revise and not admitted)
+        if first and not scoped_control:
+            assert "answer" in decision["basis"].lower()
         for key in ("affected_expectation", "normal_expectation"):
             expected = review[key]
             if admitted:
@@ -485,6 +798,7 @@ def test_control_requires_a_retained_fact_from_both_versions(
                         "memory_quote": quote
                         if revision_supported
                         else "five cartons",
+                        "answer_scope_quote": scope,
                     }
                 },
             ],
@@ -514,9 +828,10 @@ def test_control_requires_a_retained_fact_from_both_versions(
             }
         else:
             assert len(call.args) == 3
-    if supports_control or revision_supported:
+    original_supported = supports_control and scoped_control
+    if original_supported or revision_supported:
         assert plan and plan.proposal == (
-            proposal if supports_control else revised
+            proposal if original_supported else revised
         )
     else:
         assert plan is None
@@ -594,7 +909,7 @@ def test_only_a_completed_capture_can_release_proposals(
     ):
         screen.return_value.drain.side_effect = drain
         screen.return_value.results = []
-        candidates = coordinator.monitor(owner, tmp_path, {}, done, cancel)
+        candidates = coordinator.monitor(owner, tmp_path, [{}], done, cancel)
     if aborted:
         assert not candidates
         worker.assert_called_once_with(
@@ -618,7 +933,8 @@ def test_report_prepared_after_intake_reaches_the_analyst(
     done.set()
     check: Row = {"check_id": "approved"}
     pending = [check]
-    stages = iter([None, {"stage": "prepared"}])
+    stages = iter([None, None, {"stage": "prepared"}])
+    published: list[Row] = []
 
     def drain(
         notify: Callable[[PendingWrite, Row], None], *, cancel: Event
@@ -632,6 +948,8 @@ def test_report_prepared_after_intake_reaches_the_analyst(
         stage = next(stages)
         if stage is None:
             review.assert_not_called()
+        else:
+            assert published == [{"investigation": None}]
         return {"investigation": stage}
 
     with (
@@ -644,7 +962,13 @@ def test_report_prepared_after_intake_reaches_the_analyst(
         screen.return_value.drain.side_effect = drain
         screen.return_value.results = []
         candidates = coordinator.monitor(
-            owner, tmp_path, {}, done, cancel, wait_for_preparation=True
+            owner,
+            tmp_path,
+            [{}],
+            done,
+            cancel,
+            wait_for_preparation=True,
+            on_publication=published.append,
         )
     assert len(candidates) == 1
     review.assert_called_once_with(
@@ -657,18 +981,22 @@ def test_report_prepared_after_intake_reaches_the_analyst(
     )
 
 
-def test_later_write_is_screened_before_an_analyst_follow_up(
+def test_another_enrolled_check_can_screen_before_an_analyst_follow_up(
     tmp_path: Path,
 ) -> None:
-    """Allow discovery to progress at a settled turn boundary."""
+    """A busy check yields the review slot at a settled turn boundary."""
     owner = Mock()
     done, cancel = Event(), Event()
     write = Mock(spec=PendingWrite)
     stages: list[str] = []
-    turns: list[str] = ["first"]
+    integrity_turns = ["first"]
+    evolution_turns = ["second"]
 
     def drain(
-        notify: Callable[[PendingWrite, Row], None], *, cancel: Event
+        turns: list[str],
+        notify: Callable[[PendingWrite, Row], None],
+        *,
+        cancel: Event,
     ) -> int:
         if not turns:
             return 0
@@ -688,7 +1016,6 @@ def test_later_write_is_screened_before_an_analyst_follow_up(
     ) -> Plan:
         if result["check_id"] == "first":
             stages.append("first investigation")
-            turns.append("second")
             before_follow_up()
             stages.append("first independent review")
         else:
@@ -700,10 +1027,16 @@ def test_later_write_is_screened_before_an_analyst_follow_up(
         patch.object(coordinator, "Screening") as screen,
         patch.object(coordinator, "investigate", side_effect=review),
     ):
-        screen.return_value.due.side_effect = lambda: bool(turns)
-        screen.return_value.drain.side_effect = drain
-        screen.return_value.results = []
-        candidates = coordinator.monitor(owner, tmp_path, {}, done, cancel)
+        integrity = Mock(results=[])
+        integrity.due.side_effect = lambda: bool(integrity_turns)
+        integrity.drain.side_effect = partial(drain, integrity_turns)
+        evolution = Mock(results=[])
+        evolution.due.side_effect = lambda: bool(evolution_turns)
+        evolution.drain.side_effect = partial(drain, evolution_turns)
+        screen.side_effect = [integrity, evolution]
+        candidates = coordinator.monitor(
+            owner, tmp_path, [{}, {}], done, cancel
+        )
     assert len(candidates) == 2
     assert stages == [
         "check first",

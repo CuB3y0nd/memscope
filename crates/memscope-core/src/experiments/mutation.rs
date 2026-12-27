@@ -40,7 +40,7 @@ pub(super) async fn origin(
             AND original.position = write.position
          JOIN check_attempts check_result ON check_result.attempt_id = $4
          JOIN check_bindings check_config ON check_config.approval_id = $6
-           AND check_config.registered_check = 'source_fidelity'
+           AND check_config.registered_check IN ('source_fidelity', 'state_transition')
          JOIN LATERAL (
                SELECT snapshot.event_id FROM journal_events snapshot
                JOIN memory_version_content state ON state.source_id = snapshot.source_id
@@ -68,7 +68,14 @@ pub(super) async fn origin(
            AND write.observation #>> '{payload,change}' = 'write'
            AND original.body IS NOT NULL
            AND check_result.proof ->> 'method' = 'independent_review'
-           AND check_result.proof #>> '{verification,publication,reason}' IS NOT NULL",
+           AND (check_result.proof #>> '{verification,publication,reason}' IS NOT NULL
+                OR EXISTS (
+                    SELECT FROM current_reviewed_memory_writes review
+                      JOIN public_finding_revisions current ON current.revision = review.finding_revision
+                    WHERE check_config.registered_check = 'state_transition'
+                      AND review.source_id = write.source_id AND review.version_id = original.version_id
+                      AND current.result ->> 'check_id' = $4
+                ))",
     )
     .bind(&result.subject.source_id)
     .bind(&result.subject.event_id)
@@ -132,9 +139,7 @@ pub(super) async fn verify_comparison(
     )
     .await?
     {
-        return Err(ExperimentError::Invalid(
-            "the normal task lacks comparable use of the reviewed record",
-        ));
+        return Err(ExperimentError::NormalUseUnverified);
     }
     Ok(replacement)
 }

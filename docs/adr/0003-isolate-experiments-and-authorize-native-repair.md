@@ -6,6 +6,9 @@ Verify actual request correlation, startup effects, and before-task state. Freez
 
 Freeze each verification slot's check, checkpoint, selector, role, and required input data revision before admitting the plan. Use the same data revision across both arms and all repetitions. Bind it independently to each actual subject. Each execution needs its own evidence and result. Changing a check's admission mode cannot waive a required check.
 
-A Candidate Patch identifies one exact proposed edit. The current path admits one replacement in an isolated replica. Before a separate application the owner must approve the same verified comparison, exact change and registered quiescent demo. The executor checks the native precondition before writing once. An uncertain result stops for reconciliation. Completion also requires a fresh inventory and fresh independent checks. [Check settings](0008-configure-registered-checks.md) · [Native repair](../runner-isolation.md)
+A Candidate Patch identifies one exact proposed edit. Each experiment changes one record in its edited replica. A qualifying failure
+permits one new candidate against the same frozen workload. One local timeout
+before review may receive a fresh isolated execution. The earlier attempt
+continues to record its own verdict. Before a separate application the owner must approve the same verified comparison, exact change and registered quiescent demo. The executor checks the native precondition before writing once. An uncertain result stops for reconciliation. Completion also requires a fresh inventory and fresh independent checks. [Check settings](0008-configure-registered-checks.md) · [Native repair](../runner-isolation.md)
 
 Apply only the original validated plan to an independently authorized quiescent demo Target through its native entry point. Recheck live preconditions and approval at that boundary. Stop remaining writes on partial or unknown outcome and require reconciliation before retry. A Finding resolves after fresh state and, where required, independently checked actual behavior.

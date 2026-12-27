@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 DEFAULT_MODEL_URL = "http://127.0.0.1:8080/v1"
 LOCAL_MODEL_KEY = "memscope-local"
+ANSWER_TIMEOUT_SECONDS = 600
+EMBEDDING_TIMEOUT_SECONDS = 30
 
 
 class Model(TypedDict):

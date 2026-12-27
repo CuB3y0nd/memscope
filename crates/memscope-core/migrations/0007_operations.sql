@@ -29,7 +29,7 @@ CREATE VIEW enabled_reviews AS
 SELECT b.approval_id
 FROM review_enrollments g JOIN check_bindings b USING (approval_id)
 WHERE NOT b.private AND b.revoked_at IS NULL AND b.superseded_through IS NULL
-  AND b.continuous_through IS NOT NULL AND b.registered_check = 'source_fidelity';
+  AND b.continuous_through IS NOT NULL AND b.registered_check IN ('source_fidelity', 'state_transition');
 
 -- One owner-issued identity per actual attempt. Cumulative interim counters
 -- are replaced, never added, and each terminal receipt is immutable.
@@ -50,7 +50,8 @@ CREATE TABLE work_receipts (
 CREATE TABLE reserved_work (
     purpose text NOT NULL,
     identity text NOT NULL,
-    round smallint CHECK (round = 1 OR (round = 2 AND purpose IN ('investigation', 'probe_review'))),
+    round smallint CHECK (round = 1 OR (round = 2 AND purpose IN ('investigation', 'probe_review', 'verification'))
+        OR (round = 3 AND purpose = 'investigation')),
     attempt_id uuid NOT NULL REFERENCES work_receipts,
     PRIMARY KEY (purpose, identity, round)
 );
@@ -64,18 +65,38 @@ CREATE TABLE finding_task_reviews (
     criteria_digest bytea,
     rejected jsonb,
     feedback text,
-    experiment_id uuid UNIQUE,
-    stopped jsonb,
     PRIMARY KEY (finding_revision, round),
     FOREIGN KEY (finding_revision, round) REFERENCES finding_proposals ON DELETE CASCADE,
     CHECK ((criteria_digest IS NOT NULL) <> (rejected IS NOT NULL)),
-    CHECK (feedback IS NULL OR (rejected IS NOT NULL AND octet_length(feedback) BETWEEN 1 AND 512)),
-    CHECK (experiment_id IS NULL OR criteria_digest IS NOT NULL),
-    CHECK (stopped IS NULL OR experiment_id IS NOT NULL)
+    CHECK (feedback IS NULL OR (rejected IS NOT NULL AND octet_length(feedback) BETWEEN 1 AND 512))
 );
 
 CREATE TRIGGER notify_finding_trial
 AFTER INSERT OR UPDATE ON finding_task_reviews FOR EACH ROW EXECUTE FUNCTION notify_finding_change();
+
+-- Task review remains immutable while candidates and physically independent
+-- runs acquire their own identities. At most three executions can be admitted.
+CREATE TABLE finding_experiment_attempts (
+    finding_revision bigint NOT NULL,
+    round smallint NOT NULL,
+    execution smallint NOT NULL CHECK (execution BETWEEN 1 AND 3),
+    experiment_id uuid PRIMARY KEY,
+    control_journal uuid NOT NULL UNIQUE,
+    treatment_journal uuid NOT NULL UNIQUE,
+    frozen bytea NOT NULL CHECK (octet_length(frozen) = 32),
+    stops jsonb,
+    evidence jsonb,
+    repair_feedback jsonb,
+    verified_arms jsonb,
+    revisable boolean NOT NULL DEFAULT false,
+    FOREIGN KEY (finding_revision, round) REFERENCES finding_proposals,
+    UNIQUE (finding_revision, execution),
+    CHECK (NOT revisable OR (stops IS NOT NULL AND repair_feedback IS NOT NULL))
+);
+
+CREATE TRIGGER notify_finding_experiment_attempt
+AFTER INSERT OR UPDATE ON finding_experiment_attempts
+FOR EACH ROW EXECUTE FUNCTION notify_finding_change();
 
 -- Receipt identity, not a job name or text match, determines the visible stage.
 CREATE VIEW finding_turns AS

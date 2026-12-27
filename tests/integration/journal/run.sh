@@ -116,7 +116,7 @@ write_capture_config "$capture_file" contract-source task-source both complete
 # returned revision and a completed write. Reuse the same credentials.
 revision_scope="$repository/tests/contracts/registration/revision-scope.json"
 set_revision_profile() {
-    uv run --no-project --no-env-file python - "$capture_file" "$1" <<'PY'
+    uv run --no-project --no-env-file python - "$capture_file" "$1" "${2-}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -133,7 +133,7 @@ PY
 }
 
 set_authentication() {
-    uv run --no-project --no-env-file python - "$capture_file" "$1" <<'PY'
+    uv run --no-project --no-env-file python - "$capture_file" "$1" "${2-}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -144,6 +144,8 @@ config["execution_authentication"] = {
     "issuer": sys.argv[2],
     "method": "unix_peer_credentials",
 }
+if sys.argv[3]:
+    config["execution_authentication"]["trusted_change_subject"] = sys.argv[3]
 path.write_text(json.dumps(config), encoding="utf-8")
 PY
 }
@@ -497,12 +499,30 @@ if register_store version-collection "$registration" 2>/dev/null; then
     printf '%s\n' 'An existing native write registration was overwritten.' >&2
     exit 1
 fi
+set_authentication local-entry billing-maintainer
 start_server transitions --native-write-registration "$registration"
 run_smoke memory.transitions "$registration"
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_TRANSITION=1 pnpm --dir web test:e2e --grep 'verified previous version'
 fi
 stop_server
+
+# Protection requires the qualified recall profile as well as the writer lifecycle.
+"${compose[@]}" exec -T postgres createdb --username memscope protected_transitions
+set_revision_profile qualified
+start_server protected_transitions --native-write-registration "$registration"
+(
+    cd "$scratch"
+    DATABASE_URL="$database_base/protected_transitions" MEMSCOPE_NATIVE_REGISTRATION="$registration" \
+    PYTHONOPTIMIZE=0 PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository" \
+        uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
+        python -m cases.checks.state_transition "$registration"
+)
+if [[ "${1:-}" == --browser ]]; then
+    MEMSCOPE_TEST_STATE_TRANSITION=1 pnpm --dir web test:e2e --grep 'uses the shared trigger editor'
+fi
+stop_server
+set_revision_profile ordinary
 
 start_server transitions --native-write-registration "$registration"
 stop_server

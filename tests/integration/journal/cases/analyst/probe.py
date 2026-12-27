@@ -230,11 +230,17 @@ def verify_app_server(
         "finding": approved_finding,
         "current": True,
         "explanation": None,
+        "repair_attempts": [],
     }
     assert request(
         f"findings/{sibling_finding['id']}/{sibling_finding['revision']}",
         token=READ_TOKEN,
-    ) == {"finding": sibling_finding, "current": True, "explanation": None}
+    ) == {
+        "finding": sibling_finding,
+        "current": True,
+        "explanation": None,
+        "repair_attempts": [],
+    }
     expected = {
         "kind": "run",
         "run_id": allowed,

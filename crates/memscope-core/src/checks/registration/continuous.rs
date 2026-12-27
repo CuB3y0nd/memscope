@@ -35,6 +35,14 @@ struct WaitingWrite {
     approval: ClaimedBinding,
 }
 
+/// A previously scanned change whose trusted task entry arrived later.
+#[derive(sqlx::FromRow)]
+struct WaitingTransition {
+    event_id: String,
+    #[sqlx(flatten)]
+    approval: ClaimedBinding,
+}
+
 impl Journal {
     /// Process Continuous bindings while the Journal is serving.
     ///
@@ -60,7 +68,7 @@ impl Journal {
     /// Give both new observations and new evidence a turn under sustained traffic.
     async fn evaluate_continuous(&self, actor: &CheckActor) -> Result<bool, CheckError> {
         let admitted = self.admit_observations(actor).await?;
-        let revisited = self.revisit_write(actor).await?;
+        let revisited = self.revisit_source(actor).await?;
         Ok(admitted || revisited)
     }
 
@@ -85,10 +93,22 @@ impl Journal {
             .continuous_through
             .ok_or(CheckError::Invalid)?;
         let events = sqlx::query_as::<_, (i64, Json<Observation>)>(
-            "SELECT position, observation FROM journal_events
+            "SELECT position, observation FROM journal_events candidate
              WHERE source_id = $1 AND observation #>> '{payload,kind}' = $2
                AND position > $3 AND position <= $4
-               AND (NOT $6 OR observation #>> '{payload,change}' = 'write')
+               AND CASE $6
+                   WHEN 'source_fidelity' THEN observation #>> '{payload,change}' = 'write'
+                       AND observation #>> '{payload,extraction_event_id}' IS NOT NULL
+                   WHEN 'state_transition' THEN observation #>> '{payload,change}' = 'write'
+                       AND (observation #>> '{payload,native_write,update}' IN ('true', 'false')
+                            OR observation #> '{payload,native_write,previous}' IS NOT NULL)
+                       AND EXISTS (
+                           SELECT FROM trusted_change_notices notice
+                           WHERE candidate.run_id = notice.run_id AND candidate.session_id = notice.session_id
+                             AND notice.position <= $4
+                       )
+                   ELSE true
+               END
              ORDER BY position LIMIT $5",
         )
         .bind(&claimed.binding.source_id)
@@ -96,7 +116,7 @@ impl Journal {
         .bind(previous)
         .bind(claimed.journal_through)
         .bind(i64::from(BATCH_SIZE))
-        .bind(claimed.binding.profile.preset == CheckPreset::SourceFidelity)
+        .bind(claimed.binding.profile.key)
         .fetch_all(&mut *tx)
         .await?;
 
@@ -113,7 +133,11 @@ impl Journal {
                         source_id: claimed.binding.source_id.clone(),
                         event_id: event.event_id.clone(),
                     },
-                    through: *position,
+                    through: if claimed.binding.profile.preset == CheckPreset::StateTransition {
+                        claimed.journal_through
+                    } else {
+                        *position
+                    },
                     input: None,
                 };
                 register(&mut tx, actor, &selection, &claimed.binding, event, None).await?;
@@ -134,7 +158,7 @@ impl Journal {
 
     /// Drain one exact dependency per transaction. A large extraction cannot
     /// hold locks across all of its writes. Missing bodies wait for a new signal.
-    async fn revisit_write(&self, actor: &CheckActor) -> Result<bool, CheckError> {
+    async fn revisit_source(&self, actor: &CheckActor) -> Result<bool, CheckError> {
         let mut tx = self.pool.begin().await?;
         let change = sqlx::query_as::<_, (i64, String, String)>(
             "SELECT change_id, source_id, event_id FROM check_source_changes
@@ -142,7 +166,7 @@ impl Journal {
         )
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((id, source, extraction)) = change else {
+        let Some((id, source, event_id)) = change else {
             return Ok(false);
         };
         let waiting = sqlx::query_as::<_, WaitingWrite>(
@@ -158,7 +182,7 @@ impl Journal {
              ORDER BY r.registration_id LIMIT 1 FOR UPDATE OF b, r",
         )
         .bind(&source)
-        .bind(extraction)
+        .bind(&event_id)
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(waiting) = waiting {
@@ -188,13 +212,71 @@ impl Journal {
                 .bind(waiting.registration_id)
                 .execute(&mut *tx)
                 .await?;
-        } else {
+        } else if !Self::admit_late_transition(&mut tx, actor, &source, &event_id).await? {
             sqlx::query("DELETE FROM check_source_changes WHERE change_id = $1")
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
         }
         tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Revisit a change only when its exact trusted entry becomes available.
+    /// The ordinary cursor owns writes it has yet to reach.
+    async fn admit_late_transition(
+        tx: &mut sqlx::PgConnection,
+        actor: &CheckActor,
+        source: &str,
+        event_id: &str,
+    ) -> Result<bool, CheckError> {
+        let waiting = sqlx::query_as::<_, WaitingTransition>(
+            "SELECT candidate.event_id, b.*, j.position AS journal_through
+             FROM trusted_change_notices notice
+             JOIN journal_events candidate
+               ON candidate.run_id = notice.run_id AND candidate.session_id = notice.session_id
+             JOIN check_bindings b ON b.source_id = candidate.source_id
+             CROSS JOIN journal_cursor j
+             WHERE j.singleton AND notice.source_id = $1 AND notice.event_id = $2
+               AND notice.position <= j.position
+               AND b.registered_check = 'state_transition'
+               AND b.revoked_at IS NULL AND b.superseded_through IS NULL
+               AND candidate.position > b.approved_through
+               AND candidate.position <= b.continuous_through
+               AND candidate.observation #>> '{payload,kind}' = 'mutation'
+               AND candidate.observation #>> '{payload,change}' = 'write'
+               AND (candidate.observation #>> '{payload,native_write,update}' IN ('true', 'false')
+                    OR candidate.observation #> '{payload,native_write,previous}' IS NOT NULL)
+               AND NOT EXISTS (
+                   SELECT FROM check_registrations r
+                   WHERE r.approval_id = b.approval_id
+                     AND r.source_id = b.source_id AND r.event_id = candidate.event_id
+               )
+             ORDER BY candidate.position, b.approval_id LIMIT 1 FOR UPDATE OF b",
+        )
+        .bind(source)
+        .bind(event_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(waiting) = waiting else {
+            return Ok(false);
+        };
+        let approval = waiting.approval;
+        approval.binding.verify_definition()?;
+        let selection = Selection {
+            check: CheckRef {
+                id: approval.approval_id,
+                revision: approval.revision.to_string(),
+            },
+            subject: EventRef {
+                source_id: approval.binding.source_id.clone(),
+                event_id: waiting.event_id,
+            },
+            through: approval.journal_through,
+            input: None,
+        };
+        let event = subject(tx, &approval.binding, &selection.subject, selection.through).await?;
+        register(tx, actor, &selection, &approval.binding, &event, None).await?;
         Ok(true)
     }
 }

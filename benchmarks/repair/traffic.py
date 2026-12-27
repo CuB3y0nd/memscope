@@ -4,18 +4,22 @@ import json
 import subprocess
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
 from uuid import uuid4
 
-from benchmark_agent.model.client import MODEL_TIMEOUT
 from memscope_runner.fields import record, text
 
 from benchmarks.inputs import History
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.runner.restored.launch import task_frame
-from benchmarks.runner.restored.responses import correlate, read_frame
+from benchmarks.runner.restored.responses import (
+    LIVE_TASK_SECONDS,
+    correlate,
+    read_frame,
+)
+from benchmarks.scenarios import NativeWriteControl
 
 
 @dataclass(frozen=True)
@@ -26,7 +30,8 @@ class Traffic:
     transcript: Path
     timeout: int = 600
     extraction: ExtractionControl | None = None
-    protection_check: dict[str, object] | None = None
+    protect_replies: bool = False
+    native_writes: dict[str, NativeWriteControl] = field(default_factory=dict)
 
     def frames(self, history: History) -> list[dict[str, object]]:
         """Keep authored sessions intact and follow-ups read-only."""
@@ -40,7 +45,9 @@ class Traffic:
                 frame.update(
                     session_id=session.session_id,
                     task_id=user.message_id,
-                    remember_input=index < self.update_count,
+                    remember_input=not self.native_writes
+                    and index < self.update_count,
+                    memory_optional=index < self.update_count,
                 )
                 if session.reference_date is not None:
                     frame["reference_date"] = session.reference_date
@@ -114,7 +121,7 @@ def send_frames(
                     (json.dumps(frame, ensure_ascii=False) + "\n").encode()
                 )
                 app.stdin.flush()
-                response = read_frame(app.stdout, timeout=MODEL_TIMEOUT)
+                response = read_frame(app.stdout, timeout=LIVE_TASK_SECONDS)
                 (answer,) = correlate(response, (text(frame["request_id"]),))
                 if after_task is not None:
                     after_task(frame, answer)

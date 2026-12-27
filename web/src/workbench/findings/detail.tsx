@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { writeFindingsQuery } from "../../evidence/finding-inbox";
+import { reviewText } from "../../evidence/finding-title";
 import { EvidenceLink } from "../../evidence/links";
 import {
   findingPath,
@@ -10,20 +12,44 @@ import { comparisonQuery } from "../verification/query";
 import { Verification } from "../verification/verification";
 import { ReadError } from "../../ui/status";
 import { FindingEvidence } from "./evidence";
-import { FindingExplanation } from "./explanation";
+import { FindingExplanation, FindingRationale } from "./explanation";
 import { FindingInvestigation } from "./investigation";
+import { StateTransitionEvidence } from "./state-transition";
 import { FindingProposal, useFindingProposal } from "./proposal";
+import { RelatedFindings } from "./related";
+import { RepairAttempts } from "./repair-attempts";
 import { comparisonStage, investigationStage, reasonText } from "./status";
 
 /** Show the evidence, investigation and repair decision together for an exact Finding. */
 export function FindingCase({ detail }: { detail: FindingDetail }) {
-  const { finding, current } = detail;
+  const { finding, current, transition } = detail;
   const selection = findingPath(finding);
-  const proposal = useFindingProposal(selection, current);
+  const sameWrite = useQuery({
+    ...writeFindingsQuery(finding.subject.source_id, finding.subject.event_id),
+    enabled: finding.subject_kind === "mutation",
+  });
+  const related =
+    sameWrite.data?.findings.filter(({ id }) => id !== finding.id) ?? [];
+  const explanation = detail.explanation;
+  const concerns = explanation
+    ? [
+        {
+          headline: reviewText(explanation.reason).headline,
+          evidenceNeeded: null,
+        },
+        ...(explanation.concerns ?? []).map((concern) => ({
+          headline: concern.headline,
+          evidenceNeeded: concern.evidence_needed,
+        })),
+      ]
+    : undefined;
   const comparisons = useQuery({
     ...comparisonQuery(selection),
     enabled: finding.has_comparison,
   });
+  const latestComparison = comparisons.data?.experiments[0];
+  const showProposal = current && !finding.has_comparison;
+  const proposal = useFindingProposal(selection, showProposal);
   const progress =
     current && !finding.has_comparison ? finding.investigation : null;
   const reasons = progress?.stage === "stopped" ? progress.reasons : [];
@@ -57,25 +83,20 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
     )
       ? proposal.data?.normal_task
       : undefined;
-  const preparation = finding.investigation?.stage;
   const stage = finding.has_comparison
-    ? comparisonStage(comparisons.data?.experiments[0])
+    ? comparisonStage(latestComparison)
     : progress && investigationStage(progress);
   const hash = useLocation({ select: (location) => location.hash });
 
   useEffect(() => {
     if (!hash) return;
     document.getElementById(hash)?.scrollIntoView({ block: "start" });
-  }, [hash, selection, comparisons.isSuccess]);
+  }, [hash, selection, comparisons.isSuccess, proposal.isSuccess]);
 
   return (
-    <article
-      className="surface finding-case"
-      aria-label="Finding investigation"
-    >
+    <article className="finding-case" aria-label="Finding investigation">
       <section
-        className="finding-section finding-lead"
-        id="finding-assessment"
+        className="surface finding-section finding-lead"
         aria-label="Finding summary"
       >
         <div className="finding-meta">
@@ -88,27 +109,49 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
             </time>
             {!current && <span>Historical Result</span>}
           </div>
-          {stage && (
-            <span
-              className="finding-stage"
-              data-stage={stage.group}
-              role="status"
-            >
-              {stage.label}
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {stage && (
+              <span
+                className="finding-stage"
+                data-stage={stage.group}
+                role="status"
+              >
+                {stage.label}
+              </span>
+            )}
+            {current && (
+              <FindingInvestigation
+                key={selection}
+                selection={selection}
+                available={!finding.has_comparison && !finding.investigation}
+              />
+            )}
+          </div>
         </div>
-        <FindingExplanation detail={detail} />
-        {current && proposal.isError && <ReadError error={proposal.error} />}
-        {current && proposal.data && (
-          <FindingProposal selection={selection} proposal={proposal.data} />
-        )}
-        {finding.has_comparison && (
-          <a className="button self-start" href="#repair-tests">
-            View comparison
-          </a>
+        {transition ? (
+          <>
+            <FindingRationale explanation={explanation} />
+            <StateTransitionEvidence
+              finding={finding}
+              scope={transition}
+              explanation={explanation}
+            />
+          </>
+        ) : (
+          <FindingExplanation detail={detail} />
         )}
       </section>
+      {showProposal && proposal.isError && (
+        <div className="finding-section">
+          <ReadError error={proposal.error} />
+        </div>
+      )}
+      {showProposal && proposal.data?.replacement && (
+        <FindingProposal
+          proposal={proposal.data}
+          includeTasks={!affectedTask && !normalTask}
+        />
+      )}
       {current && progress?.stage === "stopped" && (
         <section className="finding-section" aria-labelledby="finding-stopped">
           <h2 id="finding-stopped">Why Work Stopped</h2>
@@ -146,14 +189,22 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
           )}
         </section>
       )}
-      <FindingEvidence detail={detail} />
-      {current && (preparation === undefined || preparation === "prepared") && (
-        <div className="finding-section">
-          <FindingInvestigation key={selection} selection={selection} />
-        </div>
-      )}
       {finding.has_comparison && (
-        <Verification result={comparisons.data} error={comparisons.error} />
+        <Verification
+          result={comparisons.data}
+          error={comparisons.error}
+          scope={{
+            hasRelatedFindings: related.length > 0,
+            ...(concerns ? { concerns } : {}),
+          }}
+        />
+      )}
+      <RepairAttempts attempts={detail.repair_attempts} />
+      {!transition && <FindingEvidence detail={detail} />}
+      {related.length > 0 && (
+        <div className="finding-section">
+          <RelatedFindings related={related} />
+        </div>
       )}
     </article>
   );

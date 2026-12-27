@@ -10,7 +10,6 @@ from time import monotonic
 from uuid import uuid4
 
 from benchmark_agent.memory.context import RecallPolicy
-from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.protocol import read_request_id
 from memscope_runner.docker import (
     CONTAINER_ID,
@@ -32,6 +31,8 @@ from benchmarks.runner.restored.container import (
     prepare_history,
 )
 from benchmarks.runner.restored.responses import (
+    CAPTURE_DRAIN_SECONDS,
+    LIVE_TASK_SECONDS,
     correlate,
     decode_object,
     read_frame,
@@ -40,6 +41,7 @@ from benchmarks.runner.restored.responses import (
 
 # Includes confinement and native readiness, separate from the application budget.
 _ATTEMPT_TIMEOUT = 55
+_BOOTSTRAP_SECONDS = 45
 
 
 @dataclass(frozen=True)
@@ -147,7 +149,11 @@ def run_restored(
         (json.dumps(frame, ensure_ascii=False, allow_nan=False) + "\n").encode()
         for frame in frames
     )
-    workload_timeout = MODEL_TIMEOUT * len(frames)
+    workload_timeout = (
+        _BOOTSTRAP_SECONDS
+        + len(frames) * LIVE_TASK_SECONDS
+        + CAPTURE_DRAIN_SECONDS
+    )
     try:
         created = docker(
             [
@@ -189,18 +195,31 @@ def run_restored(
         if not CONTAINER_ID.fullmatch(container):
             raise RuntimeError("Docker did not return a Runner container ID")
         command = ["docker", "start", "--attach", "--interactive", container]
-        if capabilities is not None and capabilities.before_tasks is not None:
-            reply = _with_checkpoint(
-                command, requests, capabilities.before_tasks, workload_timeout
-            )
-        else:
-            reply = subprocess.run(
-                command,
-                input=requests,
-                capture_output=True,
-                timeout=workload_timeout if capabilities else _ATTEMPT_TIMEOUT,
-                check=True,
-            ).stdout
+        try:
+            if (
+                capabilities is not None
+                and capabilities.before_tasks is not None
+            ):
+                reply = _with_checkpoint(
+                    command,
+                    requests,
+                    capabilities.before_tasks,
+                    workload_timeout,
+                )
+            else:
+                reply = subprocess.run(
+                    command,
+                    input=requests,
+                    capture_output=True,
+                    timeout=workload_timeout
+                    if capabilities
+                    else _ATTEMPT_TIMEOUT,
+                    check=True,
+                ).stdout
+        except (TimeoutError, subprocess.TimeoutExpired) as error:
+            raise WorkloadTimedOut(
+                "The isolated application reached its deadline"
+            ) from error
         completion: dict[str, object] = {}
         post = None
         if capabilities is not None:
@@ -224,6 +243,10 @@ def run_restored(
         if capabilities is not None:
             capabilities.model.interrupt()
         remove_attempt(owner)
+
+
+class WorkloadTimedOut(TimeoutError):
+    """A started local workload reached its deadline before cleanup."""
 
 
 def task_frame(

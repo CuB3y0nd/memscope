@@ -10,8 +10,13 @@ from mem0 import Memory as Memory  # type: ignore[import-untyped]  # Mem0 2.2.1 
 from qdrant_client import QdrantClient
 
 from benchmark_agent.memory.native_collections import disposable_collections
-from benchmark_agent.model.client import MODEL_TIMEOUT
-from benchmark_agent.profile import LOCAL_MODEL_KEY, PROFILE, model_url
+from benchmark_agent.profile import (
+    ANSWER_TIMEOUT_SECONDS,
+    EMBEDDING_TIMEOUT_SECONDS,
+    LOCAL_MODEL_KEY,
+    PROFILE,
+    model_url,
+)
 
 EXTRACTION_MODEL = PROFILE["extraction"]["name"]
 EMBEDDING_MODEL = PROFILE["embedding"]["name"]
@@ -81,9 +86,9 @@ def connect_store(
     # The native local provider may wait for a cold router load. A failed
     # request terminates this attempt instead of silently repeating it.
     store.llm.client.max_retries = 0
-    store.llm.client.timeout = MODEL_TIMEOUT
+    store.llm.client.timeout = ANSWER_TIMEOUT_SECONDS
     store.embedding_model.client.max_retries = 0
-    store.embedding_model.client.timeout = MODEL_TIMEOUT
+    store.embedding_model.client.timeout = EMBEDDING_TIMEOUT_SECONDS
     return store
 
 

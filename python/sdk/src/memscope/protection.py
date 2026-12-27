@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, time
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from memscope.capture.evidence.fields import bounded_text
 from memscope.capture.evidence.types import NativeRevision
@@ -24,6 +24,15 @@ class FindingReference(TypedDict):
     revision: str
 
 
+class UnreviewedVersion(TypedDict):
+    """Exact recall proof for an application that keeps a held request."""
+
+    source_id: str
+    native_id: str
+    revision: NativeRevision
+    body_sha256: str
+
+
 class HeldReply(TypedDict):
     """Application-facing status with optional authorized references."""
 
@@ -33,6 +42,7 @@ class HeldReply(TypedDict):
         "memory_review_unavailable",
     ]
     findings: list[FindingReference]
+    unreviewed: NotRequired[list[UnreviewedVersion]]
 
 
 class MemoryUsePaused(Exception):
@@ -48,6 +58,7 @@ class MemoryUsePaused(Exception):
         *,
         reason: Literal["memory_review_waiting", "memory_review_unavailable"]
         | None = None,
+        unreviewed: list[UnreviewedVersion] | None = None,
     ) -> None:
         """Distinguish a confirmed match, an unchecked version and an unavailable decision."""
         self.result: HeldReply = {
@@ -59,6 +70,8 @@ class MemoryUsePaused(Exception):
             ),
             "findings": findings or [],
         }
+        if unreviewed:
+            self.result["unreviewed"] = unreviewed
         super().__init__("We couldn’t verify the information needed to answer.")
 
 
@@ -70,6 +83,17 @@ class PlannedRecall:
     native_id: str
     revision: NativeRevision | None
     text: str
+
+    def unchecked_version(self) -> UnreviewedVersion | None:
+        """Retain a version for later reconciliation without an approval decision."""
+        if self.revision is None:
+            return None
+        return {
+            "source_id": self.source_id,
+            "native_id": self.native_id,
+            "revision": self.revision.copy(),
+            "body_sha256": hashlib.sha256(self.text.encode()).hexdigest(),
+        }
 
 
 type _Version = tuple[str, str]
@@ -91,15 +115,14 @@ class _Index:
         self, execution_source: str, recalls: list[PlannedRecall]
     ) -> tuple[list[int], MemoryUsePaused | None]:
         """Select proven passes and explain exclusions without I/O or a wait."""
-        if (
-            execution_source != self.execution_source
-            or monotonic() >= self.deadline
-        ):
+        if execution_source != self.execution_source:
             return [], MemoryUsePaused()
+        if monotonic() >= self.deadline:
+            return [], _unavailable(recalls)
         approved: list[int] = []
         findings: dict[tuple[str, str], FindingReference] = {}
         uncertain = False
-        waiting = False
+        waiting: list[UnreviewedVersion] = []
         for slot, recall in enumerate(recalls):
             revision = recall.revision
             if (
@@ -112,7 +135,8 @@ class _Index:
                 continue
             entries = self.entries.get((recall.native_id, revision["position"]))
             if not entries:
-                waiting = True
+                if version := recall.unchecked_version():
+                    waiting.append(version)
                 continue
             actual = hashlib.sha256(recall.text.encode()).hexdigest()
             if any(digest != actual for digest, _ in entries):
@@ -129,13 +153,24 @@ class _Index:
         refs = list(findings.values())
         if uncertain:
             return approved, MemoryUsePaused(
-                refs, reason="memory_review_unavailable"
+                refs, reason="memory_review_unavailable", unreviewed=waiting
             )
         if waiting:
             return approved, MemoryUsePaused(
-                refs, reason="memory_review_waiting"
+                refs, reason="memory_review_waiting", unreviewed=waiting
             )
         return approved, MemoryUsePaused(refs) if refs else None
+
+
+def _unavailable(recalls: list[PlannedRecall]) -> MemoryUsePaused:
+    return MemoryUsePaused(
+        reason="memory_review_unavailable",
+        unreviewed=[
+            version
+            for recall in recalls
+            if (version := recall.unchecked_version()) is not None
+        ],
+    )
 
 
 class Protection:
@@ -178,7 +213,7 @@ class Protection:
         """Return positions with an exact pass and the reason for any exclusion."""
         index = self._index
         if self._stopped.is_set() or index is None:
-            return [], MemoryUsePaused()
+            return [], _unavailable(recalls)
         return index.select(execution_source, recalls)
 
     def close(self) -> None:

@@ -17,7 +17,8 @@ export const investigationTriggerLabels: Record<
 
 const description: Record<InvestigationEvidenceKind, string> = {
   stored_memory: "The exact version the backend wrote.",
-  source_message: "The original message cited in the review.",
+  source_message: "The recorded input used to check the write.",
+  previous_memory: "The version immediately before the update.",
   model_use: "The passage sent to the model from this version.",
 };
 

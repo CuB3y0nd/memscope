@@ -1,78 +1,96 @@
-import { Disclosure } from "../../ui/disclosure";
+import * as Tabs from "@radix-ui/react-tabs";
 import { useLocation } from "@tanstack/react-router";
 import type { z } from "zod";
-import type { findingExperiments } from "../../journal/evidence/experiment";
+import type {
+  ExperimentReport,
+  findingExperiments,
+} from "../../journal/evidence/experiment";
 import { Loading, ReadError, Unknown } from "../../ui/status";
-import { Comparison, outcomes } from "./comparison";
+import { Comparison } from "./comparison";
+import type { RepairScope } from "./decision";
 import { Recovery } from "./recovery";
-import { repairStages } from "./repair-state";
 
-/** Open authorized sealed comparisons for the currently selected Finding. */
+/** Show the current repair results and let the reader switch to an earlier comparison. */
 export function Verification({
   result,
   error,
+  scope,
 }: {
   result: z.infer<typeof findingExperiments> | undefined;
   error: Error | null;
+  scope: RepairScope;
 }) {
-  const selected = useLocation({ select: (location) => location.hash });
+  const hash = useLocation({ select: (location) => location.hash });
+  const reports = result?.experiments ?? [];
+  const latest = reports[0];
+  const selected =
+    reports.find(
+      ({ reference }) =>
+        hash === "comparison-" + reference.id ||
+        hash === "comparison-" + reference.id + "-" + reference.revision,
+    ) ?? latest;
   return (
     <section
-      className="finding-section"
+      className="surface finding-section finding-verification"
       id="repair-tests"
       aria-label="Experiment verification"
     >
       <h2>Repair Experiment</h2>
       {!result && !error && <Loading>Reading comparisons…</Loading>}
       {error && <ReadError error={error} />}
-      {!error && result?.experiments.length === 0 && (
+      {!error && result && !latest && (
         <Unknown>No comparison has been published for this finding.</Unknown>
       )}
       {!error &&
-        result?.experiments.map((report, index) => {
-          const { reference, repair_approval, recovery } = report;
-          const key = reference.id + "/" + reference.revision;
-          const comparison = recovery ? (
-            <Recovery key={key} report={report} evidence={recovery} />
-          ) : (
-            <Comparison key={key} report={report} />
-          );
-          const anchor = "comparison-" + reference.id;
-          if (index === 0)
-            return (
-              <div key={key} id={anchor} className="w-full min-w-0">
-                {comparison}
-              </div>
-            );
-          return (
-            <Disclosure
-              id={anchor}
-              defaultOpen={selected === anchor}
-              className="comparison-details w-full"
-              key={key + String(selected === anchor)}
-              label={
-                <>
-                  Earlier comparison ·{" "}
-                  {repair_approval
-                    ? repairStages[repair_approval.state].label
-                    : outcomes[report.outcome]}
-                  {recovery && (
-                    <span className="mt-1 block text-ink wrap-anywhere">
-                      {recovery.affected.task}
-                    </span>
-                  )}
-                </>
-              }
-            >
-              <div className="mt-4">{comparison}</div>
-            </Disclosure>
-          );
-        })}
+        selected &&
+        (reports.length === 1 ? (
+          <Report report={selected} scope={scope} />
+        ) : (
+          <Tabs.Root
+            key={selected.reference.id}
+            defaultValue={selected.reference.id}
+            className="detail-tabs"
+          >
+            <Tabs.List aria-label="Comparisons">
+              {reports.map(({ reference }, index) => (
+                <Tabs.Trigger key={reference.id} value={reference.id}>
+                  {index === 0 ? "Latest" : "Earlier " + String(index)}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+            {reports.map((report) => (
+              <Tabs.Content
+                key={report.reference.id}
+                value={report.reference.id}
+              >
+                <Report report={report} scope={scope} />
+              </Tabs.Content>
+            ))}
+          </Tabs.Root>
+        ))}
       {!error && result?.truncated && (
         <p className="text-muted">
           Showing the eight most recent approved comparisons.
         </p>
       )}
     </section>
+  );
+}
+
+function Report({
+  report,
+  scope,
+}: {
+  report: ExperimentReport;
+  scope: RepairScope;
+}) {
+  return (
+    <div id={"comparison-" + report.reference.id} className="min-w-0">
+      {report.recovery ? (
+        <Recovery report={report} evidence={report.recovery} scope={scope} />
+      ) : (
+        <Comparison report={report} />
+      )}
+    </div>
   );
 }

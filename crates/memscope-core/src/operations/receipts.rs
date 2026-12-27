@@ -18,14 +18,34 @@ use crate::journal::decimal_count;
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Work {
-    Review { check_id: String },
-    Screening { jobs: Vec<String> },
-    ProbeReview { finding: FindingRef, round: i16 },
-    Verification { finding: FindingRef },
-    Investigation { finding: FindingRef, round: i16 },
-    Control { experiment: ExperimentRef },
-    Treatment { experiment: ExperimentRef },
-    Recheck { application_id: Uuid },
+    Review {
+        check_id: String,
+    },
+    Screening {
+        jobs: Vec<String>,
+    },
+    ProbeReview {
+        finding: FindingRef,
+        round: i16,
+    },
+    Verification {
+        finding: FindingRef,
+        experiment: Uuid,
+        round: i16,
+    },
+    Investigation {
+        finding: FindingRef,
+        round: i16,
+    },
+    Control {
+        experiment: ExperimentRef,
+    },
+    Treatment {
+        experiment: ExperimentRef,
+    },
+    Recheck {
+        application_id: Uuid,
+    },
 }
 
 impl Work {
@@ -49,11 +69,11 @@ impl Work {
                 .fetch_one(tx)
                 .await?
             }
-            Self::Investigation { finding, .. }
-            | Self::ProbeReview { finding, .. }
-            | Self::Verification { finding } => {
+            Self::Investigation { finding, .. } | Self::ProbeReview { finding, .. } => {
                 let round = self.round();
-                if !matches!(round, 1 | 2) {
+                if !matches!(round, 1..=3)
+                    || (round == 3 && !matches!(self, Self::Investigation { .. }))
+                {
                     return Err(Error::InvalidEvidenceRequest);
                 }
                 sqlx::query_scalar(
@@ -64,26 +84,47 @@ impl Work {
                      LEFT JOIN finding_task_reviews t ON t.finding_revision = f.revision AND t.round = $3
                      WHERE f.current AND f.finding_id = $1 AND f.revision::text = $2
                        AND i.interrupted_at IS NULL
-                       AND CASE WHEN $4 THEN EXISTS (
-                         SELECT FROM finding_task_reviews admitted
-                         WHERE admitted.finding_revision = f.revision
-                           AND admitted.experiment_id IS NOT NULL AND admitted.stopped IS NULL
-                       ) ELSE (
-                         ($3 = 1 OR EXISTS (
+                       AND ($3 = 1 OR ($3 = 2 AND EXISTS (
                            SELECT FROM finding_task_reviews prior
-                           WHERE prior.finding_revision = f.revision AND prior.round = 1
-                             AND prior.feedback IS NOT NULL
-                         ))
-                         AND CASE WHEN $5 THEN p.proposal->>'replacement' IS NOT NULL
-                                               AND t.finding_revision IS NULL
-                                  ELSE p.finding_revision IS NULL END
-                       ) END)",
+                           WHERE prior.finding_revision = f.revision AND prior.round = 1 AND prior.feedback IS NOT NULL
+                       )) OR ($3 = 3 AND EXISTS (
+                           SELECT FROM finding_experiment_attempts prior
+                           WHERE prior.finding_revision = f.revision AND prior.revisable
+                       )))
+                       AND CASE WHEN $4 THEN p.proposal->>'replacement' IS NOT NULL
+                                              AND t.finding_revision IS NULL
+                                ELSE p.finding_revision IS NULL END)",
                 )
                 .bind(&finding.id)
                 .bind(&finding.revision)
                 .bind(round)
-                .bind(matches!(self, Self::Verification { .. }))
                 .bind(matches!(self, Self::ProbeReview { .. }))
+                .fetch_one(&mut *tx)
+                .await?
+            }
+            Self::Verification {
+                finding,
+                experiment,
+                round,
+            } => {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM finding_experiment_attempts a
+                     JOIN public_finding_revisions f ON f.revision=a.finding_revision
+                     JOIN enabled_reviews e ON e.approval_id=f.result #>> '{check,id}'
+                     JOIN finding_investigations i ON i.finding_revision=f.revision
+                     WHERE f.current AND f.finding_id=$1 AND f.revision::text=$2
+                       AND a.experiment_id=$3 AND a.stops IS NULL AND i.interrupted_at IS NULL
+                       AND NOT EXISTS (SELECT FROM finding_experiments WHERE experiment_id=$3)
+                       AND ($4 = 1 OR ($4 = 2 AND EXISTS(
+                         SELECT FROM reserved_work w JOIN work_receipts r USING (attempt_id)
+                         WHERE w.purpose='verification' AND w.identity=$3::text AND w.round=1
+                           AND r.final AND r.receipt->>'outcome'='completed'
+                       ))) FOR SHARE OF a)",
+                )
+                .bind(&finding.id)
+                .bind(&finding.revision)
+                .bind(experiment)
+                .bind(round)
                 .fetch_one(tx)
                 .await?
             }
@@ -94,7 +135,7 @@ impl Work {
                      JOIN public_finding_revisions f ON f.revision = x.finding_revision
                      JOIN enabled_reviews e ON e.approval_id = f.result #>> '{check,id}'
                      WHERE f.current AND a.application_id = $1 AND x.withdrawn_at IS NULL
-                       AND a.reservation IS NOT NULL AND a.result IS NULL)",
+                       AND a.reservation IS NOT NULL AND a.result IS NULL AND NOT a.recheck_interrupted)",
                 )
                 .bind(application_id)
                 .fetch_one(tx)
@@ -110,7 +151,9 @@ impl Work {
 
     fn round(&self) -> i16 {
         match self {
-            Self::Investigation { round, .. } | Self::ProbeReview { round, .. } => *round,
+            Self::Investigation { round, .. }
+            | Self::ProbeReview { round, .. }
+            | Self::Verification { round, .. } => *round,
             _ => 1,
         }
     }
@@ -123,7 +166,7 @@ impl Work {
                 ("investigation", vec![finding.revision.clone()])
             }
             Self::ProbeReview { finding, .. } => ("probe_review", vec![finding.revision.clone()]),
-            Self::Verification { finding } => ("verification", vec![finding.revision.clone()]),
+            Self::Verification { experiment, .. } => ("verification", vec![experiment.to_string()]),
             Self::Recheck { application_id } => ("recheck", vec![application_id.to_string()]),
             _ => return Err(Error::Unauthorized),
         };
@@ -162,7 +205,7 @@ impl Work {
                 .fetch_one(tx)
                 .await?
             }
-            Self::ProbeReview { finding, .. } | Self::Verification { finding } => {
+            Self::ProbeReview { finding, .. } => {
                 sqlx::query_scalar(
                     "SELECT EXISTS (SELECT FROM public_finding_revisions f
                      WHERE f.finding_id = $1 AND f.revision::text = $2)",
@@ -170,6 +213,22 @@ impl Work {
                 .bind(&finding.id)
                 .bind(&finding.revision)
                 .fetch_one(tx)
+                .await?
+            }
+            Self::Verification {
+                finding,
+                experiment,
+                ..
+            } => {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM public_finding_revisions f
+                     JOIN finding_experiment_attempts a ON a.finding_revision=f.revision
+                     WHERE f.finding_id=$1 AND f.revision::text=$2 AND a.experiment_id=$3)",
+                )
+                .bind(&finding.id)
+                .bind(&finding.revision)
+                .bind(experiment)
+                .fetch_one(&mut *tx)
                 .await?
             }
             Self::Review { check_id } => {
@@ -443,6 +502,24 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
             return Err(Error::Conflict);
         }
         receipt.subject.authorize_dispatch(&mut tx).await?;
+        if let Work::Verification { finding, .. } = &receipt.subject {
+            let same_reviewer: bool = sqlx::query_scalar(
+                "SELECT NOT EXISTS (
+                    SELECT FROM work_receipts WHERE provider='codex'
+                      AND subject->>'kind'='verification'
+                      AND subject#>>'{finding,revision}'=$1 AND dispatched_at IS NOT NULL
+                      AND (model <> $2 OR receipt->>'reasoning' IS DISTINCT FROM $3)
+                )",
+            )
+            .bind(&finding.revision)
+            .bind(&receipt.model)
+            .bind(&receipt.reasoning)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !same_reviewer {
+                return Err(Error::Conflict);
+            }
+        }
     }
     let terminal = receipt.outcome != Outcome::Pending;
     let inserted = sqlx::query(

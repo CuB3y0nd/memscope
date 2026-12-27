@@ -29,6 +29,11 @@ def main() -> None:
         action="store_true",
         help="Enable revision reporting for a separately registered native lifecycle.",
     )
+    parser.add_argument(
+        "--trusted-change-writer",
+        action="store_true",
+        help="Authorize the local replay supervisor's administrative entry.",
+    )
     args = parser.parse_args()
     profile_path = Path(__file__).resolve().parents[1] / "memory-profile.json"
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
@@ -54,6 +59,12 @@ def main() -> None:
         "backend_profile": profile,
         "complete_context_mapping": args.complete_context_mapping,
     }
+    if args.trusted_change_writer:
+        config["execution_authentication"] = {
+            "issuer": "benchmark-supervisor",
+            "method": "local_owner",
+            "trusted_change_subject": "scenario-change-writer",
+        }
     _private_file(args.journal, json.dumps(config) + "\n")
 
 

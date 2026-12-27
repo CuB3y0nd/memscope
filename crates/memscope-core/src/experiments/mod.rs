@@ -1,5 +1,6 @@
 //! Local owner administration for paired development experiments.
 
+pub(crate) mod attempts;
 mod delivery;
 mod evidence;
 mod mutation;
@@ -8,6 +9,7 @@ pub(crate) mod recheck;
 mod recovery;
 mod trial;
 mod types;
+pub use attempts::{LocalExecutionStop, stop_execution};
 pub use trial::{TaskReview, TaskReviewDecision, interrupt};
 
 pub use delivery::{
@@ -26,7 +28,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::types::Json;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -41,6 +43,9 @@ pub enum ExperimentError {
     /// The frozen inputs or scoped evidence do not meet admission.
     #[error("experiment evidence or approval does not match: {0}")]
     Invalid(&'static str),
+    /// The normal tasks did not furnish equivalent evidence of memory use.
+    #[error("the normal task lacks comparable use of the reviewed record")]
+    NormalUseUnverified,
     /// No experiment exists in the authorized Journal.
     #[error("experiment is unavailable")]
     NotFound,
@@ -111,7 +116,7 @@ impl ExperimentAdministration {
         &self,
         plan: ExperimentPlan,
     ) -> Result<ExperimentAdmission, ExperimentError> {
-        self.admit_in_scope(plan, ExperimentScope::Held).await
+        self.admit_in_scope(plan, ExperimentScope::Held, None).await
     }
 
     /// Freeze the comparison under the explicitly selected authority.
@@ -119,6 +124,7 @@ impl ExperimentAdministration {
         &self,
         plan: ExperimentPlan,
         scope: ExperimentScope,
+        review: Option<(&mut PgConnection, i64, Option<&str>)>,
     ) -> Result<ExperimentAdmission, ExperimentError> {
         evidence::validate_plan(&plan)?;
         let mut control = self.control.begin().await?;
@@ -138,7 +144,9 @@ impl ExperimentAdministration {
             ));
         }
         let held = matches!(scope, ExperimentScope::Held);
-        if evidence::validate_checks(&mut control, &plan.control, &control_scope, held).await?
+        let definitions =
+            evidence::validate_checks(&mut control, &plan.control, &control_scope, held).await?;
+        if definitions
             != evidence::validate_checks(&mut treatment, &plan.treatment, &treatment_scope, held)
                 .await?
         {
@@ -168,6 +176,17 @@ impl ExperimentAdministration {
             || !same_scope(&retained.treatment, &proposed.treatment)
         {
             return Err(ExperimentError::Conflict);
+        }
+        if let Some((origin, revision, pointer)) = review {
+            trial::bind_review(
+                origin,
+                &mut control,
+                revision,
+                &retained,
+                &definitions,
+                pointer,
+            )
+            .await?;
         }
         control.commit().await?;
         treatment.commit().await?;

@@ -17,6 +17,8 @@ pub enum InvestigationEvidenceKind {
     StoredMemory,
     /// The original user message containing the independently reviewed excerpt.
     SourceMessage,
+    /// Captured native predecessor of a state transition.
+    PreviousMemory,
     /// The exact fragment from this version observed in a model request.
     ModelUse,
 }

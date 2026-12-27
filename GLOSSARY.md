@@ -266,6 +266,13 @@ A revisioned record of a public check violation on an observed subject.
 A **Finding** can remain visible when investigation stops or a comparison
 fails. Whether it affected an answer requires separate evidence.
 
+The Memory Integrity preset can publish several concerns about how a write
+represents one user message. Each has an excerpt from the memory and input.
+A concern that needs evidence names what remains unknown. One proposed patch
+may combine exact, non-overlapping edits to that version. Independent
+verification tests each included concern and runs a separate normal task
+before offering approval.
+
 ## Experiments and repairs
 
 **Baseline Artifact**

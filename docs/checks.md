@@ -12,7 +12,7 @@ Establishing its effect on an answer requires separate evidence.
 | --- | --- |
 | Inspect or review a write | Open the **Review queue** from **Overview**, or pick a write in **Traces** → **Memory activity**. The [walkthrough](../benchmarks/walkthrough/README.md) starts with an empty Journal. |
 | Choose a question, queue future writes or stop a check | Use **Trigger** in the Workbench. Approval applies to one source and one version of the settings. |
-| Explain the fault or inspect a tested change | Open the Finding and follow **Memory trace** or **View comparison**. A prepared [Analyst investigation](analyst-runtime.md#investigate-a-prepared-finding) can suggest a change. Repair authorization remains separate. |
+| Explain the fault or inspect a tested change | Open the Finding to compare the source and recorded memory. **Repair Experiment** shows the published test results. **Memory Trace** links the underlying observations. |
 | Deploy an instance, handle withheld labels or authorize a native write | The owner prepares the deployment and independent evidence outside the Target. In an enrolled exercise only the browser session can approve that exact edit. The browser receives neither database credentials nor an execution grant. |
 
 ## Before you begin
@@ -41,6 +41,7 @@ without changing the source permissions or the required proof.
 | Memory integrity (`source_fidelity`) | One committed write and the complete inputs to its supplying extraction | The verified extraction supplies the evidence | Selected or Continuous |
 | Task completion (`task_completion`) | One terminal task outcome | None. The required outcome is `completed` | Selected or Continuous |
 | Task behavior (`task_behavior`) | The complete plain-text answer from one task result | The requirements and facts for that task | Selected |
+| Memory State Evolution (`state_transition`) | An exact native before/after pair or a proven native creation | A verified input from the deployment's trusted change entry | Selected or Continuous |
 | Effective state (`effective_state`) | The ordered members of one verified snapshot | Facts that apply at the snapshot boundary | Selected |
 
 For example, a person says “I’m considering taking the train. I haven’t
@@ -129,23 +130,45 @@ changed the approval, reopen the current revision before editing.
 
 ### Start an automatic exercise
 
-[REPLAY](../benchmarks/walkthrough/README.md) registers a continuous
-source check before intake. The owner enrolls only that approval for
-subscription work. A new question, source or mode needs a fresh enrollment.
+[REPLAY](../benchmarks/walkthrough/README.md) registers and enrolls
+continuous **Memory Integrity** and **Memory State Evolution** checks before
+intake. A new question, source or mode needs a fresh enrollment. The
+checks keep independent results even when both apply to one write.
+Continuous integrity starts from a write that identifies its extraction.
+A direct write without that link stays visible in the Journal. A write
+that identifies its extraction but lacks qualifying evidence remains
+inconclusive until the evidence can be verified.
 An enrolled check can still leave investigation preparation to the
 operator. Completing the independent check then leaves the Finding ready
 to inspect without choosing an investigation scope.
-**Settings → Operations** controls spending. Pausing paid work leaves
+**Settings → Models and Budget** controls spending. Pausing paid work leaves
 observation and check registration available.
 
 The worker groups up to eight pending writes under the same approved check.
 It can drain sooner when the oldest job has waited three seconds or the
 input closes. It shares identical ordered input once and keeps a distinct
-result for each write. Within a batch, the reviewer judges an identical
-claim and ordered evidence once. Each registered job still receives
+result for each write. The state evolution packet sends each distinct
+creation or update criterion once. The reviewer describes the faulty
+change and ties the previous state and authorized notice to the observed
+result.
+An authorized new value is valid within the change notice's time and
+scope. The prior version supplies facts outside that change. If the
+notice and prior state cannot establish an applicable expectation, the
+check stays inconclusive.
+Within a batch, the reviewer judges an identical claim and ordered
+evidence once. Each registered job still receives
 its own evidence-bound result. Empty slots do not renumber other sources.
 An observation date can resolve a relative reference in the source.
 It cannot establish the date of an event mentioned without a time link.
+
+Multiple checks can flag the same write. The Findings inbox places those
+violations together by the exact observed write. Each link opens its own
+check, evidence, workflow and verification. Reply protection requires all
+applicable checks to pass. Two enrolled approvals can still incur separate
+review and investigation calls, each attributed to its approved work.
+The approval panel identifies the check covered by the tested patch and
+links to other Findings on the write. [Shared comparison design](research/shared-repair-experiments.md)
+
 A reviewer accepts inferences supported at the precision the write
 claims. A violation needs two unambiguous excerpts that support different
 answers to a plausible operational question. Interpret terms in their
@@ -278,11 +301,19 @@ witness array for false, unresolved, or empty actual evidence. Give an
 independent `basis` of up to 1,024 UTF-8 bytes for every decision.
 
 For a violated public write check, you can include a top-level `publication`
-with a shareable `reason` and optional `write_excerpt` and `source_excerpt`.
-The source excerpt has a zero-based extraction `slot` and exact `text`.
+with a shareable `reason`, optional `write_excerpt`, and `source_excerpts`.
+Each source excerpt has a zero-based input `slot` and exact `text`.
+Integrity reviews can cite one input. Evolution reviews can cite the previous
+version and the trusted notice separately when both support the finding.
 Each excerpt must occur exactly once in its field. Core limits each excerpt
 to 512 UTF-8 bytes and the reason to 1,024 bytes. The reviewer's basis stays
 private.
+
+The approved Memory Integrity preset may also publish up to three concerns
+from the same user message. Each names the discrepancy and quotes both the
+original input and the stored wording. A concern still awaiting confirmation
+names the missing evidence. The confirmed violation and its additional
+concerns appear together under one Finding.
 
 The evaluator returns the complete ordered decision batch through the same
 private interface. It cannot modify a check or trigger a repair.
@@ -317,3 +348,29 @@ check result. Open **Usage and limits** for reported costs and the local
 allowance. Preview byte counts describe text demand. Actual token counts
 and charges come from usage receipts. For HTTP fields and failure codes, see the
 [Journal check contract](journal-contract.md#prepare-and-run-a-check).
+
+
+## Memory State Evolution
+
+Choose **Memory State Evolution**, edit the check question, choose when
+to queue a check, and select starting evidence for an investigation.
+These settings are shared across presets. For Continuous checks, Core
+admits a native creation or update linked to an authenticated change entry after
+approval. The deployment registers the native write scope and the
+issuer, authentication method, and subject allowed to supply changes.
+An ordinary application message does not grant that authority.
+
+The reviewer receives the question, the exact committed body, and the
+trusted notice. For an update, the reviewer also receives the verified
+previous body. A missing required body, ambiguous notice, or unverified
+native relationship yields an inconclusive result with no model call.
+An initial or historical fact can pass without a date when the notice
+establishes what was recorded and no effective date is needed to judge it.
+The investigation can request missing evidence through scoped MCP.
+Review and native repair have independent permissions.
+
+A qualified public creation violation leads to **What Was Recorded** in
+Findings. An update violation leads to **What Changed**.
+Use the update's Lineage Graph to move across sessions. Task time and
+business validity need their own evidence. A Journal receipt is not a
+business deadline. See the [native control and acceptance limits](research/state-evolution.md).

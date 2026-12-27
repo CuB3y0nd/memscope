@@ -14,7 +14,7 @@ from memscope_runner.fields import items, record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Row, Stopped, failure_cause
 from memscope_runner.workflow.coordinator import Candidate, interrupt
-from memscope_runner.workflow.planning import Plan
+from memscope_runner.workflow.planning import Plan, revise_repair
 from memscope_runner.workflow.review import evaluate
 
 from benchmarks.repair.replay import replay_original
@@ -47,6 +47,17 @@ class ComparisonOutcome(Stopped):
         self.stage = stage
 
 
+class IsolatedTimeout(ComparisonOutcome):
+    """The disposable execution timed out before online verification."""
+
+    def __init__(self) -> None:
+        """Identify a disposable execution eligible for Core approval to retry."""
+        super().__init__(
+            "execution_timed_out",
+            "The isolated application execution timed out.",
+        )
+
+
 @dataclass(frozen=True)
 class Verification:
     """Prepare all offers before waiting for any individual browser decision."""
@@ -70,7 +81,7 @@ class Verification:
                 self, root=candidate.directory, namespace=f"f{number}_"
             )
             try:
-                branch.compare(self.root, candidate.plan)
+                branch = branch.compare_with_recovery(self.root, candidate.plan)
                 offer = branch.offer()
                 offers.append((branch, candidate.plan.finding, offer))
             except Exception as error:
@@ -99,6 +110,75 @@ class Verification:
             between_decisions()
             if offers:
                 time.sleep(0.8)
+
+    def compare_with_recovery(self, intake: Path, plan: Plan) -> "Verification":
+        """Close the comparison with one evidence-led revision and one local retry."""
+        branch = self
+        revised = False
+        retried = False
+        for execution in range(1, 4):
+            revise = False
+            try:
+                branch.compare(intake, plan)
+            except IsolatedTimeout as error:
+                admission = branch.root / "pair/admission.json"
+                if not admission.is_file():
+                    raise Stopped(
+                        "The timeout occurred before the comparison was admitted."
+                    ) from error
+                experiment = read(admission)["experiment_id"]
+                retry = dispatch(
+                    WORKER,
+                    "experiment",
+                    {
+                        "method": "stop_execution",
+                        "params": {
+                            "finding": {
+                                key: plan.finding[key]
+                                for key in ("id", "revision")
+                            },
+                            "id": experiment,
+                            "reason": "timeout",
+                        },
+                    },
+                    database=self.owner.database,
+                )["retry"]
+                if not retry or retried:
+                    raise
+                retried = True
+            except ComparisonOutcome:
+                if revised:
+                    raise
+                detail = self.owner.api(
+                    f"findings/{plan.finding['id']}/{plan.finding['revision']}"
+                )
+                history = items(detail["repair_attempts"])
+                latest = record(history[-1]) if history else {}
+                if latest.get("revisable") is not True:
+                    raise
+                revised = True
+                revise = True
+            else:
+                return branch
+            next_root = self.root / f"execution-{execution + 1}"
+            next_root.mkdir(mode=0o700)
+            save_private(next_root / "finding.json", plan.finding)
+            branch = replace(
+                self,
+                root=next_root,
+                namespace=f"{self.namespace}e{execution + 1}_",
+            )
+            if revise:
+                change = revise_repair(self.owner, next_root, plan)
+                if change is None:
+                    raise ComparisonOutcome(
+                        "no_revision",
+                        "The Analyst could not propose a revised edit.",
+                    )
+                plan = change
+        raise ValueError(
+            "The comparison exceeded its maximum admitted executions"
+        )
 
     def progress(self, stage: str, message: str) -> None:
         """Keep local diagnostics separate from the public experiment record."""
@@ -159,8 +239,17 @@ class Verification:
                         "evaluate" if stage == "compare" else "reassess",
                         "Independent review of the stored facts and actual answers",
                     )
+                    experiment = (
+                        text(
+                            read(self.root / "pair/admission.json")[
+                                "experiment_id"
+                            ]
+                        )
+                        if stage == "compare"
+                        else None
+                    )
                     decisions = evaluate(
-                        self.owner, self.root, review, fresh=stage == "recheck"
+                        self.owner, self.root, review, experiment=experiment
                     )
                     assert child.stdin
                     for decision in decisions:
@@ -170,6 +259,8 @@ class Verification:
                 comparison = self.root / "pair/verification.json"
                 if stage == "compare" and comparison.is_file():
                     report = read(comparison)
+                    if report.get("timed_out") is True:
+                        raise IsolatedTimeout()
                     if report.get("failure") is None and report.get(
                         "verification"
                     ):
@@ -329,13 +420,32 @@ class Verification:
             "recheck",
             "Replaying both tasks against the actual post-write state",
         )
-        self.execute(
-            fresh,
-            "recheck",
-            [module, "recheck", *args],
-            grants=grants,
-            review=_reports(target / "fresh"),
-        )
+        try:
+            self.execute(
+                fresh,
+                "recheck",
+                [module, "recheck", *args],
+                grants=grants,
+                review=_reports(target / "fresh"),
+            )
+        except Exception as error:
+            try:
+                dispatch(
+                    WORKER,
+                    "repair",
+                    {
+                        "method": "interrupt_recheck",
+                        "params": read(target / "receipt.json")[
+                            "application_id"
+                        ],
+                    },
+                    database=self.owner.database,
+                )
+            except Exception as reporting_error:
+                error.add_note(
+                    f"Could not record the stopped recheck: {reporting_error}"
+                )
+            raise
         if read(target / "recheck.json")["state"] != "verified":
             raise Stopped("The applied edit could not be verified.")
         self.progress(

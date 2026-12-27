@@ -62,6 +62,7 @@ def check_termination(approval: WireObject) -> None:
                 },
                 "current": True,
                 "explanation": None,
+                "repair_attempts": [],
             }
             request(path, 401, token=EXECUTION_TOKEN)
             request(f"findings/{finding['id']}/999", 404, token=READ_TOKEN)
@@ -188,6 +189,7 @@ def check_reference(approval: WireObject) -> None:
         },
         "current": False,
         "explanation": None,
+        "repair_attempts": [],
     }
 
     missing = task(output={"answer": "Structured value"})

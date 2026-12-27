@@ -14,7 +14,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from benchmark_agent.model.inventory import verify_models
 from httpx import Client
 from memscope import MemScope
 from memscope_runner.fields import record, text
@@ -199,15 +198,19 @@ class Deployment:
         self.resources = resources
         self.storage = Storage(_environment())
 
-    def start(self) -> Journal:
-        """Reserve one UI and launch a private PostgreSQL database and model router."""
-        self.start_storage()
-        if not _available(5700):
+    def start(self, *, port: int = 5700) -> Journal:
+        """Prepare the frontend, database and verified model router together."""
+        if port and not _available(port):
             raise RuntimeError(
-                "Port 5700 is busy. Stop the current Workbench first."
+                f"Port {port} is busy. Stop the current Workbench first."
             )
-        if _available(MODEL_PORT):
-            child = self.resources.enter_context(
+        # Pin this build to the walkthrough, including across browser reloads.
+        web = Path(
+            self.resources.enter_context(TemporaryDirectory(dir=self.directory))
+        )
+        models_log = self.directory / "models.log"
+        router = (
+            self.resources.enter_context(
                 process(
                     self.directory,
                     "models",
@@ -220,18 +223,59 @@ class Deployment:
                     _environment(),
                 )
             )
-            for _ in _ready(child, self.directory / "models.log"):
-                if not _available(MODEL_PORT):
-                    break
-        verify_models(f"http://127.0.0.1:{MODEL_PORT}/v1")
-        return self.journal("intake", workbench=True, port=5700)
+            if _available(MODEL_PORT)
+            else None
+        )
+        with ExitStack() as preparation:
+            build = preparation.enter_context(
+                process(
+                    self.directory,
+                    "web-build",
+                    [
+                        "pnpm",
+                        "--dir",
+                        str(ROOT / "web"),
+                        "build",
+                        "--outDir",
+                        str(web),
+                    ],
+                    _environment(),
+                )
+            )
+            if router is not None:
+                for _ in _ready(router, models_log):
+                    if not _available(MODEL_PORT):
+                        break
+            inventory = preparation.enter_context(
+                process(
+                    self.directory,
+                    "model-inventory",
+                    [
+                        sys.executable,
+                        "-m",
+                        "benchmark_agent.model.inventory",
+                        f"http://127.0.0.1:{MODEL_PORT}/v1",
+                    ],
+                    _environment(),
+                )
+            )
+            self.start_storage()
+            if inventory.wait(timeout=90):
+                raise RuntimeError(
+                    f"Local model validation failed. Inspect {self.directory / 'model-inventory.log'}"
+                )
+            if build.wait(timeout=180):
+                raise RuntimeError(
+                    f"Workbench build failed. Inspect {self.directory / 'web-build.log'}"
+                )
+        return self.journal("intake", web=web, port=port)
 
     def start_storage(self) -> None:
         """Allocate isolated Journal storage for one study or walkthrough."""
         self.database = self.resources.enter_context(self.storage.start())
 
     def journal(
-        self, name: str, *, workbench: bool = False, port: int = 0
+        self, name: str, *, web: Path | None = None, port: int = 0
     ) -> Journal:
         """Issue distinct grants for a new database. Only the origin serves UI files."""
         folder = self.directory / name
@@ -240,6 +284,7 @@ class Deployment:
         self.storage.create_database(name)
         capture = folder / _CAPTURE
         registration = folder / _NATIVE_REGISTRATION
+        workbench = web is not None
         if workbench:
             save_private(
                 registration,
@@ -256,7 +301,11 @@ class Deployment:
                 str(capture),
                 name,
                 "--complete-context-mapping",
-                *(["--protected-revisions"] if workbench else []),
+                *(
+                    ["--protected-revisions", "--trusted-change-writer"]
+                    if workbench
+                    else []
+                ),
             ],
             env={
                 **_environment(),
@@ -267,24 +316,6 @@ class Deployment:
         self.resources.callback(capture.unlink, missing_ok=True)
         token = secrets.token_urlsafe(32)
         database = f"{self.database}/{name}"
-        web = Path(self.resources.enter_context(TemporaryDirectory(dir=folder)))
-        if workbench:
-            # A rebuild of web/dist must not replace assets during a review.
-            subprocess.run(
-                [
-                    "pnpm",
-                    "--dir",
-                    "web",
-                    "build",
-                    "--outDir",
-                    str(web),
-                    "--emptyOutDir",
-                ],
-                cwd=ROOT,
-                stdout=subprocess.DEVNULL,
-                timeout=180,
-                check=True,
-            )
         child = self.resources.enter_context(
             process(
                 folder,
@@ -294,7 +325,7 @@ class Deployment:
                     "--listen",
                     f"127.0.0.1:{port}",
                     "--web-dir",
-                    str(web),
+                    str(web if web is not None else folder / "no-web-ui"),
                     *(
                         [
                             "--allow-repair-decisions",

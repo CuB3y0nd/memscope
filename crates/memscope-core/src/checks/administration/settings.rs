@@ -27,6 +27,7 @@ impl Journal {
             CheckPreset::TaskCompletion,
             CheckPreset::TaskBehavior,
             CheckPreset::EffectiveState,
+            CheckPreset::StateTransition,
         ]
         .into_iter()
         .map(Profile::from)
@@ -35,6 +36,15 @@ impl Journal {
                 self.sources.backend_profile.as_ref(),
                 self.sources.complete_context_mapping,
             )
+        })
+        .filter(|profile| {
+            profile.preset != CheckPreset::StateTransition
+                || (self.sources.native_write_scope.is_some()
+                    && self
+                        .sources
+                        .execution_authentication
+                        .as_ref()
+                        .is_some_and(|authority| authority.trusted_change_subject.is_some()))
         })
         .map(Profile::template)
         .collect())

@@ -112,6 +112,7 @@ class Enrollment:
         elif binding.ingestion_policy in {
             "conversation",
             "controlled_extraction",
+            "controlled_native_updates",
         }:
             # Newly proposed probes use the close of this simulated conversation.
             # It is the same declared clock in both arms and the fresh recheck.

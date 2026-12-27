@@ -4,12 +4,13 @@ set -euo pipefail
 umask 077
 
 usage() {
-    printf 'Usage: %s [--snapshot | --retrieval-lifecycle] [NEW_RESULTS_DIR]\n' "$0" >&2
+    printf 'Usage: %s [--snapshot | --retrieval-lifecycle | --state-evolution | --state-evolution-live] [NEW_RESULTS_DIR]\n' "$0" >&2
     exit 2
 }
 
 snapshot=false
 retrieval_lifecycle=false
+state_evolution=""
 case ${1:-} in
     --snapshot)
         snapshot=true
@@ -17,6 +18,10 @@ case ${1:-} in
         ;;
     --retrieval-lifecycle)
         retrieval_lifecycle=true
+        shift
+        ;;
+    --state-evolution|--state-evolution-live)
+        state_evolution=${1#--}
         shift
         ;;
     -*) usage ;;
@@ -82,6 +87,11 @@ fi
 if [[ $retrieval_lifecycle == true ]]; then
     run_check retrieval-lifecycle
     printf 'Native retrieval lifecycle evidence saved in %s/retrieval-lifecycle.json\n' "$results"
+    exit 0
+fi
+if [[ -n "$state_evolution" ]]; then
+    run_check "$state_evolution"
+    printf 'Native state evolution evidence saved in %s/%s.json\n' "$results" "$state_evolution"
     exit 0
 fi
 run_check capture

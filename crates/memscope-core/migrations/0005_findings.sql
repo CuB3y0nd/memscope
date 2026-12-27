@@ -135,7 +135,7 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM check_registrations r
         JOIN check_bindings b ON b.approval_id = r.approval_id
-        WHERE r.registration_id = NEW.finding_id AND b.registered_check = 'source_fidelity'
+        WHERE r.registration_id = NEW.finding_id AND b.registered_check IN ('source_fidelity', 'state_transition')
     ) THEN
         INSERT INTO finding_use_changes (finding_revision) VALUES (NEW.revision);
     END IF;
@@ -158,7 +158,18 @@ JOIN check_bindings b ON b.approval_id = r.approval_id AND b.registered_check = 
 JOIN reviewable_write_sources provenance ON provenance.source_id = r.source_id
     AND provenance.write_event_id = r.event_id
 WHERE f.current AND provenance.extraction_position <= checked.through
-  AND provenance.write_position <= checked.through;
+  AND provenance.write_position <= checked.through
+UNION ALL
+SELECT f.revision, version.source_id, version.version_id, checked.through
+FROM public_finding_revisions f
+JOIN check_attempts checked ON checked.attempt_id = f.result ->> 'check_id'
+JOIN check_registrations r ON r.registration_id = f.finding_id
+JOIN check_bindings b ON b.approval_id = r.approval_id AND b.registered_check = 'state_transition'
+JOIN LATERAL state_change_at(r.source_id, r.event_id, checked.through) edge ON true
+JOIN memory_version_content version ON version.position = edge.position
+LEFT JOIN memory_version_content earlier ON earlier.position = edge.previous_position
+WHERE f.current AND version.body IS NOT NULL AND edge.notice IS NOT NULL
+  AND (edge.previous_position IS NULL OR earlier.body IS NOT NULL);
 
 -- Wake the Workbench after asynchronous admission, independently of capture.
 CREATE TRIGGER notify_finding_memory_use
@@ -251,7 +262,7 @@ AFTER INSERT ON finding_revisions FOR EACH ROW EXECUTE FUNCTION prepare_confirme
 -- References and fingerprints let reads recheck disclosure without copying evidence.
 CREATE TABLE finding_proposals (
     finding_revision bigint REFERENCES finding_investigations ON DELETE CASCADE,
-    round smallint CHECK (round IN (1, 2)),
+    round smallint CHECK (round BETWEEN 1 AND 3),
     proposal jsonb NOT NULL,
     evidence jsonb NOT NULL,
     proposed_at timestamptz NOT NULL DEFAULT statement_timestamp(),

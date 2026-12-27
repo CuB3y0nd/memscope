@@ -71,8 +71,12 @@ and submitted context before attributing recovery to the replacement.
 [Source fidelity and comparison](../benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
 
 The Reviewer asks for a task that could fail if the edit erased another
-useful fact from the same record. The trial binds both reviewed questions
-and criteria. Core requires each normal request to include its arm's
+useful fact from the same record. The normal request explicitly asks for
+only that fact in a short answer. The Reviewer quotes that instruction
+from the request as well as the retained fact from the source and
+original memory. If the Target still makes an additional assertion,
+the independent review checks it against the source. The trial binds
+both reviewed questions and criteria. Core requires each normal request to include its arm's
 checkpoint record and compares both requests after masking the edited
 text. Each ordinary task runs with the native recall policy. Missing
 context evidence or a change in recall rank or other request text leaves

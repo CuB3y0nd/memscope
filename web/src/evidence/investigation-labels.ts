@@ -3,7 +3,8 @@ import type { LinkedEvidenceKind } from "../journal/evidence/investigation";
 /** Names for evidence choices and their previews in an investigation. */
 export const investigationEvidenceLabels: Record<LinkedEvidenceKind, string> = {
   stored_memory: "Stored memory",
-  source_message: "Reviewed source message",
+  source_message: "Original input",
+  previous_memory: "Previous memory version",
   model_use: "Verified model use",
   extraction_summary: "Summary sent for extraction",
   extraction_recent_messages: "Earlier messages sent for extraction",

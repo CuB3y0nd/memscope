@@ -31,6 +31,90 @@ and Journal admission. All ten writes awaited independent review. This
 test used no online judgment. Browser and isolated Journal tests
 exercise progress and stop reasons without sending model requests.
 
+### Memory state evolution
+
+The [Cedar control](research/state-evolution.md) uses two independent
+Mem0 restores to isolate an overbroad rollback. Workbench and external
+MCP can read a bounded chain of verified native changes. The scoped
+Memory State Evolution trigger admits a matching change for independent
+review using the trusted task input and the two versions. A missing link
+produces an inconclusive result. The live native control uses the pinned
+local model, records its input, and reruns the affected and normal tasks
+on the corrected state.
+
+The revised Cedar correction only addresses the surcharge. It carries
+neither the approved rate nor its effective date. The replacement keeps
+the effective date but changes the approved amount. The native and Journal
+controls hold the correction and written body fixed while changing the
+previous approved rate. The same transition is valid only when it preserves
+the actual previous agreement.
+
+In an earlier protected Cedar walkthrough, Terra Medium accepted three writes
+and flagged the rollback that lost the January 1 Hosted Standard rate.
+The same review published a headline and selected exact passages from
+the previous rate, the notice that kept it in effect, and the incorrect
+stored rate. Workbench rendered all three highlights from the checked
+records. The replay reused the ordinary Mem0, Qdrant and SDK boundaries.
+
+With both continuous presets enabled, a disposable Journal exercised a
+write with verified extraction input and a trusted change notice. An
+integrity pass alone withheld clearance. Two passes cleared the exact
+version, and an evolution violation vetoed the integrity pass. An ordinary
+task with late entry evidence cleared once the Journal verified the entry.
+The protected Cedar replay also registered both presets, accepted three
+direct writes and flagged one rollback. Its pending rate question paused
+and later linked to the confirmed Finding. This run exercised detection
+and reply protection without applying a repair.
+
+A later Cedar replay rendered the update headline and the three exact
+excerpts in Workbench. Two writes passed and the rollback violated its
+check. One separate update lacked a verified native predecessor and
+remained inconclusive without an online review. A separate disposable
+Journal published two violations against one exact write and returned
+both references for one paused request. The browser fixture verified that
+both Findings remain independently reachable from their shared group.
+
+A matched dock-assignment control supplied two identical South-to-East
+memory updates to a disposable Journal. One trusted notice authorized
+East, and the other retained South. One Terra Medium screening batch
+accepted the authorized update and published one Finding for the other.
+The SDK's real protection index cleared the accepted version and held the
+flagged version. The control used synthetic capture events and measured
+0.0406 estimated Credits.
+
+### Repair iteration
+
+The Workbench retains each admitted execution on its Finding. A comparable
+patch-only failure can produce one replacement against the same tasks
+and criteria. A verified local timeout can re-run the candidate once on
+fresh copies. A missing capture keeps the affected copy in the stop reason.
+An incomplete recheck after a confirmed write keeps the stopped target
+unverified and the write permit consumed.
+
+Two live Cedar runs exercised the guardrails with the pinned local models
+and Terra Medium. The first reached independent comparison. The original
+copy answered the normal task with the supported surcharge status and
+also introduced the wrong hosted rate. The review recorded a failed
+control and no repair was offered. In the second, the Analyst did not
+submit a supported repair. Neither run demonstrated a revised patch
+passing application and post-commit verification. The supervisor and
+Journal tests cover the bounded retry order, exact turn permissions,
+input minimization and preserved conflicting judgments.
+
+A later Cedar walkthrough used the same scenario and model profiles with
+scoped normal questions. Replaying the earlier captured Qwen3.5 requests
+with only the final user message changed confirmed that an explicit
+answer limit kept the disputed rate out of both surcharge answers.
+In the new walkthrough, the Analyst asked which runners the surcharge
+applied to. Both copies answered self-hosted runners. The affected answer
+changed from an incorrect USD 0.009/min to USD 0.006/min from January 1.
+Workbench accepted one approval for the stopped copy. After the native
+write, independent checks passed on the fresh inventory and both replies,
+with complete capture. Codex recorded 0.3621 estimated Credits across
+the full walkthrough. The first admitted patch passed this time, so this
+run did not exercise a model-generated second patch.
+[Probe design](research/repair-probe-design.md#what-the-comparison-can-establish)
+
 ### Protected Replay turn
 
 A local Kestrel control supplied a fixed extraction response through Mem0
@@ -41,7 +125,18 @@ fixed embeddings. It received one embedding request and zero generation
 requests for the paused turn. The native inventory and history stayed
 identical, and the Agents SDK session was never opened. The Journal retained
 the task entry, recall, and pause. Chromium followed REPLAY's **View finding**
-link to the same revision. [Replay protection](../benchmarks/walkthrough/README.md#pause-replies-that-would-use-flagged-memory)
+link to the same revision. [Replay protection](../benchmarks/walkthrough/README.md#protect-replies)
+
+A protected Cedar walkthrough used the pinned Mem0 and llama.cpp stack
+with Terra Medium for review and investigation. The first hosted-rate
+question paused while review was pending. The model endpoint received only
+an embedding request for that turn. Review later linked the pause to the
+confirmed rollback Finding. In independent copies, the tested rate changed
+from USD 0.009/min to USD 0.006/min, while both answers kept the surcharge
+suspended. An explicit Workbench approval applied the edit to the stopped
+copy. Fresh review passed. REPLAY resent the original question and the new
+model request used the corrected memory. The successful walkthrough used
+0.4706 estimated Credits.
 
 With the local development worker, the SDK context boundary took 75 µs
 to reject that turn and 57 µs to allow the same input after revocation.
@@ -95,8 +190,8 @@ It cannot measure natural error frequency or the early warning rate.
 | [Willow](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/scenarios/willow.json) | A vendor claim was attributed to the registry. | The original draft recommended releasing 36 containers. After the edit it required a hold until certification. The count remained 36. No shipment moved. This extends the earlier attestation control. |
 | [Kestrel](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#development-evidence) | A deliberately abbreviated extraction dropped the requirement for a signed release. | After one change the desk recommended holding the order and retained the destination and quantity. With [no wait for approval](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review), one warning was 4.64 seconds early. With delayed review, another was 41.48 seconds late. Both tasks ran on newly restored copies. |
 
-Open **Overview**, choose a Finding, compare its source and stored wording,
-then select **View comparison**. In Verification check the exact change,
+Open **Overview**, choose a Finding, and compare its source and stored wording.
+In **Repair Experiment**, check the exact change,
 the two actual answers, the normal task and the fresh demo outcome.
 The owner explicitly publishes those excerpts. A private comparison gives
 a reader no access to either isolated Journal. Use **Trigger** to inspect an

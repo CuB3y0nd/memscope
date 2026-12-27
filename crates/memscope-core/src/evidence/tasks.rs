@@ -1,4 +1,4 @@
-//! Independent, bounded list of observed task entries for Activity.
+//! Independent, bounded list of observed Agent tasks for Activity.
 
 use memscope_protocol::evidence::JournalPosition;
 use memscope_protocol::observation::{CapturedText, TaskOutcome};
@@ -14,7 +14,7 @@ pub struct TaskEntry {
     pub source_id: String,
     /// Run identity in that source.
     pub run_id: String,
-    /// Input recorded at task entry, including a captured save operation.
+    /// Input recorded at task entry.
     pub input: CapturedText,
     /// Terminal evidence observed for this exact source, run and session.
     pub outcome: Option<TaskOutcome>,
@@ -32,7 +32,8 @@ pub struct TaskList {
 }
 
 impl Journal {
-    /// Read recent observed task starts without downloading unrelated observations.
+    /// Read recent Agent tasks. Verified administrative notices stay in the
+    /// observation history and can still be opened by their evidence references.
     ///
     /// # Errors
     /// Denies unauthorized readers and propagates Journal storage failures.
@@ -54,11 +55,16 @@ impl Journal {
                    ORDER BY terminal.position DESC LIMIT 1
                  )) ORDER BY entry.position DESC)
                FROM (
-                 SELECT source_id, run_id, session_id, position, observation
-                 FROM journal_events
-                 WHERE run_id IS NOT NULL AND position <= cut.position
-                   AND observation #>> '{payload,kind}' = 'task_started'
-                 ORDER BY position DESC LIMIT $1
+                 SELECT start.source_id, start.run_id, start.session_id,
+                        start.position, start.observation
+                 FROM journal_events start
+                 WHERE start.run_id IS NOT NULL AND start.position <= cut.position
+                   AND start.observation #>> '{payload,kind}' = 'task_started'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM trusted_change_notices notice
+                     WHERE notice.position = start.position
+                   )
+                 ORDER BY start.position DESC LIMIT $1
                ) entry
             ), '[]'::jsonb)
             FROM journal_cursor cut",

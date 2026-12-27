@@ -2,8 +2,7 @@
 
 import json
 import sys
-from collections.abc import Iterator
-from contextlib import closing, contextmanager, nullcontext, suppress
+from contextlib import closing, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -28,6 +27,7 @@ from benchmarks.repair.comparison.evidence import (
     register_original,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
+from benchmarks.repair.native_writes import replay_writes
 from benchmarks.repair.original import retain_original_task
 from benchmarks.repair.traffic import Traffic, send_frames
 from benchmarks.runner.image import ROOT
@@ -86,13 +86,18 @@ def _ingest(
     base_url: str,
     port: int,
     traffic: Traffic,
+    store: Memory,
     protection: _ProtectedIntake | None = None,
 ) -> None:
     """Keep the native task process separate from the owner and its approvals."""
     history = read_conversation(source)
     binding = WorkloadBinding(
         sha256(source.read_bytes()).hexdigest(),
-        "controlled_extraction" if traffic.extraction else "conversation",
+        "controlled_native_updates"
+        if traffic.native_writes
+        else "controlled_extraction"
+        if traffic.extraction
+        else "conversation",
         history.history_id,
         tuple(
             dict.fromkeys(session.session_id for session in history.sessions)
@@ -104,43 +109,21 @@ def _ingest(
     history_db = scratch / "history.sqlite"
     session_db = scratch / "sessions.sqlite"
 
-    @contextmanager
-    def native() -> Iterator[Memory]:
-        with (
-            (
-                closing(protection.client(port))
-                if protection is not None
-                else nullcontext(None)
-            ) as admin,
-            closing(
-                connect_store(
-                    history_db, base_url, port, COLLECTION, qdrant=admin
-                )
-            ) as store,
-        ):
-            yield store
-
-    if protection is not None:
-        # Only the owner creates collections on the original isolated Target.
-        with native():
-            pass
-
     def seal(directory: Path) -> dict[str, object]:
         """Capture only while the owner has not sent the next input."""
-        with native() as store:
-            points = read_points(store, binding.scope, with_vectors=True)
-            captured = datetime.now(UTC).isoformat()
-            artifact = capture_pair(
-                store,
-                directory / "native",
-                binding,
-                port,
-                base_url=base_url,
-                snapshot_api_key=protection.admin_key
-                if protection is not None
-                else None,
-                session_db=session_db,
-            )
+        points = read_points(store, binding.scope, with_vectors=True)
+        captured = datetime.now(UTC).isoformat()
+        artifact = capture_pair(
+            store,
+            directory / "native",
+            binding,
+            port,
+            base_url=base_url,
+            snapshot_api_key=protection.admin_key
+            if protection is not None
+            else None,
+            session_db=session_db,
+        )
         inventory: dict[str, object] = {
             "baseline_sha256": artifact.sha256,
             "workload_sha256": binding.history_sha256,
@@ -168,11 +151,15 @@ def _ingest(
                 scratch,
                 journal.capture["backend"]["id"],
                 journal.capture["execution"]["id"],
-                traffic.protection_check,
             )
-            if traffic.protection_check is not None
+            if traffic.protect_replies
             else nullcontext(None)
         ) as protection_path,
+        (
+            replay_writes(store, journal, traffic.native_writes)
+            if traffic.native_writes
+            else nullcontext(None)
+        ) as apply_write,
     ):
 
         def before(frame: dict[str, object]) -> None:
@@ -180,6 +167,8 @@ def _ingest(
             directory = output / "tasks" / identity
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             packet_dirs[identity] = directory
+            if apply_write is not None:
+                apply_write(frame)
             seal(directory)
             recording.begin()
 
@@ -194,10 +183,7 @@ def _ingest(
                     )
                 inventory = read(directory / "inventory.json")
                 before_ids = set(record(inventory["records"]))
-                with native() as store:
-                    points = read_points(
-                        store, binding.scope, with_vectors=True
-                    )
+                points = read_points(store, binding.scope, with_vectors=True)
                 save_private(
                     directory / "dependencies.json",
                     {
@@ -438,16 +424,36 @@ def prepare(
                                 scratch, master, seconds=traffic.timeout
                             ),
                         )
-                    _ingest(
-                        source,
-                        output,
-                        journal,
-                        scratch,
-                        url,
-                        port,
-                        traffic,
-                        protection,
-                    )
+                    # Opening Mem0 initializes payload indexes. Keep one
+                    # owner connection so checkpoint reads do not repeat
+                    # those native mutations between application writes.
+                    with (
+                        (
+                            closing(protection.client(port))
+                            if protection is not None
+                            else nullcontext(None)
+                        ) as admin,
+                        closing(
+                            connect_store(
+                                scratch / "history.sqlite",
+                                url,
+                                port,
+                                COLLECTION,
+                                qdrant=admin,
+                            )
+                        ) as store,
+                    ):
+                        _ingest(
+                            source,
+                            output,
+                            journal,
+                            scratch,
+                            url,
+                            port,
+                            traffic,
+                            store,
+                            protection,
+                        )
                 else:
                     _treatment(source, output, journal, scratch, url, port)
     except Exception as error:

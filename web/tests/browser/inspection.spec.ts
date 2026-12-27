@@ -94,6 +94,10 @@ test("clears the Inspector between views and preserves direct evidence links", a
 
 test.describe("Journal receipt and task time", () => {
   test.use({ timezoneId: "Asia/Shanghai", locale: "en-US" });
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: "wait" });
+  });
+
   test("shows the exact business time and links to the recorded task input", async ({
     page,
   }) => {
@@ -719,6 +723,11 @@ test("follows a cross-session memory fault directly from its write", async ({
   await expect(
     detail.getByText(/Draft review notes stay internal/).first(),
   ).toBeVisible();
+  await expect(graph.getByRole("link", { name: "Next version" })).toBeVisible();
+  await graph.getByRole("link", { name: "Next version" }).click();
+  await expect(graph.locator(".lineage-delta ins")).toContainText(
+    "and the draft review notes",
+  );
 });
 
 test("traces an authenticated caller to the original task start", async ({

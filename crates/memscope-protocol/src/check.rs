@@ -82,6 +82,8 @@ pub enum CheckPreset {
     TaskCompletion,
     /// Complete task output assessed against the independent expectations.
     TaskBehavior,
+    /// A native update assessed against an independently approved change notice.
+    StateTransition,
     /// A complete state inventory assessed against applicable independent facts.
     EffectiveState,
     /// The qualified retrieval must supply the independently required facts.
@@ -138,6 +140,16 @@ pub struct CheckTemplate {
     pub investigation_evidence: Vec<InvestigationEvidenceKind>,
     /// Suggested startup context and investigation trigger.
     pub investigation: InvestigationSettings,
+}
+
+/// Evidence of a qualified native creation or update and its trusted notice.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransitionEvidence {
+    /// Task entry supplied by the deployment-authorized change principal.
+    pub notice: EventRef,
+    /// Verified predecessor. A confirmed creation has no previous version.
+    pub prior_version_id: Option<String>,
 }
 
 /// Save a registered check and choose the committed observations that trigger it.

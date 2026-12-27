@@ -6,15 +6,21 @@ import {
   type ExperimentReport,
 } from "../../journal/evidence/experiment";
 
+/** Confirmed and open concerns on the write being repaired. */
+export type RepairScope = {
+  hasRelatedFindings: boolean;
+  concerns?: { headline: string; evidenceNeeded: string | null }[];
+};
+
 /** Submit one decision on the reviewed comparison. A lost response is never retried. */
 export function RepairDecision({
-  id,
   offer,
   reference,
+  scope,
 }: {
-  id: string;
   offer: NonNullable<ExperimentReport["repair_offer"]>;
   reference: ExperimentReport["reference"];
+  scope: RepairScope;
 }) {
   const csrf = useCsrf();
   const cache = useQueryClient();
@@ -33,18 +39,23 @@ export function RepairDecision({
   const busy = submit.isPending || submit.isSuccess;
   return (
     <section
-      id={id}
-      tabIndex={-1}
       aria-label="Repair decision"
       className="grid gap-3 rounded-md border border-rule bg-muted/5 p-4"
     >
       <div className="space-y-1">
-        <h3>Apply this change?</h3>
-        <p className="wrap-anywhere font-medium">{offer.target_label}</p>
-        <p className="text-sm text-muted">
-          Applies once to the stopped instance if the memory still matches. Both
-          tasks run again after the edit.
+        <h3>Apply to Agent Memory</h3>
+        <p className="max-w-[68ch] text-sm text-muted">
+          Replace this memory with the tested version, then rerun the affected
+          task and the normal task to verify the repair.
         </p>
+        {scope.hasRelatedFindings && (
+          <p className="text-sm text-muted">
+            <a className="evidence-link" href="#related-findings">
+              Review related findings
+            </a>{" "}
+            on the same write.
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         <button
@@ -55,7 +66,7 @@ export function RepairDecision({
             submit.mutate("approve");
           }}
         >
-          Approve and apply
+          Apply
         </button>
         <button
           type="button"

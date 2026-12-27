@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from memscope_runner.fields import record, text
+from memscope_runner.fields import items, record, text
 from memscope_runner.worker import dispatch, save_private
 from memscope_runner.workflow.planning import Plan
 
@@ -21,6 +21,8 @@ from benchmarks.repair.comparison.plan import write_recovery_inputs
 from benchmarks.repair.usage import record_usage
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.journal import comparison_journals
+from benchmarks.runner.restored.launch import WorkloadTimedOut
+from benchmarks.runner.restored.verification import IncompleteCapture
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,9 @@ class ExperimentOwner:
             params = {"id": self.id, "binding": data}
         elif action == "publish":
             params = {"id": self.id, "recovery_task_text": "/question"}
-        elif action in ("read", "report_stops"):
+        elif action == "report_stops":
+            params = {"id": self.id, "release_task_text": "/question"}
+        elif action == "read":
             params = self.id
         else:
             raise ValueError("Unknown comparison operation")
@@ -79,6 +83,7 @@ def _execute_arms(
     approved: Plan,
     reports: dict[str, dict[str, object]],
     original: dict[str, object] | None,
+    output: Path,
 ) -> None:
     enrolled = [
         Enrollment.prepare(owner.binary, arm, plan, approved, original)
@@ -99,18 +104,40 @@ def _execute_arms(
                 **{entry.arm.name: entry.plan for entry in enrolled},
             },
         )
-        (left, control), (right, treatment) = [
-            entry.execute(
-                owner.binary,
-                plan,
-                image,
-                scratch,
-                port,
-                plan_digest,
-                reports[entry.arm.name],
-            )
-            for entry in enrolled
-        ]
+        save_private(output / "admission.json", {"experiment_id": owner.id})
+        observed = []
+        for entry in enrolled:
+            try:
+                observed.append(
+                    entry.execute(
+                        owner.binary,
+                        plan,
+                        image,
+                        scratch,
+                        port,
+                        plan_digest,
+                        reports[entry.arm.name],
+                    )
+                )
+            except IncompleteCapture:
+                dispatch(
+                    owner.binary,
+                    "experiment",
+                    {
+                        "method": "stop_execution",
+                        "params": {
+                            "id": owner.id,
+                            "finding": {
+                                "id": owner.finding[0],
+                                "revision": owner.finding[1],
+                            },
+                            "reason": f"{entry.arm.name}_capture_incomplete",
+                        },
+                    },
+                    database=os.environ["MEMSCOPE_FINDING_DATABASE_URL"],
+                )
+                raise
+        (left, control), (right, treatment) = observed
         if (
             left.request_id == right.request_id
             or left.run_id == right.run_id
@@ -157,6 +184,7 @@ def main() -> int:
         Path(os.environ["MEMSCOPE_WORKER"]), str(uuid4()), finding
     )
     failure = None
+    timed_out = False
     verification = None
     try:
         _execute_arms(
@@ -168,14 +196,19 @@ def main() -> int:
             approved,
             reports,
             original,
+            args.output,
         )
         verification = owner.call("read")
         if original is not None:
             verification["original_task"] = original["start"]
-        stops = owner.call("report_stops")["reasons"]
+        stops = items(owner.call("report_stops")["reasons"])
         if stops:
             verification["stops"] = stops
-            if verification["outcome"] == "passed":
+            if verification["outcome"] == "passed" or any(
+                stop
+                in ("comparison_use_unverified", "normal_task_use_unverified")
+                for stop in stops
+            ):
                 verification["outcome"] = "inconclusive"
         else:
             publication = owner.call("publish")
@@ -189,6 +222,7 @@ def main() -> int:
                 )
     except Exception as error:
         failure = str(error)
+        timed_out = isinstance(error, WorkloadTimedOut)
         raise
     finally:
         # Preserve the original failure even if admission never committed.
@@ -202,6 +236,7 @@ def main() -> int:
                 "plan_sha256": digest,
                 "verification": verification,
                 "failure": failure,
+                "timed_out": timed_out,
             },
         )
     if verification is None:

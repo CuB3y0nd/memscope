@@ -1,6 +1,8 @@
 //! Select only the observations explicitly approved for a public repair review.
 
 use memscope_protocol::experiment::{ComparedAnswers, RecoveryEvidence};
+use memscope_protocol::finding::InvestigationStop as Stop;
+use memscope_protocol::investigation::evidence::RepairFeedback;
 use serde_json::Value;
 use sqlx::PgConnection;
 
@@ -10,6 +12,8 @@ use crate::evidence::content::task_output;
 
 /// Keep each exact published value bounded without altering the captured data.
 const MAX_PUBLISHED_TEXT_BYTES: usize = 8192;
+const MAX_FEEDBACK_ANSWER_BYTES: usize = 4096;
+const MAX_CAPTURED_ANSWER_BYTES: usize = 64 * 1024;
 
 /// The private read snapshot and the previously verified result for one copy.
 pub(super) struct RecoveryArm<'a> {
@@ -40,9 +44,71 @@ pub(super) async fn public_evidence(
     Ok(RecoveryEvidence {
         original_memory,
         replacement_memory,
+        edits: Vec::new(),
         affected,
         normal,
     })
+}
+
+/// Use just the evaluated treatment fields needed to revise a proven failure.
+pub(super) async fn rejected_feedback(
+    mut treatment: RecoveryArm<'_>,
+    plan: &super::ArmPlan,
+    replacement: &str,
+    pointer: &str,
+    reasons: &[Stop],
+) -> Result<RepairFeedback, ExperimentError> {
+    let frozen_question = |task: &serde_json::Map<String, Value>| {
+        let input = Value::Object(task.clone());
+        publishable_text(input.pointer(pointer).and_then(Value::as_str)).map(str::to_owned)
+    };
+    let normal = plan.regression.as_ref().ok_or(ExperimentError::NotFound)?;
+    let affected_task = frozen_question(&plan.task)?;
+    let normal_task = frozen_question(&normal.task)?;
+    let affected_answer = if reasons.contains(&Stop::AnswerNotFixed) {
+        Some(feedback_answer(&mut treatment, false).await?)
+    } else {
+        None
+    };
+    let normal_answer = if reasons.contains(&Stop::Regression) {
+        Some(feedback_answer(&mut treatment, true).await?)
+    } else {
+        None
+    };
+    Ok(RepairFeedback {
+        affected_task,
+        normal_task,
+        replacement: replacement.to_owned(),
+        covered_concerns: Vec::new(),
+        affected_answer,
+        normal_answer,
+        reasons: reasons.to_vec(),
+    })
+}
+
+async fn feedback_answer(
+    arm: &mut RecoveryArm<'_>,
+    normal: bool,
+) -> Result<String, ExperimentError> {
+    let check = if normal {
+        &arm.verified
+            .regression
+            .as_ref()
+            .ok_or(ExperimentError::NotFound)?
+            .behavior
+    } else {
+        &arm.verified.behavior
+    };
+    let answer = terminal_text(arm.connection, arm.scope, check, MAX_CAPTURED_ANSWER_BYTES).await?;
+    if answer.len() <= MAX_FEEDBACK_ANSWER_BYTES {
+        return Ok(answer);
+    }
+    // Keep both answer boundaries and make the omitted middle explicit.
+    const MARKER: &str = "\n[…]\n";
+    let half = (MAX_FEEDBACK_ANSWER_BYTES - MARKER.len()) / 2;
+    let first = answer.floor_char_boundary(half);
+    let last = answer.ceil_char_boundary(answer.len() - half);
+    Ok(format!("{}{MARKER}{}", &answer[..first], &answer[last..]))
 }
 
 async fn paired_answers(
@@ -92,7 +158,7 @@ async fn observed_answer(
     ))?;
     let input = Value::Object(start.input.0);
     let task = publishable_text(input.pointer(task_text_at).and_then(Value::as_str))?.to_owned();
-    let answer = terminal_text(arm.connection, arm.scope, check).await?;
+    let answer = terminal_text(arm.connection, arm.scope, check, MAX_PUBLISHED_TEXT_BYTES).await?;
     Ok((task, answer))
 }
 
@@ -102,14 +168,19 @@ async fn terminal_text(
     tx: &mut PgConnection,
     scope: &JournalAdmission,
     check: &CheckEvidence,
+    limit: usize,
 ) -> Result<String, ExperimentError> {
     let (_, event) = evidence::observation(tx, &check.subject, check, scope).await?;
     let output = &event["payload"]["output"];
-    if !output.is_null() {
-        return Ok(publishable_text(output.as_str())?.to_owned());
-    }
-    let decoded = task_output(tx, &check.subject, MAX_PUBLISHED_TEXT_BYTES as i64).await?;
-    Ok(publishable_text(decoded.as_deref())?.to_owned())
+    let text = if output.is_null() {
+        task_output(tx, &check.subject, i64::try_from(limit).unwrap_or(i64::MAX)).await?
+    } else {
+        output.as_str().map(str::to_owned)
+    };
+    text.filter(|value| !value.trim().is_empty() && value.len() <= limit)
+        .ok_or(ExperimentError::Invalid(
+            "the selected answer is unavailable or oversized",
+        ))
 }
 
 fn publishable_text(text: Option<&str>) -> Result<&str, ExperimentError> {

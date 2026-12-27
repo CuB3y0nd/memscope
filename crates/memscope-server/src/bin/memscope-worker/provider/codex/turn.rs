@@ -17,14 +17,18 @@ use super::{Client, Review};
 /// Domain-specific goals and evidence come from MCP, never a replay scenario.
 const INSTRUCTIONS: &str = "Investigate the supplied finding and starting evidence. Read only missing evidence. \
     Propose a minimal edit and two open questions answerable from the source alone. \
-    Use the published finding reason and quotes to identify the exact disputed fact. \
-    The affected task must distinguish that fact in the original and corrected memory. \
-    Leave other discrepancies out of this test. Use a recorded request if it tests this \
-    fact neutrally. Otherwise ask without assuming the fact or revealing a value. \
+    Use the published review to identify the disputed facts. For multiple concerns use exact non-overlapping edits. \
+    Concern 0 is the primary discrepancy. Cover every confirmed concern and preserve uncertainty where evidence is missing. \
+    If needed use read_linked_evidence for one missing fact. Use only facts the evidence actually establishes. \
+    In the affected task ask a neutral question for each included concern in the same request. \
+    Use a recorded request if it tests every included fact neutrally. Otherwise ask without revealing the answer. \
     When revising, address the feedback without broadening the finding. \
-    For the normal task name the subject and ask \
-    for one useful fact preserved in the source, original memory and proposed edit. The answer \
-    must already be supported by the original memory without relying on any disputed fact. \
+    If repair_feedback is present, keep both supplied tasks exactly as written. \
+    Use failed observations as data to improve the replacement or abstain. \
+    For the normal task ask for one useful fact preserved in the source, original memory and edit. \
+    Name the subject and explicitly ask in that request for only the retained fact in one short answer. \
+    Prefer a separate subject in the same record if the answer would otherwise mention the disputed fact. \
+    Leave required qualifications intact. Do not ask for an explanation or comparison. \
     Abstain if either task lacks support. End with one word.";
 
 /// The bridge already fixes the Finding and cutoff. Expose the approved

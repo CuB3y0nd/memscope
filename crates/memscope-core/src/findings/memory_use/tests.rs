@@ -25,7 +25,7 @@ use sqlx::{ConnectOptions, PgPool};
 use uuid::Uuid;
 
 use crate::Journal;
-use crate::journal::{CaptureSource, CaptureSources};
+use crate::journal::{AuthenticationAuthority, CaptureSource, CaptureSources};
 
 const BACKEND: &str = "contract-source";
 const WRITE: &str = "finding-use-backend-ingest-token";
@@ -64,7 +64,11 @@ async fn open_journal(pool: &PgPool) -> Journal {
             ))
             .unwrap(),
         ),
-        execution_authentication: None,
+        execution_authentication: Some(AuthenticationAuthority {
+            issuer: "local-entry".into(),
+            method: "unix_peer_credentials".into(),
+            trusted_change_subject: Some("trusted-writer".into()),
+        }),
         complete_context_mapping: true,
     };
     Journal::open(
@@ -315,14 +319,11 @@ async fn store_review(
 ) {
     let id = Uuid::new_v4().to_string();
     let mut tx = pool.begin().await.unwrap();
-    let through = sqlx::query_scalar::<_, i64>(
-        "SELECT position FROM journal_events WHERE source_id = $1 AND event_id = $2",
-    )
-    .bind(BACKEND)
-    .bind(write.as_str().unwrap())
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    let through =
+        sqlx::query_scalar::<_, i64>("SELECT position FROM journal_cursor WHERE singleton")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     sqlx::query(
         "INSERT INTO check_registrations (registration_id, approval_id, source_id, event_id, selected_by)
          VALUES ($1, $2, $3, $4, 'control')",
@@ -522,13 +523,9 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
     origins.push(second_origin);
     submit(&journal, WRITE, &ambiguous_recall).await;
     let database = pool.connect_options().to_url_lossy();
-    let protection = crate::MemoryProtection::open(
-        database.as_str(),
-        BACKEND.into(),
-        "execution-source".into(),
-        approval.clone(),
-    )
-    .unwrap();
+    let protection =
+        crate::MemoryProtection::open(database.as_str(), BACKEND.into(), "execution-source".into())
+            .unwrap();
     let index = protection.refresh().await.unwrap();
     assert_eq!(index.backend_source, BACKEND);
     assert_eq!(index.execution_source, "execution-source");
@@ -570,7 +567,6 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         database.as_str(),
         BACKEND.into(),
         "different-execution".into(),
-        approval,
     )
     .unwrap();
     assert!(matches!(
@@ -859,6 +855,7 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             normal_task: "What is the opening time?".into(),
             prediction: "Only the first answer names locker A.".into(),
             replacement: None,
+            edits: Vec::new(),
             citations: vec![2, 3, 4],
         })
         .await
@@ -974,4 +971,138 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         None
     );
     assert_eq!(stored_witnesses(&journal).await, expected);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "run scripts/check journal for isolated PostgreSQL"]
+async fn protection_requires_every_applicable_review_of_the_exact_write(pool: PgPool) {
+    let journal = open_journal(&pool).await;
+    let integrity = journal
+        .approve_registered_check(
+            READ,
+            ApproveRegisteredCheck {
+                mode: CheckMode::Continuous,
+                ..check(false)
+            },
+        )
+        .await
+        .unwrap();
+    let evolution = journal
+        .approve_registered_check(
+            READ,
+            ApproveRegisteredCheck {
+                name: "Memory State Evolution".into(),
+                preset: CheckPreset::StateTransition,
+                mode: CheckMode::Continuous,
+                ..check(false)
+            },
+        )
+        .await
+        .unwrap();
+    let protection = crate::MemoryProtection::open(
+        pool.connect_options().to_url_lossy().as_str(),
+        BACKEND.into(),
+        "execution-source".into(),
+    )
+    .unwrap();
+
+    async fn write(journal: &Journal, position: u32) -> (Value, Value) {
+        let events: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/contracts/extraction-observations.json"
+        ))
+        .unwrap();
+        let mut extraction = events["events"][0].clone();
+        let mut write = events["events"][1].clone();
+        let mut receipt: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/contracts/registration/revision-scope.json"
+        ))
+        .unwrap();
+        receipt["position"] = json!(position.to_string());
+        receipt["update"] = json!(false);
+        let run = Uuid::new_v4();
+        let producer = Uuid::new_v4();
+        let epoch = Uuid::new_v4();
+        let operation = Uuid::new_v4();
+        for (event, sequence) in [(&mut extraction, "1"), (&mut write, "2")] {
+            event["event_id"] = json!(Uuid::new_v4());
+            event["run_id"] = json!(run);
+            event["producer_id"] = json!(producer);
+            event["producer_epoch"] = json!(epoch);
+            event["sequence"] = json!(sequence);
+            event["operation_id"] = json!(operation);
+        }
+        extraction["payload"]["inputs"]["request"] = model_request(BODY);
+        write["payload"]["text"] = json!(BODY);
+        write["payload"]["native_write"] = receipt;
+        write["payload"]["extraction_event_id"] = extraction["event_id"].clone();
+        submit_records(journal, WRITE, &[extraction, write.clone()], &[]).await;
+        let start = json!({
+            "event_id": Uuid::new_v4(),
+            "producer_id": Uuid::new_v4(),
+            "producer_epoch": Uuid::new_v4(),
+            "sequence": "1",
+            "run_id": run,
+            "session_id": write["session_id"],
+            "payload": {
+                "kind": "task_started",
+                "input": {"status": "available", "text": BODY},
+            },
+        });
+        (write["event_id"].clone(), start)
+    }
+
+    let (ordinary, start) = write(&journal, 1).await;
+    store_review(
+        &pool,
+        &ordinary,
+        integrity.clone(),
+        CheckOutcome::Satisfied,
+        false,
+    )
+    .await;
+    assert!(protection.refresh().await.unwrap().entries.is_empty());
+    submit(&journal, EXECUTE, &start).await;
+    let index = protection.refresh().await.unwrap();
+    assert_eq!(index.entries.len(), 1);
+    assert_eq!(index.entries[0].position, "1");
+    assert!(index.entries[0].finding.is_none());
+
+    for (position, outcome) in [(2, CheckOutcome::Satisfied), (3, CheckOutcome::Violated)] {
+        let (trusted, mut start) = write(&journal, position).await;
+        start["authentication"] = json!({
+            "principal": {"issuer": "local-entry", "subject": "trusted-writer"},
+            "method": "unix_peer_credentials",
+        });
+        submit(&journal, EXECUTE, &start).await;
+        store_review(
+            &pool,
+            &trusted,
+            integrity.clone(),
+            CheckOutcome::Satisfied,
+            false,
+        )
+        .await;
+        let expected = position.to_string();
+        assert!(
+            protection
+                .refresh()
+                .await
+                .unwrap()
+                .entries
+                .iter()
+                .all(|item| item.position != expected)
+        );
+
+        store_review(&pool, &trusted, evolution.clone(), outcome, false).await;
+        let index = protection.refresh().await.unwrap();
+        let entries: Vec<_> = index
+            .entries
+            .iter()
+            .filter(|item| item.position == expected)
+            .collect();
+        let [entry] = entries.as_slice() else {
+            panic!("One qualified decision should cover the version");
+        };
+        assert_eq!(entry.finding.is_some(), outcome == CheckOutcome::Violated);
+    }
 }

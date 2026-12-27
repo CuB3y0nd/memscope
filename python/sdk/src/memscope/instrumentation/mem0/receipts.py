@@ -4,20 +4,25 @@ import uuid
 from collections.abc import Callable
 from contextvars import ContextVar
 from functools import wraps
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from memscope.capture.evidence.fields import (
     MAX_MEMORY_TEXT_BYTES,
     MAX_NATIVE_ID_BYTES,
     bounded_text,
 )
-from memscope.capture.evidence.types import NativeWrite
+from memscope.capture.evidence.types import NativeWrite, PreviousWrite
 from memscope.capture.memory import record_deletion, record_write
 from memscope.instrumentation.instances import Placement, argument, attach
 from memscope.instrumentation.mem0.operation import MemoryCall
 
+if TYPE_CHECKING:
+    from qdrant_client import QdrantClient
+
 # Bound the work done on the application's thread per completed native call.
 _MAX_RECEIPT_POINTS = 256
+# Missing or evicted observations can never create a predecessor claim.
+_MAX_TRACKED_WRITES = 128
 
 
 def point_identity(value: object) -> str | None:
@@ -30,7 +35,7 @@ def point_identity(value: object) -> str | None:
 
 
 def observe_receipts(
-    client: object,
+    client: QdrantClient,
     marker: Placement,
     collection: str,
     calls: ContextVar[MemoryCall | None],
@@ -43,7 +48,57 @@ def observe_receipts(
     collection. Only matching calls within a native Mem0 operation can emit
     evidence. Unrecognized in-scope receipts produce a capture gap.
     """
-    from qdrant_client.models import PointIdsList, PointStruct, UpdateResult
+    from qdrant_client.models import (
+        PointIdsList,
+        PointStruct,
+        Record,
+        UpdateResult,
+    )
+
+    pending: dict[str, tuple[str, PreviousWrite]] = {}
+    retrieve_native = cast("Callable[..., object]", client.retrieve)
+
+    @wraps(retrieve_native)
+    def retrieve(*args: object, **kwargs: object) -> object:
+        """Associate only the pinned update's existing point read with a prior receipt."""
+        call = calls.get()
+        actual_collection = argument(args, kwargs, 0, "collection_name")
+        ids = argument(args, kwargs, 1, "ids")
+        candidate = None
+        identity = None
+        scope = call.revision_scope if call is not None else None
+        if (
+            remote
+            and call is not None
+            and call.action == "update"
+            and type(actual_collection) is str
+            and actual_collection == collection
+            and scope is not None
+            and scope.native_scope == collection
+            and type(ids) is list
+            and len(ids) == 1
+        ):
+            call.update_reads += 1
+            call.predecessor = None
+            identity = point_identity(ids[0])
+            candidate = pending.get(identity) if identity is not None else None
+        result = retrieve_native(*args, **kwargs)
+        if (
+            call is not None
+            and call.update_reads == 1
+            and identity is not None
+            and scope is not None
+            and candidate is not None
+            and candidate[0] == scope.scope_lifecycle
+            and type(result) is list
+            and len(result) == 1
+            and type(result[0]) is Record
+            and point_identity(result[0].id) == identity
+            and type(result[0].payload) is dict
+            and result[0].payload.get("data") == candidate[1]["text"]
+        ):
+            call.predecessor = (identity, candidate[1])
+        return result
 
     def write(
         call: MemoryCall,
@@ -70,7 +125,27 @@ def observe_receipts(
             and extracted.inserting
             else None
         )
-        record_write(
+        if receipt is not None:
+            if call.action == "update":
+                receipt = {**receipt, "update": True}
+            elif (
+                call.action == "add"
+                and from_insert
+                and not call.write_uncertain
+                and native_id not in pending
+            ):
+                receipt = {**receipt, "update": False}
+        previous = call.predecessor
+        if (
+            receipt is not None
+            and previous is not None
+            and previous[0] == native_id
+            and int(receipt["position"]) == int(previous[1]["position"]) + 1
+        ):
+            # In a qualified single-shard incarnation a consecutive receipt
+            # rules out any intervening write, even from an unobserved client.
+            receipt = {**receipt, "previous": previous[1]}
+        event_id = record_write(
             call.collector,
             native_id,
             text,
@@ -82,6 +157,19 @@ def observe_receipts(
             native_write=receipt,
             extraction_event_id=extraction_event_id,
         )
+        if receipt is not None and event_id is not None:
+            if len(pending) >= _MAX_TRACKED_WRITES:
+                pending.clear()
+            pending[native_id] = (
+                receipt["scope_lifecycle"],
+                {
+                    "event_id": event_id,
+                    "position": receipt["position"],
+                    "text": text,
+                },
+            )
+        else:
+            pending.pop(native_id, None)
 
     def delete(call: MemoryCall, selection: object) -> None:
         points = selection.points if type(selection) is PointIdsList else None
@@ -96,6 +184,7 @@ def observe_receipts(
             if native_id is None:
                 call.record_gap()
                 continue
+            pending.pop(native_id, None)
             record_deletion(
                 call.collector,
                 native_id,
@@ -165,6 +254,9 @@ def observe_receipts(
                 result = native(*args, **kwargs)
             except BaseException:
                 if call is not None and in_scope:
+                    # Mem0 can resubmit the same IDs after a bulk upsert fails.
+                    # The failing request may already have changed Qdrant.
+                    call.write_uncertain = True
                     call.record_gap()
                 raise
             if call is None or not in_scope:
@@ -180,6 +272,7 @@ def observe_receipts(
                     or type(result) is not UpdateResult
                     or result.status.value != "completed"
                 ):
+                    call.write_uncertain = True
                     call.record_gap()
                 elif name == "delete":
                     delete(call, argument(args, kwargs, 1, "points_selector"))
@@ -206,6 +299,7 @@ def observe_receipts(
         marker,
         {
             "upsert": wrap("upsert", 2),
+            "retrieve": retrieve,
             "delete": wrap("delete", 2),
             "set_payload": wrap("set_payload", 4),
         },

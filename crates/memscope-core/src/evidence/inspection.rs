@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use super::content::inline_extraction_summaries;
 use super::{ContentSummary, MAX_CAPTURED_CONTENT_BYTES, RunEvidence, VerifiedRecall};
-use crate::memory::ObservedVersion;
+use crate::memory::{ObservedVersion, VersionLineage};
 use crate::{Error, Journal};
 
 /// Evidence discovered through the local Journal and its registered read grant.
@@ -38,6 +38,13 @@ pub enum EvidenceDetail {
         related_extraction: Option<EventRef>,
         /// Owned content fields and the availability of their captured bytes.
         contents: Vec<ContentSummary>,
+    },
+    /// A bounded set of verified native version relations.
+    MemoryLineage {
+        /// The selected version.
+        reference: MemoryRef,
+        /// Captures and exact predecessor relationships at the same cut.
+        lineage: VersionLineage,
     },
     /// Immutable memory version metadata.
     Memory {
@@ -239,6 +246,24 @@ impl Journal {
             }
             (
                 InspectRef::Memory { reference },
+                Some(InspectSection::MemoryLineage {
+                    through,
+                    maximum_hops,
+                }),
+            ) => {
+                let lineage = self
+                    .version_lineage(
+                        token,
+                        &reference.version_id,
+                        Some(&reference.key),
+                        through,
+                        maximum_hops,
+                    )
+                    .await?;
+                Ok(EvidenceDetail::MemoryLineage { reference, lineage })
+            }
+            (
+                InspectRef::Memory { reference },
                 Some(InspectSection::MemoryText { maximum_bytes }),
             ) => {
                 let budget = content_budget(maximum_bytes)?;
@@ -298,18 +323,23 @@ impl Journal {
         token: &str,
         reference: &MemoryRef,
     ) -> Result<ObservedVersion, Error> {
-        let NativeKey::Id { id } = &reference.key.native_key else {
-            return Err(Error::NotFound);
-        };
-        if reference.key.source_id != self.sources.backend.id || reference.key.generation.is_some()
-        {
-            return Err(Error::NotFound);
-        }
+        let id = self.exact_native_id(&reference.key)?;
         let version = self.version(token, &reference.version_id).await?;
-        if version.native_id != *id {
+        if version.native_id != id {
             return Err(Error::NotFound);
         }
         Ok(version)
+    }
+
+    /// Validate the native key shape the local Journal can resolve.
+    pub(crate) fn exact_native_id<'a>(&self, key: &'a MemoryKey) -> Result<&'a str, Error> {
+        let NativeKey::Id { id } = &key.native_key else {
+            return Err(Error::NotFound);
+        };
+        if key.source_id != self.sources.backend.id || key.generation.is_some() {
+            return Err(Error::NotFound);
+        }
+        Ok(id)
     }
 }
 

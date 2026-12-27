@@ -6,7 +6,7 @@ import { ReviewLink } from "../../checks/pending/link";
 import type { ReviewPage } from "../../checks/pending/queue";
 import { findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
-import { useFindingInbox } from "../../evidence/finding-inbox";
+import { subjectKey, useFindingInbox } from "../../evidence/finding-inbox";
 import { statusGroups, useFindingStages } from "./status";
 import { findingHeadline } from "../../evidence/finding-title";
 
@@ -51,6 +51,17 @@ export function FindingList({
   const matches = useFindingStages(candidates).filter(
     ({ stage }) => !status || stage.group === status,
   );
+  const groups = new Map<string, typeof matches>();
+  for (const match of matches) {
+    const { item } = match;
+    const key =
+      item.subject_kind === "mutation"
+        ? subjectKey(item.subject.source_id, item.subject.event_id)
+        : findingPath(item);
+    const group = groups.get(key);
+    if (group) group.push(match);
+    else groups.set(key, [match]);
+  }
   const showFilters = inbox.isSuccess && items.length > 0;
 
   return (
@@ -135,60 +146,69 @@ export function FindingList({
                     <th scope="col">Last checked</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {matches.map(({ item, stage }) => {
-                    const finding = findingPath(item);
-                    const title = findingHeadline(
-                      item.subject_kind,
-                      item.summary,
-                    );
-                    return (
-                      <tr key={finding}>
-                        <td className="finding-name">
-                          <Link
-                            className="finding-open record-preview"
-                            to="/findings"
-                            search={{ finding }}
-                          >
-                            {title}
-                          </Link>
-                          <span className="finding-type record-preview">
-                            {item.check_name}
-                          </span>
-                        </td>
-                        <td className="finding-status">
-                          {item.has_comparison ? (
+                {[...groups].map(([key, group]) => (
+                  <tbody key={key}>
+                    {group.length > 1 && (
+                      <tr className="finding-group-heading">
+                        <th scope="rowgroup" colSpan={3}>
+                          {group.length} Findings on the Same Write
+                        </th>
+                      </tr>
+                    )}
+                    {group.map(({ item, stage }) => {
+                      const finding = findingPath(item);
+                      const title = findingHeadline(
+                        item.subject_kind,
+                        item.summary,
+                      );
+                      return (
+                        <tr key={finding}>
+                          <td className="finding-name">
                             <Link
+                              className="finding-open record-preview"
                               to="/findings"
                               search={{ finding }}
-                              hash="repair-tests"
-                              className="finding-stage"
-                              data-stage={stage.group}
-                              aria-label={`${stage.label}: open comparison for ${title}`}
                             >
-                              {stage.label}
+                              {title}
                             </Link>
-                          ) : (
-                            <span
-                              className="finding-stage"
-                              data-stage={stage.group}
-                            >
-                              {stage.label}
+                            <span className="finding-type record-preview">
+                              {item.check_name}
                             </span>
-                          )}
-                        </td>
-                        <td className="finding-time">
-                          <time dateTime={item.checked_at}>
-                            {new Date(item.checked_at).toLocaleString(
-                              undefined,
-                              checkedTime,
+                          </td>
+                          <td className="finding-status">
+                            {item.has_comparison ? (
+                              <Link
+                                to="/findings"
+                                search={{ finding }}
+                                hash="repair-tests"
+                                className="finding-stage"
+                                data-stage={stage.group}
+                                aria-label={`${stage.label}: open comparison for ${title}`}
+                              >
+                                {stage.label}
+                              </Link>
+                            ) : (
+                              <span
+                                className="finding-stage"
+                                data-stage={stage.group}
+                              >
+                                {stage.label}
+                              </span>
                             )}
-                          </time>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
+                          </td>
+                          <td className="finding-time">
+                            <time dateTime={item.checked_at}>
+                              {new Date(item.checked_at).toLocaleString(
+                                undefined,
+                                checkedTime,
+                              )}
+                            </time>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                ))}
               </table>
             </div>
           )}

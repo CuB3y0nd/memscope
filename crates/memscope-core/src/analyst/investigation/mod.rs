@@ -1,6 +1,7 @@
 //! Prepare local Analyst evidence and follow verified relations at one fixed cut.
 
 mod documents;
+mod edits;
 mod focus;
 mod passages;
 mod proposals;
@@ -31,6 +32,7 @@ const MAX_EVIDENCE_READS: u8 = 12;
 struct Scope {
     result: Json<CheckResult>,
     is_write_check: bool,
+    is_state_check: bool,
     settings: Json<InvestigationSettings>,
     through: i64,
     prepared: bool,
@@ -162,7 +164,7 @@ impl Journal {
         round: i16,
     ) -> Result<Investigation, Error> {
         self.authorize_read(token)?;
-        if !matches!(round, 1 | 2) {
+        if !matches!(round, 1..=crate::experiments::attempts::REPAIR_REVISION) {
             return Err(Error::InvalidEvidenceRequest);
         }
         let scope = self
@@ -183,6 +185,7 @@ impl Journal {
             started: false,
         };
         investigation.revision_feedback().await?;
+        investigation.repair_feedback().await?;
         Ok(investigation)
     }
 
@@ -190,7 +193,8 @@ impl Journal {
     async fn investigation_scope(&self, finding: &FindingRef) -> Result<Option<Scope>, Error> {
         let revision = parse_revision(&finding.revision)?;
         Ok(sqlx::query_as(
-            "SELECT f.result, b.registered_check = 'source_fidelity' AS is_write_check,
+            "SELECT f.result, b.registered_check IN ('source_fidelity', 'state_transition') AS is_write_check,
+                    b.registered_check = 'state_transition' AS is_state_check,
                     b.investigation_settings AS settings,
                     COALESCE(work.task_through, cursor.position) AS through,
                     work.finding_revision IS NOT NULL AS prepared, work.task_result_position,

@@ -47,10 +47,62 @@ impl Journal {
                 .await?
                 .flatten();
                 let Some(body) = body else { return Ok(None) };
-                let review = self.current_review(finding).await?;
-                let quote = review.and_then(|review| review.explanation.write_excerpt);
+                let quote = self
+                    .published_explanation(finding)
+                    .await?
+                    .and_then(|explanation| explanation.write_excerpt);
                 (result.subject.clone(), None, body, quote)
             }
+            Kind::SourceMessage | Kind::PreviousMemory if scope.is_state_check => {
+                let state = self
+                    .finding_review(&self.read_token, &finding.id, &finding.revision)
+                    .await?;
+                let Some(transition) = state.transition.filter(|_| state.current) else {
+                    return Ok(None);
+                };
+                let (source, key, notice) = if field == Kind::SourceMessage {
+                    (
+                        transition.notice.source_id,
+                        transition.notice.event_id,
+                        true,
+                    )
+                } else if let Some(prior) = transition.prior_version_id {
+                    (result.subject.source_id.clone(), prior, false)
+                } else {
+                    return Ok(None);
+                };
+                let recorded: Option<(String, String)> = sqlx::query_as(
+                    "SELECT e.event_id, e.observation #>> '{payload,input,text}'
+                       FROM trusted_change_notices notice
+                       JOIN journal_events e ON e.position = notice.position
+                      WHERE $4 AND e.source_id = $1 AND e.event_id = $2 AND e.position <= $3
+                        AND notice.text IS NOT NULL
+                     UNION ALL
+                     SELECT e.event_id, v.body
+                       FROM memory_version_content v JOIN journal_events e ON e.position = v.position
+                      WHERE NOT $4 AND v.source_id = $1 AND v.version_id = $2 AND e.position <= $3
+                        AND v.body IS NOT NULL",
+                )
+                .bind(&source)
+                .bind(key)
+                .bind(result.through.get())
+                .bind(notice)
+                .fetch_optional(&self.pool)
+                .await?;
+                let Some((event_id, text)) = recorded else {
+                    return Ok(None);
+                };
+                (
+                    EventRef {
+                        source_id: source,
+                        event_id,
+                    },
+                    None,
+                    text,
+                    None,
+                )
+            }
+            Kind::PreviousMemory => return Ok(None),
             Kind::SourceMessage => {
                 let Some(review) = self.current_review(finding).await? else {
                     return Ok(None);
@@ -60,8 +112,8 @@ impl Journal {
                 };
                 let slot = review
                     .explanation
-                    .source_excerpt
-                    .as_ref()
+                    .source_excerpts
+                    .first()
                     .map(|excerpt| excerpt.slot);
                 (event.clone(), slot, message.into(), Some(quote.into()))
             }
@@ -135,13 +187,26 @@ impl Journal {
         &self,
         finding: &FindingRef,
     ) -> Result<Option<crate::checks::finding_explanation::ReviewEvidence>, Error> {
-        let (_, current, review) = self
+        let detail = self
             .finding_review(&self.read_token, &finding.id, &finding.revision)
             .await?;
-        if !current {
+        if !detail.current {
             return Err(Error::NotFound);
         }
-        Ok(review)
+        Ok(detail.review)
+    }
+
+    async fn published_explanation(
+        &self,
+        finding: &FindingRef,
+    ) -> Result<Option<memscope_protocol::finding::FindingExplanation>, Error> {
+        let mut detail = self
+            .finding_review(&self.read_token, &finding.id, &finding.revision)
+            .await?;
+        if !detail.current {
+            return Err(Error::NotFound);
+        }
+        Ok(detail.take_explanation())
     }
 
     /// Project a public verdict, or one explicitly released field from it.
@@ -152,18 +217,32 @@ impl Journal {
     ) -> Result<Option<Document>, Error> {
         let (origin, text) = match result {
             Publication::Review => {
-                let Some(review) = self.current_review(finding).await? else {
+                let Some(explanation) = self.published_explanation(finding).await? else {
                     return Ok(None);
                 };
-                let explanation = review.explanation;
                 let mut text = explanation.reason;
-                if let Some(source) = explanation.source_excerpt {
+                for source in explanation.source_excerpts {
                     text.push_str("\nSource excerpt: ");
                     text.push_str(&source.text);
                 }
                 if let Some(memory) = explanation.write_excerpt {
                     text.push_str("\nStored memory excerpt: ");
                     text.push_str(&memory);
+                }
+                use std::fmt::Write as _;
+                for (index, concern) in explanation.concerns.iter().enumerate() {
+                    let _ = write!(
+                        text,
+                        "\nConcern {}: {}. {}\nStored wording: {}\nOriginal wording: {}",
+                        index + 1,
+                        concern.headline,
+                        concern.reason,
+                        concern.write_excerpt,
+                        concern.source_excerpt.text
+                    );
+                    if let Some(gap) = &concern.evidence_needed {
+                        let _ = write!(text, " Evidence needed: {gap}");
+                    }
                 }
                 (Origin::Review, text)
             }

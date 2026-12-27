@@ -3,14 +3,14 @@
 import json
 from contextlib import nullcontext
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 import httpx
 import pytest
-from benchmark_agent.model.client import MODEL_TIMEOUT
-from benchmark_agent.profile import PROFILE
+from benchmark_agent.profile import ANSWER_TIMEOUT_SECONDS, PROFILE
 from memscope_runner.storage import cold_manifest
 from memscope_runner.workflow.coordinator import Candidate
 
@@ -24,11 +24,16 @@ from benchmarks.runner.deployment import Journal
 from benchmarks.runner.gateway import CHAT
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.runner.model_recording import record_model_calls
+from benchmarks.runner.restored.responses import LIVE_TASK_SECONDS
 from benchmarks.scenarios import FAMILIES, Scenario, catalog
 from benchmarks.scenarios.simulation import _questions, simulate
 from benchmarks.walkthrough import traffic as walkthrough_traffic
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
-from benchmarks.walkthrough.retry import available_retries
+from benchmarks.walkthrough.retry import (
+    VersionFinding,
+    available_retries,
+    held_questions,
+)
 
 
 def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
@@ -118,17 +123,32 @@ def test_simulation_requires_a_follow_up_about_its_main_subject(
             False,
             False,
         ]
+        assert [frame["memory_optional"] for frame in frames] == [
+            True,
+            True,
+            False,
+            False,
+        ]
         assert not any("observed_at" in frame for frame in frames)
         assert "date" not in json.loads(call.call_args.args[1])["follow_up"]
-        call.return_value = (
-            {
-                "focused_question": "How many cartons did Alder return?",
-                "requests": [additional],
-            },
-            {},
-        )
+        wrong_topic = {
+            "focused_question": "How many cartons did Alder return?",
+            "requests": [additional],
+        }
+        call.side_effect = [
+            (wrong_topic, {}),
+            ({"question": "How many cartons did Alder return?"}, {}),
+        ]
         with pytest.raises(ValueError, match="question about the main subject"):
             simulate("returns", scenario)
+        call.side_effect = [
+            (wrong_topic, {}),
+            ({"question": "Is the refund for Alder approved?"}, {}),
+        ]
+        recovered, _ = simulate("returns", scenario)
+        assert recovered.sessions[1].messages[0].content == (
+            "Is the refund for Alder approved?"
+        )
 
 
 def test_installed_scenarios_validate_without_opening_a_model() -> None:
@@ -176,8 +196,10 @@ def test_controlled_extraction_only_matches_the_new_user_message() -> None:
         fixture.reply(CHAT, request)
 
 
+@pytest.mark.parametrize("scenario", ["dispatch", "cedar-runner-rates"])
 def test_only_the_launch_page_can_start_one_installed_run(
     tmp_path: Path,
+    scenario: str,
 ) -> None:
     """Neither a foreign origin nor a repeated click may incur a new charge."""
     desk = Desk(tmp_path, "http://127.0.0.1:5700")
@@ -187,7 +209,7 @@ def test_only_the_launch_page_can_start_one_installed_run(
             assert client.get("/status").status_code == 403
             client.headers["Authorization"] = f"Bearer {secret}"
             request = {
-                "scenario": "dispatch",
+                "scenario": scenario,
                 "protect_replies": True,
             }
             assert client.post("/start", json=request).status_code == 403
@@ -332,6 +354,112 @@ def test_recheck_session_writes_cannot_change_the_next_retry_state(
         assert (retry.state / "session").read_text() == "committed"
 
 
+def test_late_finding_can_recover_only_the_exact_unreviewed_hold(
+    tmp_path: Path,
+) -> None:
+    """Link a late review without allowing an older version to enable retry."""
+    request = uuid4().hex
+    origin = tmp_path / "origin"
+    task = origin / "tasks" / request
+    task.mkdir(parents=True)
+    revision = {
+        "native_scope": "rates",
+        "scope_lifecycle": "copy",
+        "position": "2",
+    }
+    body = "The rate is USD 0.009 per minute."
+    (task / "held.json").write_text(
+        json.dumps(
+            {
+                "frame": {"request_id": request, "remember_input": False},
+                "status": "memory_review_waiting",
+                "findings": [],
+                "unreviewed": [
+                    {
+                        "source_id": "backend",
+                        "native_id": "rate",
+                        "revision": revision,
+                        "body_sha256": sha256(body.encode()).hexdigest(),
+                    }
+                ],
+            }
+        )
+    )
+
+    def publication(identity: str, position: str) -> VersionFinding:
+        finding: dict[str, object] = {
+            "id": identity,
+            "revision": "1",
+            "subject": {"source_id": "backend", "event_id": identity},
+        }
+        entry: dict[str, object] = {
+            "source_id": "backend",
+            "observation": {
+                "event_id": identity,
+                "payload": {
+                    "kind": "mutation",
+                    "change": "write",
+                    "native_id": "rate",
+                    "text": body,
+                    "native_write": {**revision, "position": position},
+                },
+            },
+        }
+        exact = VersionFinding.for_write(finding, entry)
+        assert exact is not None
+        return exact
+
+    old, exact = publication("old", "1"), publication("exact", "2")
+    assert not held_questions(tmp_path, (old,))[request].findings
+    assert held_questions(tmp_path, (old, exact))[request].findings == (
+        ("exact", "1"),
+    )
+    assert not available_retries(
+        tmp_path, {("old", "1"): tmp_path}, (old, exact)
+    )
+    assert (
+        available_retries(tmp_path, {("exact", "1"): tmp_path}, (old, exact))[
+            request
+        ].repair
+        == tmp_path
+    )
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select("cedar-runner-rates", protect_replies=True)
+    (tmp_path / "conversation.jsonl").write_text(
+        json.dumps(
+            {
+                "role": "held",
+                "text": "memory_review_waiting",
+                "request_id": request,
+            }
+        )
+        + "\n"
+    )
+    desk.finish()
+    waiting = {
+        "role": "held",
+        "id": request,
+        "reason": "memory_review_waiting",
+        "findings": (),
+        "retry": None,
+    }
+    assert desk.snapshot()["turns"] == [waiting]
+    desk.finish_review(interrupted=True)
+    stopped = desk.snapshot()
+    assert stopped["review_finished"] is True
+    assert stopped["turns"] == [
+        {**waiting, "reason": "memory_review_interrupted"}
+    ]
+    desk.publish_finding(exact)
+    assert desk.snapshot()["turns"] == [
+        {
+            **waiting,
+            "reason": "memory_review_pending",
+            "findings": ("/findings?finding=exact%2F1",),
+        }
+    ]
+
+
 def test_verified_retry_can_run_while_another_decision_is_pending(
     tmp_path: Path,
 ) -> None:
@@ -428,7 +556,10 @@ def test_walkthrough_outer_deadline_scales_with_frozen_frames(
     )
     workload = tmp_path / "input.json"
     workload.write_text(json.dumps(asdict(history)))
-    assert walkthrough_traffic.replay_timeout(workload) == 13 * 600 + 90
+    assert (
+        walkthrough_traffic.replay_timeout(workload)
+        == 13 * LIVE_TASK_SECONDS + 90
+    )
 
 
 def test_replay_reader_uses_the_native_task_timeout(tmp_path: Path) -> None:
@@ -456,7 +587,7 @@ def test_replay_reader_uses_the_native_task_timeout(tmp_path: Path) -> None:
         repair_traffic.send_frames(
             ["target"], {}, tmp_path, [frame], tmp_path / "conversation.jsonl"
         )
-    assert read.call_args.kwargs["timeout"] == 600
+    assert read.call_args.kwargs["timeout"] == LIVE_TASK_SECONDS
 
 
 def test_model_recording_waits_for_the_native_model_timeout() -> None:
@@ -480,4 +611,6 @@ def test_model_recording_waits_for_the_native_model_timeout() -> None:
         )
         assert response.status_code == 200
         recording.end()
-    upstream.assert_called_once_with("127.0.0.1", 18080, timeout=MODEL_TIMEOUT)
+    upstream.assert_called_once_with(
+        "127.0.0.1", 18080, timeout=ANSWER_TIMEOUT_SECONDS
+    )

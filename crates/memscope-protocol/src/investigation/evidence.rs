@@ -35,6 +35,8 @@ pub enum LinkedEvidenceKind {
     StoredMemory,
     /// Input containing the independently reviewed source excerpt.
     SourceMessage,
+    /// Verified previous version of the updated record.
+    PreviousMemory,
     /// Memory fragment in the verified model request.
     ModelUse,
     /// Summary supplied to the extractor.
@@ -64,6 +66,7 @@ impl From<InvestigationEvidenceKind> for LinkedEvidenceKind {
         match kind {
             InvestigationEvidenceKind::StoredMemory => Self::StoredMemory,
             InvestigationEvidenceKind::SourceMessage => Self::SourceMessage,
+            InvestigationEvidenceKind::PreviousMemory => Self::PreviousMemory,
             InvestigationEvidenceKind::ModelUse => Self::ModelUse,
         }
     }
@@ -249,6 +252,9 @@ pub struct InvestigationContext {
     /// Private feedback on the first proposal, supplied only to its revision turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision_feedback: Option<RevisionFeedback>,
+    /// Qualified failed answers from the one preceding candidate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repair_feedback: Option<RepairFeedback>,
     /// Up to eight currently readable comparisons pinned at launch.
     pub comparisons: Vec<PublishedResult>,
     /// Additional results outside this bounded scope were not included.
@@ -266,4 +272,25 @@ pub struct RevisionFeedback {
     pub normal_task: String,
     /// Bounded rejection reason. Accepted evaluation criteria remain private.
     pub reason: String,
+}
+
+/// Evidence released only to a revision of a rejected native patch.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepairFeedback {
+    /// Preserve the original affected task.
+    pub affected_task: String,
+    /// Preserve the original normal task.
+    pub normal_task: String,
+    /// The exact rejected replacement.
+    pub replacement: String,
+    /// Concerns bound to the frozen tasks and criteria.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covered_concerns: Vec<usize>,
+    /// Actual answer when the affected task failed.
+    pub affected_answer: Option<String>,
+    /// Actual answer when the normal task regressed.
+    pub normal_answer: Option<String>,
+    /// Established failed obligations, without private evaluation material.
+    pub reasons: Vec<crate::finding::InvestigationStop>,
 }

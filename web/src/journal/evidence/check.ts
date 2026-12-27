@@ -18,6 +18,7 @@ const checkPreset = z.enum([
   "task_completion",
   "task_behavior",
   "effective_state",
+  "state_transition",
   "recall_coverage",
   "context_coverage",
 ]);

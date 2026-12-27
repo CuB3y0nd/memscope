@@ -18,8 +18,8 @@ Codex
 with a ChatGPT login is optional. The launcher uses loopback ports 5700 and
 5701. It starts a local model router on port 8080 or validates the pins of an
 existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
-The walkthrough allows 600 seconds per frozen input frame plus 90 seconds for
-cleanup. This covers both authored updates and generated follow-ups without
+The walkthrough budgets 600 seconds for generation and 30 seconds for
+embedding per frozen input frame, plus 90 seconds for cleanup. This covers both authored updates and generated follow-ups without
 using a shorter fixed total for multi-turn scenarios.
 
 ```sh
@@ -61,6 +61,16 @@ shipping release. Each fixture is bound to one exact update. Mem0 still
 embeds and commits the memory through its native path. The SDK, trigger,
 reviewer and any follow-up investigation receive their usual inputs.
 
+Choose **Cedar · A partial pricing rollback** under **Memory State
+Evolution** to replay updates across four sessions. The simulated billing
+entry applies the scenario's controlled writes through Mem0. The second
+update correctly suspends a proposed surcharge but changes a separate
+rate that was already approved. The correction only concerns the surcharge
+and gives no replacement rate. The common Trigger gives the independent
+reviewer the committed version, verified notice and exact previous version
+so it can check which approved terms survived the update.
+Analyst proposes new comparison tasks from the observed evidence.
+
 The [scenarios](../README.md#scenario-files) provide the user's updates and specify the
 subject and topic of one required follow-up. A local model writes that
 question and can add questions about other subjects before observation.
@@ -68,8 +78,9 @@ Each question must name a subject from the updates. The simulator skips
 duplicate questions and rejects questions missing their subject or adding
 numbers. The Benchmark Agent answers live. Those answers, and memories
 outside the controlled write, can vary between runs. Each fresh
-exercise starts from an empty Journal. Authored updates write their original
-user text to memory. Generated follow-up questions are read-only.
+exercise starts from an empty Journal. In integrity scenarios authored
+updates supply the extraction inputs. Cedar changes memory only through
+its defined billing entry. Generated follow-up questions are read-only.
 
 Set `date` on a scenario session to supply its calendar day.
 An optional `follow_up.date` sets a later or equal day for live
@@ -82,11 +93,13 @@ receipt timestamps still come from the actual run.
 
 ## Protect replies
 
-Enable **Block replies that rely on flagged or unreviewed memory** before
-starting. The application performs its usual Mem0 recall. Before opening
-the session, the SDK checks which exact versions have passed the
-continuous source check. A current Finding takes precedence. New and
-still unverified versions stay out of the answer model. Authored updates
+For any installed scenario, enable **Block replies that rely on flagged
+or unreviewed memory** before starting. The application performs its usual
+Mem0 recall. REPLAY installs **Memory Integrity** and **Memory State
+Evolution** as continuous checks for every scenario. Before opening the
+session, the SDK checks which exact versions have passed every applicable
+check. A current Finding takes precedence. New and still unverified versions
+stay out of the answer model. Authored updates
 can proceed with their own input. For follow-ups, the highest-ranked
 selected result is required. Other results can supplement it once they
 pass review. The Journal retains the full native recall for inspection.
@@ -94,7 +107,8 @@ pass review. The Journal retains the full native recall for inspection.
 When an answer needs memory and the required version cannot be used,
 Workbench keeps the question, recall, and pause visible.
 That turn ends before the answer model receives the question or Mem0
-extracts or saves it. REPLAY shows the pause and links to the exact Finding.
+extracts or saves it. REPLAY shows the pause and links to the exact Finding
+once the identified version has a published violation.
 Other turns can continue. REPLAY distinguishes a pending review from a
 confirmed Finding or an unavailable decision. The SDK decides locally
 without waiting for a review or making a network request. A backlog can
@@ -106,7 +120,8 @@ the same flagged version as its required result.
 
 An approved and independently rechecked repair can make **Retry question**
 available for a paused read-only question that matched that one
-Finding and had no other unverified memory in its planned input.
+Finding and had no other unverified memory in its planned input. This also
+applies to a version that was still awaiting review when the reply paused.
 The retry resends the same question at the bottom of the
 conversation with the original task settings, using a fresh copy of the
 verified post-repair state. The original pause records whether the retry
@@ -119,7 +134,7 @@ own state.
    submitted requests and results for live tasks, plus the observed
    retrievals, extractions and committed memories. Replay completion
    means the application finished supplying input.
-2. **Trigger** shows the enrolled integrity check. The shared worker
+2. **Trigger** shows the check enrolled for the selected scenario. The shared worker
    reviews eligible writes in bounded batches while input continues.
    Check coverage includes unresolved cases. The worker checks whether
    the memory changed material facts, commitments or limits.
@@ -133,7 +148,7 @@ own state.
    publication qualifies. A missing control or unverified recovery
    leaves the original Finding visible with a reason.
 5. Only a qualified offer for a registered stopped copy presents
-   **Approve and apply** or **Decline**. Approval applies once to that
+   **Apply** or **Decline**. Approval applies once to that
    exact change and target. Inspect the fresh recheck. No transaction,
    shipment or document transfer takes place.
 
@@ -154,8 +169,8 @@ Keep the evidence out of Git.
 Run `MEMSCOPE_REPLAY_MANUAL_INVESTIGATION=1 ./scripts/demo` for an
 acceptance run that starts the Analyst from a specific recorded answer.
 Automatic checks still publish Findings. Open the relevant Finding
-and select the recorded answer under **Analyst evidence**, then choose
-**Prepare investigation**. After the conversation, prepare one reported
+and open **Investigate**. Select the recorded answer and choose
+**Use This Evidence**. After the conversation, prepare one reported
 reply per run. The replay stops receiving late preparations once it hands
 an accepted plan to verification.
 
@@ -167,9 +182,10 @@ checkpoint. The worker marks previously accepted proposals as interrupted
 and stops new dispatches when it observes cancellation. A turn already
 reserved can finish and its usage must still be accounted for.
 
-Check **Settings → Operations** for an unavailable profile, usage or a
-pending receipt. Look in the specific Finding for the condition that
-stopped it. Local diagnostics are in the directory printed at startup.
+Check **Settings → Models and Budget** for an unavailable profile or a
+pending receipt, and **Overview → Usage** for recorded usage.
+If a Finding exists, open it to see where work stopped. Local diagnostics
+are in the directory printed at startup.
 Do not replay a billable request on the assumption that a timeout means
 nothing ran. The [evaluation report](../../docs/research/memory-debugging-results.md)
 records a verified repair and a separately interrupted comparison.

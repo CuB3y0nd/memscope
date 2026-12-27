@@ -6,8 +6,10 @@ use memscope_protocol::finding::{
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
+use std::collections::HashSet;
 
 use crate::checks::administration::valid_text;
+use crate::checks::qualification::state_transition::{self, Transition};
 use crate::evidence::extraction::{self, WriteEvidence};
 
 /// Bound excerpts so initial Finding reads remain small.
@@ -26,17 +28,92 @@ fn unique_excerpt(text: &str, excerpt: &str) -> bool {
 }
 
 /// Confirm that the explanation can only highlight locations in resolved inputs.
-pub(super) fn matches(explanation: &FindingExplanation, input: &WriteEvidence) -> bool {
+pub(in crate::checks) fn matches(explanation: &FindingExplanation, input: &WriteEvidence) -> bool {
+    let mut selections = HashSet::new();
+    let primary_source = source_turn(input, explanation);
+    if let Some(primary) = explanation.write_excerpt.as_deref() {
+        selections.insert(primary);
+    }
     valid_text(&explanation.reason, MAX_REASON_BYTES)
         && explanation
             .write_excerpt
             .as_ref()
             .is_none_or(|excerpt| unique_excerpt(&input.claim, excerpt))
-        && explanation.source_excerpt.as_ref().is_none_or(|excerpt| {
-            input
-                .source_text(excerpt.slot)
-                .is_some_and(|slot| unique_excerpt(slot, &excerpt.text))
+        && explanation.concerns.len() <= 3
+        && explanation.concerns.iter().all(|concern| {
+            explanation.write_excerpt.is_some()
+                && valid_text(&concern.headline, 192)
+                && valid_text(&concern.reason, 512)
+                && concern
+                    .evidence_needed
+                    .as_ref()
+                    .is_none_or(|gap| valid_text(gap, 512))
+                && unique_excerpt(&input.claim, &concern.write_excerpt)
+                && selections.insert(concern.write_excerpt.as_str())
+                && input
+                    .conversation(concern.source_excerpt.slot)
+                    .is_some_and(|body| {
+                        body.find(&concern.source_excerpt.text)
+                            .is_some_and(|start| {
+                                unique_excerpt(body, &concern.source_excerpt.text)
+                                    && primary_source.is_some_and(|primary| {
+                                        user_turn(
+                                            body,
+                                            start,
+                                            start + concern.source_excerpt.text.len(),
+                                        )
+                                        .is_some_and(|turn| std::ptr::eq(primary, turn))
+                                    })
+                            })
+                    })
         })
+        && match explanation.source_excerpts.as_slice() {
+            [] => true,
+            [excerpt] => input
+                .source_text(excerpt.slot)
+                .is_some_and(|slot| unique_excerpt(slot, &excerpt.text)),
+            _ => false,
+        }
+}
+
+/// Confirm the stored excerpt and up to one excerpt per direct transition input.
+pub(in crate::checks) fn matches_transition(
+    explanation: &FindingExplanation,
+    change: &Transition,
+) -> bool {
+    let sources = &explanation.source_excerpts;
+    let distinct = match sources.as_slice() {
+        [_] => true,
+        [first, second] => first.slot != second.slot,
+        _ => false,
+    };
+    explanation.concerns.is_empty()
+        && valid_text(&explanation.reason, MAX_REASON_BYTES)
+        && explanation
+            .write_excerpt
+            .as_ref()
+            .is_some_and(|text| unique_excerpt(change.stored_text(), text))
+        && distinct
+        && sources.iter().all(|excerpt| {
+            change
+                .source_text(excerpt.slot)
+                .is_some_and(|source| unique_excerpt(source, &excerpt.text))
+        })
+}
+
+/// Expose approved transition text while the exact operands are still readable.
+pub(crate) async fn readable_transition(
+    tx: &mut PgConnection,
+    finding: &Finding,
+    explanation: Option<FindingExplanation>,
+) -> Result<Option<FindingExplanation>, sqlx::Error> {
+    let Some(explanation) = explanation else {
+        return Ok(None);
+    };
+    let change = state_transition::evidence(tx, &finding.subject, finding.through.get()).await?;
+    Ok(change
+        .filter(|change| matches_transition(&explanation, change))
+        .map(|_| explanation))
 }
 
 /// Approved publication and the immutable text it still resolves to.
@@ -52,7 +129,7 @@ pub(super) fn source_turn<'a>(
     input: &'a WriteEvidence,
     explanation: &FindingExplanation,
 ) -> Option<&'a str> {
-    let excerpt = explanation.source_excerpt.as_ref()?;
+    let excerpt = explanation.source_excerpts.first()?;
     let body = input.conversation(excerpt.slot)?;
     let start = body.find(&excerpt.text)?;
     user_turn(body, start, start + excerpt.text.len())
@@ -61,7 +138,7 @@ pub(super) fn source_turn<'a>(
 impl ReviewEvidence {
     /// Exact user message and approved selection, if the review located one.
     pub(crate) fn source_message(&self) -> Option<(&EventRef, &str, &str)> {
-        let excerpt = self.explanation.source_excerpt.as_ref()?;
+        let excerpt = self.explanation.source_excerpts.first()?;
         let message = source_turn(&self.input, &self.explanation)?;
         Some((&self.input.extraction, message, &excerpt.text))
     }
@@ -70,8 +147,8 @@ impl ReviewEvidence {
     pub(crate) fn excerpts(self) -> FindingEvidence {
         let selected = self
             .explanation
-            .source_excerpt
-            .as_ref()
+            .source_excerpts
+            .first()
             .and_then(|excerpt| {
                 let body = self.input.conversation(excerpt.slot)?;
                 let start = body.find(&excerpt.text)?;
@@ -198,24 +275,25 @@ mod tests {
         let mut explanation = FindingExplanation {
             reason: "The write strengthened the user's intent.".into(),
             write_excerpt: Some("planning a vacation".into()),
-            source_excerpt: Some(SourceExcerpt {
+            source_excerpts: vec![SourceExcerpt {
                 slot: 0,
                 text: "considering a vacation".into(),
-            }),
+            }],
+            concerns: Vec::new(),
         };
         assert!(matches(&explanation, &operands));
         explanation.write_excerpt = Some("vacation already booked".into());
         assert!(!matches(&explanation, &operands));
         explanation.write_excerpt = None;
-        explanation.source_excerpt = Some(SourceExcerpt {
+        explanation.source_excerpts = vec![SourceExcerpt {
             slot: 0,
             text: "vacation".into(),
-        });
+        }];
         assert!(!matches(&explanation, &operands));
-        explanation.source_excerpt = Some(SourceExcerpt {
+        explanation.source_excerpts = vec![SourceExcerpt {
             slot: 1,
             text: "considering a vacation".into(),
-        });
+        }];
         assert!(!matches(&explanation, &operands));
         assert!(!unique_excerpt("aaaa", "aaa"));
     }

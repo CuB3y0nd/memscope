@@ -69,15 +69,20 @@ export async function enableChangeNotice(page: Page) {
     // Use the production listener with a controlled change notice. The
     // PostgreSQL acceptance checks the commit notification separately.
     window.EventSource = class extends BrowserEventSource {
+      private readonly notify = () => {
+        this.dispatchEvent(new Event("changed"));
+      };
+
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
         if (url === "/v1/updates") {
-          window.addEventListener(
-            "journal-commit",
-            () => this.dispatchEvent(new Event("changed")),
-            { once: true },
-          );
+          window.addEventListener("journal-commit", this.notify);
         }
+      }
+
+      override close() {
+        window.removeEventListener("journal-commit", this.notify);
+        super.close();
       }
     };
   });

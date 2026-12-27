@@ -1,7 +1,9 @@
 //! Exercise the metered, bounded planning rounds without a live provider.
 
 use memscope_core::Journal;
-use memscope_core::experiments::{TaskReview, TaskReviewDecision};
+use memscope_core::experiments::{
+    LocalExecutionStop, TaskReview, TaskReviewDecision, stop_execution,
+};
 use memscope_core::operations::{record_usage, reserve_turn, store_models, take_turn};
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::{FindingRef, InvestigationProgress};
@@ -229,4 +231,109 @@ async fn allows_one_revision_only_after_independent_rejection(pool: PgPool) {
         inbox[0].finding.investigation,
         Some(InvestigationProgress::AwaitingComparison)
     ));
+
+    // Use the same qualified Finding and metered dispatch used by the worker.
+    // Only the comparison outcome is supplied here, without a paid call.
+    let experiment = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO finding_experiment_attempts
+         (finding_revision, round, execution, experiment_id, control_journal, treatment_journal, frozen)
+         VALUES ($1::text::bigint,2,1,$2,$3,$4,$5)",
+    )
+    .bind(&finding.revision)
+    .bind(experiment)
+    .bind(Uuid::new_v4())
+    .bind(Uuid::new_v4())
+    .bind([0_u8; 32].as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut first_review = receipt(&finding, 1, "verification");
+    first_review["subject"]["experiment"] = json!(experiment);
+    let mut second_review = receipt(&finding, 2, "verification");
+    second_review["subject"]["experiment"] = json!(experiment);
+    assert!(
+        reserve_turn(
+            url,
+            &budget,
+            serde_json::from_value(second_review.clone()).unwrap()
+        )
+        .await
+        .is_err()
+    );
+    let mut foreign = first_review.clone();
+    foreign["subject"]["experiment"] = json!(Uuid::new_v4());
+    assert!(
+        reserve_turn(url, &budget, serde_json::from_value(foreign).unwrap())
+            .await
+            .is_err()
+    );
+    complete(url, &budget, first_review).await;
+    complete(url, &budget, second_review).await;
+    assert!(
+        stop_execution(url, &finding, experiment, LocalExecutionStop::Timeout)
+            .await
+            .is_err()
+    );
+
+    let evidence = json!({
+        "original_memory":"Collection Birch is a display on Friday. It uses three pallets.",
+        "replacement_memory":"Collection Birch is a pickup on Friday.",
+        "affected":{"task":fixed,"original":"A display.","corrected":"A pickup on Friday, signed by the manager."},
+        "normal":{"task":control,"original":"Friday.","corrected":"Friday."}
+    });
+    sqlx::query(
+        "UPDATE finding_experiment_attempts
+         SET stops=$3, evidence=$2, repair_feedback=$4, revisable=true WHERE experiment_id=$1",
+    )
+    .bind(experiment)
+    .bind(evidence)
+    .bind(json!(["answer_not_fixed"]))
+    .bind(json!({
+        "affected_task": fixed, "normal_task": control,
+        "replacement": "Collection Birch is a pickup on Friday.",
+        "affected_answer": "A pickup on Friday, signed by the manager.",
+        "normal_answer": null, "reasons": ["answer_not_fixed"]
+    }))
+    .execute(&pool)
+    .await
+    .unwrap();
+    complete(url, &budget, receipt(&finding, 3, "investigation")).await;
+    let mut revision = journal
+        .open_investigation(READ, finding.clone(), 3)
+        .await
+        .unwrap();
+    let feedback = revision.initial().await.unwrap().repair_feedback.unwrap();
+    assert_eq!(feedback.affected_task, fixed);
+    assert_eq!(feedback.normal_task, control);
+    assert!(
+        feedback
+            .affected_answer
+            .unwrap()
+            .contains("signed by the manager")
+    );
+    assert!(feedback.normal_answer.is_none());
+    for (affected, replacement) in [
+        (
+            "Changed question",
+            "Collection Birch remains a pickup on Friday.",
+        ),
+        (fixed, " Collection Birch is a pickup on Friday. "),
+    ] {
+        let request = serde_json::from_value::<SubmitHypothesis>(json!({
+            "hypothesis":"The first edit still caused an unsupported answer.",
+            "prediction":"The revised edit retains the approved collection status.",
+            "affected_task":affected, "normal_task":control, "citations":[1],
+            "replacement":replacement
+        }))
+        .unwrap();
+        assert!(revision.submit(request).await.is_err());
+    }
+    let detail = journal
+        .finding(READ, &finding.id, &finding.revision)
+        .await
+        .unwrap();
+    assert_eq!(detail.repair_attempts.len(), 1);
+    assert_eq!(detail.repair_attempts[0].experiment, experiment);
+    assert!(detail.repair_attempts[0].evidence.is_none());
 }

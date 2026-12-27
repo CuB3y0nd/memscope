@@ -46,7 +46,7 @@ pub async fn prepare_recheck(
         ));
     }
     let previous: Option<Json<Reservation>> =
-        sqlx::query_scalar("SELECT reservation FROM repair_applications WHERE application_id = $1")
+        sqlx::query_scalar("SELECT reservation FROM repair_applications WHERE application_id = $1 AND NOT recheck_interrupted")
             .bind(request.application_id)
             .fetch_one(&mut *tx)
             .await?;
@@ -91,7 +91,7 @@ pub async fn recheck(
     let (Json(reservation), previous): (Json<Reservation>, Option<Json<ArmVerification>>) =
         sqlx::query_as(
             "SELECT reservation, verification FROM repair_applications
-             WHERE application_id = $1 AND reservation IS NOT NULL",
+             WHERE application_id = $1 AND reservation IS NOT NULL AND NOT recheck_interrupted",
         )
         .bind(request.application_id)
         .fetch_optional(&mut *tx)
@@ -129,4 +129,25 @@ pub async fn recheck(
     let status = read_approval(&mut tx, app.comparison_revision).await?;
     tx.commit().await?;
     Ok(status)
+}
+
+/// Mark a stopped post-commit run without replacing a settled recheck or
+/// reopening permission to write. The only confirmed effect is the commit.
+///
+/// # Errors
+/// Rejects unknown or uncommitted applications.
+pub async fn interrupt_recheck(origin: &str, application: Uuid) -> Result<(), ExperimentError> {
+    let pool = owner(origin).await?;
+    let result = sqlx::query(
+        "UPDATE repair_applications SET recheck_interrupted = true
+         WHERE application_id = $1 AND receipt->>'commit' = 'committed'
+           AND result IS NULL",
+    )
+    .bind(application)
+    .execute(&pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(ExperimentError::NotFound);
+    }
+    Ok(())
 }

@@ -8,6 +8,7 @@ mod receipts;
 
 pub use receipts::{Dispatch, UsageReceipt, record_usage, reserve_turn, take_turn};
 
+use memscope_protocol::check::CheckRef;
 use memscope_protocol::operations::{
     AccountModel, OnlineReview, Operations, ReviewBudget, ReviewItem, ReviewQueue,
 };
@@ -21,7 +22,11 @@ impl Journal {
     ///
     /// # Errors
     /// Requires the Workbench operator's grant and current database access.
-    pub async fn pending_checks(&self, token: &str) -> Result<ReviewQueue, Error> {
+    pub async fn pending_checks(
+        &self,
+        token: &str,
+        check: Option<&CheckRef>,
+    ) -> Result<ReviewQueue, Error> {
         const PAGE_SIZE: u16 = 50;
         self.authorize_read(token)?;
         let rows = sqlx::query_scalar::<_, Json<ReviewItem>>(
@@ -31,9 +36,12 @@ impl Journal {
                 'through', through::text, 'check_id', CASE WHEN NOT pending THEN attempt_id END,
                 'age_seconds', floor(extract(epoch FROM statement_timestamp() - created_at))::bigint::text)
              FROM public_check_work
+             WHERE ($2::text IS NULL OR (approval_id = $2 AND revision::text = $3))
              ORDER BY pending DESC, created_at, attempt_id LIMIT $1",
         )
         .bind(i64::from(PAGE_SIZE) + 1)
+        .bind(check.map(|check| &check.id))
+        .bind(check.map(|check| &check.revision))
         .fetch_all(&self.pool).await?;
         let truncated = rows.len() > usize::from(PAGE_SIZE);
         let items = rows

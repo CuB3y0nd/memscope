@@ -5,12 +5,14 @@ mod findings;
 mod memories;
 mod overview;
 
-use axum::extract::{Path, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
 use axum::middleware;
 use axum::routing::get;
 use axum::{Json, Router};
-use memscope_core::Journal;
-use memscope_protocol::check::CheckResult;
+use memscope_core::{Error, Journal};
+use memscope_protocol::check::{CheckRef, CheckResult};
+use serde::Deserialize;
 
 use super::session::{self, BrowserAccess};
 use super::{ApiError, Bearer};
@@ -33,12 +35,30 @@ pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
         .with_state(journal)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewFilter {
+    approval_id: Option<String>,
+    revision: Option<String>,
+}
+
 /// Open active work without preliminary privilege to read any attached body.
 async fn pending_checks(
     State(journal): State<Journal>,
     bearer: Bearer,
+    filter: Result<Query<ReviewFilter>, QueryRejection>,
 ) -> Result<Json<memscope_protocol::operations::ReviewQueue>, ApiError> {
-    Ok(Json(journal.pending_checks(bearer.token()).await?))
+    let Query(filter) = filter.map_err(|_| Error::InvalidEvidenceRequest)?;
+    let check = match (filter.approval_id, filter.revision) {
+        (None, None) => None,
+        (Some(id), Some(revision)) => Some(CheckRef { id, revision }),
+        _ => return Err(Error::InvalidEvidenceRequest.into()),
+    };
+    Ok(Json(
+        journal
+            .pending_checks(bearer.token(), check.as_ref())
+            .await?,
+    ))
 }
 
 /// Return only authorized, aggregate work and usage without raw evidence.

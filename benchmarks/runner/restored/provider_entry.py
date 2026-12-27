@@ -12,9 +12,8 @@ from threading import Thread
 from typing import ClassVar
 from urllib.request import Request, urlopen
 
-from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.model.prompt import MEMORY_PREFIX
-from benchmark_agent.profile import PROFILE
+from benchmark_agent.profile import EMBEDDING_TIMEOUT_SECONDS, PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from httpx import Client, HTTPTransport, TransportError
 
@@ -27,6 +26,8 @@ from benchmarks.runner.restored.checkpoint import (
     run_after_checkpoint,
 )
 from benchmarks.runner.restored.responses import (
+    CAPTURE_DRAIN_SECONDS,
+    LIVE_TASK_SECONDS,
     MAX_COMPLETION_BYTES,
     decode_object,
 )
@@ -38,7 +39,6 @@ _NATIVE_PORT = 6333
 _RESPONSE_MARKER = "Observed restored memory: "
 _READINESS = 15
 _CONTROL_TIMEOUT = 35
-_GATEWAY_TIMEOUT = MODEL_TIMEOUT
 _MAX_MODEL_FRAME = 64 * 1024
 _CAPTURE_COMPLETION = Path("/work/capture-completion.json")
 
@@ -156,7 +156,7 @@ class Provider(BaseHTTPRequestHandler):
             with Client(
                 transport=HTTPTransport(uds=_MODEL_SOCKET),
                 base_url="http://model",
-                timeout=18,
+                timeout=EMBEDDING_TIMEOUT_SECONDS,
                 trust_env=False,
             ) as client:
                 response = client.post(self.path, content=body)
@@ -272,7 +272,9 @@ def main(
                 ),
             ]
             timeout = (
-                _GATEWAY_TIMEOUT * expected_tasks if live else _CONTROL_TIMEOUT
+                expected_tasks * LIVE_TASK_SECONDS + CAPTURE_DRAIN_SECONDS
+                if live
+                else _CONTROL_TIMEOUT
             )
             if checkpoint_scope:
                 if expected_tasks not in (1, 2):

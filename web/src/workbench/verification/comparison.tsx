@@ -1,10 +1,9 @@
-import { Disclosure } from "../../ui/disclosure";
 import type { ExperimentReport } from "../../journal/evidence/experiment";
 import { RepairApplication } from "./application";
 import { ComparisonChecks } from "./checks";
 
 /** Decision published for a single isolated comparison. */
-export const outcomes = {
+const outcomes = {
   passed: "The required comparison checks passed",
   control_not_reproduced: "The original copy did not reproduce the problem",
   not_met: "The proposed change did not pass verification",
@@ -39,17 +38,11 @@ function CaptureLimits({
               <strong>{label}</strong> · {gaps[0]}
             </p>
             {gaps.length > 1 && (
-              <Disclosure
-                className="mt-2"
-                triggerClassName="text-accent"
-                label="See other evidence gaps"
-              >
-                <ul className="list-disc pl-5">
-                  {gaps.slice(1).map((gap, index) => (
-                    <li key={index}>{gap}</li>
-                  ))}
-                </ul>
-              </Disclosure>
+              <ul className="mt-1 list-disc pl-5">
+                {gaps.slice(1).map((gap, index) => (
+                  <li key={index}>{gap}</li>
+                ))}
+              </ul>
             )}
           </li>
         ))}

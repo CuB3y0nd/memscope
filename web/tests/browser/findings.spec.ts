@@ -117,20 +117,37 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   expect(recorded.ok()).toBe(true);
   const headline = "The write added an unsupported locker location.";
   const rationale = "The user only described moving the notebook.";
+  let showSecondaryConcern = false;
   const explanation = {
     reason: `${headline} ${rationale}`,
     write_excerpt: "east locker",
-    source_excerpt: { slot: 4, text: "moved my notebook" },
+    source_excerpts: [{ slot: 4, text: "moved my notebook" }],
   };
   const finding = writeFinding(journalEvent.parse(await recorded.json()));
   const selection = findingPath(finding);
+  const sibling = {
+    ...finding,
+    id: "browser-evolution-finding",
+    check_id: "browser-evolution-check",
+    check: { id: "browser-evolution-approval", revision: "1" },
+    check_name: "Memory State Evolution",
+    investigation: null,
+    summary: "The update dropped the earlier restriction.\nThe notice kept it.",
+  };
+  const otherSource = {
+    ...sibling,
+    id: "browser-other-source-finding",
+    subject: { ...finding.subject, source_id: "unrelated-source" },
+    summary: "A write at another source contradicted its notice.",
+  };
+  const sameWrite = [{ ...finding, summary: explanation.reason }, sibling];
 
   // Fixture only the Finding projection. The signed-in Workbench reads the
   // immutable write and extraction from the disposable Journal.
   await page.route("**/v1/findings", (route) =>
     route.fulfill({
       json: {
-        findings: [{ ...finding, summary: explanation.reason }],
+        findings: [...sameWrite, otherSource],
         truncated: false,
       },
     }),
@@ -140,7 +157,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     (route) =>
       route.fulfill({
         json: {
-          findings: [{ ...finding, summary: explanation.reason }],
+          findings: sameWrite,
           truncated: false,
         },
       }),
@@ -148,7 +165,36 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   let activeFinding = finding;
   await page.route(`**/v1/findings/${selection}`, (route) =>
     route.fulfill({
-      json: { finding: activeFinding, current: true, explanation },
+      json: {
+        finding: activeFinding,
+        current: true,
+        explanation: showSecondaryConcern
+          ? {
+              ...explanation,
+              concerns: [
+                {
+                  headline: "Notebook placement is unconfirmed",
+                  reason:
+                    "The move alone does not establish where it was left.",
+                  source_excerpt: { slot: 4, text: "I moved my notebook" },
+                  write_excerpt: "The notebook is in",
+                  evidence_needed: "A message confirming where it was left.",
+                },
+              ],
+            }
+          : explanation,
+        repair_attempts: [
+          {
+            experiment: "439ee446-00df-41d6-aab6-bab8542a206e",
+            candidate: 1,
+            execution: 1,
+            verified: false,
+            revisable: false,
+            stops: ["normal_task_use_unverified"],
+            evidence: null,
+          },
+        ],
+      },
     }),
   );
   const comparisonPath = `**/v1/findings/${selection}/evidence`;
@@ -233,22 +279,37 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const listed = inbox.getByRole("link", { name: headline, exact: true });
   const search = inbox.getByRole("searchbox", { name: "Search findings" });
   await expect(listed).toBeVisible();
+  await expect(inbox.getByText("2 Findings on the Same Write")).toHaveCount(1);
   await expect(inbox.getByText("Normal task needs evidence")).toBeVisible();
   await expect(inbox.getByText(rationale)).toHaveCount(0);
-  await search.fill("unrelated");
+  await search.fill("nothing matches");
   await expect(listed).toHaveCount(0);
   await search.fill("LOCKER");
   await listed.click();
   const title = page.getByRole("heading", { level: 1, name: headline });
   await expect(title).toBeVisible();
   const summary = page.getByRole("region", { name: "Finding summary" });
+  const sameWriteChecks = page.getByRole("region", {
+    name: "Other Findings on This Write",
+  });
+  await expect(sameWriteChecks.getByRole("link")).toHaveCount(1);
+  await expect(sameWriteChecks.getByRole("link")).toHaveAttribute(
+    "href",
+    /browser-evolution-finding/,
+  );
   const evidence = page.getByRole("region", { name: "Memory Trace" });
   await expect(summary.getByText(rationale)).toBeVisible();
+  const attempts = page.getByRole("region", { name: "Repair Attempts" });
+  await expect(attempts.getByText("Run 1 · Original Edit")).toBeVisible();
+  await expect(attempts.getByText("Did Not Qualify")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
   const stopped = page.getByRole("region", {
     name: "Why Work Stopped",
   });
   await expect(stopped).toContainText(
-    "we could not verify comparable use of the edited memory in both copies",
+    "The normal task did not show comparable use of the edited memory in both copies",
   );
   await expect(stopped.getByRole("definition")).toHaveText(
     proposed.normal_task,
@@ -287,16 +348,16 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     proposed.affected_task,
     proposed.normal_task,
   ]);
-  const hypothesis = summary.getByRole("region", {
-    name: "Analyst Hypothesis",
-  });
-  await hypothesis.getByRole("button", { name: "Experiment Proposal" }).click();
-  await expect(hypothesis).toContainText(proposed.replacement);
+  const proposal = page.getByRole("region", { name: "Proposed Repair" });
+  await expect(proposal).toContainText(proposed.replacement);
   await expect(
-    hypothesis.getByRole("link", { name: "Stored memory" }),
+    page.getByText(proposed.hypothesis, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    proposal.getByRole("link", { name: "Stored memory" }),
   ).toBeVisible();
   await expect(
-    hypothesis.getByRole("link", { name: "Extraction reference date" }),
+    proposal.getByRole("link", { name: "Extraction reference date" }),
   ).toHaveAttribute("href", new RegExp(original.event_id));
   await expect(
     summary
@@ -397,7 +458,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     memoryUse.getByText("This memory version was sent to a model."),
   ).toBeVisible();
   await expect(useEdge).toHaveCount(1);
-  await expect(hypothesis).toHaveCount(0);
+  await expect(proposal).toHaveCount(0);
   await memoryUse.getByRole("link", { name: "Open model request" }).click();
   expect(new URL(page.url()).searchParams.get("through")).toBe(position);
   const detail = inspector(page);
@@ -487,6 +548,74 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await badge.click();
   await expect(title).toBeVisible();
   expect(new URL(page.url()).searchParams.get("finding")).toBe(selection);
+  showSecondaryConcern = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  const issues = summary.getByRole("region", { name: "Why This Was Flagged" });
+  await expect(issues.getByText("Confirmed", { exact: true })).toBeVisible();
+  await expect(
+    issues.getByText("Needs Evidence", { exact: true }),
+  ).toBeVisible();
+  await expect(issues).toContainText("A message confirming where it was left.");
+  await expect(
+    page.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
+
+  const reportedAnswer = {
+    result: { source_id: execution, event_id: context.event_id },
+    input: "Where is my notebook?",
+    recorded_at: "2026-04-15T10:00:00Z",
+  };
+  const handoff = {
+    finding: { id: finding.id, revision: finding.revision },
+    question: "Explain the misplaced notebook.",
+    through: finding.through,
+    prepared: false,
+    focused_task: null,
+    available_tasks: [reportedAnswer],
+    initial_evidence: [],
+  };
+  await page.route(`**/v1/findings/${selection}/investigation`, (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({
+        task_result: reportedAnswer.result,
+      });
+      return route.fulfill({
+        json: {
+          ...handoff,
+          prepared: true,
+          focused_task: reportedAnswer,
+          available_tasks: [],
+        },
+      });
+    }
+    return route.fulfill({ json: handoff });
+  });
+  activeFinding = { ...finding, investigation: null };
+  await page.reload();
+  await summary
+    .getByRole("button", { name: "Investigate", exact: true })
+    .click();
+  const investigation = page.getByRole("dialog", {
+    name: "Investigate Finding",
+  });
+  await expect(investigation).toBeVisible();
+  await investigation
+    .getByRole("combobox", { name: "Investigate a recorded answer" })
+    .click();
+  await page.getByRole("option", { name: /where is my notebook/i }).click();
+  await investigation
+    .getByRole("button", { name: "Use This Evidence" })
+    .click();
+  await expect(
+    investigation.getByText("Selected answer", { exact: true }),
+  ).toBeVisible();
+  await investigation
+    .getByRole("button", { name: "Close investigation" })
+    .click();
+  await expect(investigation).toHaveCount(0);
+  await expect(
+    summary.getByRole("button", { name: "Investigate", exact: true }),
+  ).toHaveCount(0);
 
   const activity = await request.get(`${baseUrl}/v1/events?limit=100`, {
     headers,
@@ -505,7 +634,12 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   const historicalSelection = findingPath(historical);
   await page.route(`**/v1/findings/${historicalSelection}`, (route) =>
     route.fulfill({
-      json: { finding: historical, current: false, explanation: null },
+      json: {
+        finding: historical,
+        current: false,
+        explanation: null,
+        repair_attempts: [],
+      },
     }),
   );
   const params = new URLSearchParams({

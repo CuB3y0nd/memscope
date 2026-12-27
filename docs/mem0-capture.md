@@ -129,6 +129,11 @@ In the interleaved control, one Mem0 instance reads the original value. A second
 
 On a Journal registered for the isolated single writer, the qualified control sends both Mem0 commits using the SDK. The updated version offers **View previous version** after Core verifies the link. The original read and the completed write establish this transition within the approved lifecycle. The current-state panel continues to use its own evidence. [Register the scope](journal-contract.md#register-an-isolated-native-write-scope) · [Native SDK control](../tests/integration/backends/mem0/suite/native/update_evidence.py)
 
+The adapter marks a completed additive operation as a creation only when
+its observed native write path is unambiguous. Mem0 can retry individual
+points after a failed batch. A successful fallback preserves the new
+receipt, while any earlier uncertain attempt leaves creation unverified.
+
 ## Verify a paired native snapshot
 
 The existing storage feasibility check captures a Qdrant collection snapshot and a SQLite backup while the only writer is idle. The restored copy retains the exact point and vector, SQLite history, and recent messages from that boundary. It can recall the earlier version and accept an independent write. The source retains its later state, and both saved files retain their original checksums. Pairing the same vector snapshot with the later SQLite history produces a readback mismatch. [Native snapshot check](../tests/integration/backends/mem0/suite/snapshots/verification.py) · [Qdrant snapshots](https://qdrant.tech/documentation/snapshots/)

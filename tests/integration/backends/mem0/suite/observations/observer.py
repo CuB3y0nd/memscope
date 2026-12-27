@@ -12,6 +12,7 @@ from memscope.configuration import (
     BackendSource,
     Connection,
     ExecutionSource,
+    RevisionScope,
     Source,
 )
 from memscope_runner.fields import items, record
@@ -57,13 +58,22 @@ def observe_native(store: Memory) -> Iterator[Captured]:
 
 @contextmanager
 def observe_target(
-    store: Memory, *, execution: bool
+    store: Memory,
+    *,
+    execution: bool,
+    revision_scope: RevisionScope | None = None,
+    capture_request: bool = False,
 ) -> Iterator[tuple[MemScope, Captured]]:
     """Exercise native and optional authenticated task capture with one SDK."""
     captured = Captured()
     approved = Connection(
-        BackendSource(Source("native-backend", "b" * 30), "mem0", "2.2.1"),
-        ExecutionSource(Source("native-execution", "e" * 30))
+        BackendSource(
+            Source("native-backend", "b" * 30), "mem0", "2.2.1", revision_scope
+        ),
+        ExecutionSource(
+            Source("native-execution", "e" * 30),
+            capture_request=capture_request,
+        )
         if execution
         else None,
     )

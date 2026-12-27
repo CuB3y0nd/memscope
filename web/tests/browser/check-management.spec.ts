@@ -3,6 +3,7 @@ import {
   checkReference,
   registeredDefinition,
 } from "../../src/journal/evidence/check";
+import { findingInbox, findingPath } from "../../src/journal/evidence/finding";
 import {
   chooseOption,
   completionDefinition,
@@ -169,9 +170,7 @@ test("authors a registered check with independent investigation settings", async
   await chooseOption(queue, "On matching writes after approval");
   await chooseOption(prepare, "After a check confirms an issue");
   await expect(editor.getByRole("button", { name: /Preview/ })).toHaveCount(0);
-  await editor
-    .getByRole("checkbox", { name: /Reviewed source message/ })
-    .uncheck();
+  await editor.getByRole("checkbox", { name: /Original input/ }).uncheck();
   await editor.getByRole("checkbox", { name: /Verified model use/ }).check();
   await editor.getByRole("button", { name: "Approve check" }).click();
 
@@ -195,7 +194,7 @@ test("authors a registered check with independent investigation settings", async
   await expect(investigation).toHaveValue(inquiry);
   await expect(queue).toHaveText("On matching writes after approval");
   await expect(
-    editor.getByRole("checkbox", { name: /Reviewed source message/ }),
+    editor.getByRole("checkbox", { name: /Original input/ }),
   ).not.toBeChecked();
   await expect(
     editor.getByRole("checkbox", { name: /Verified model use/ }),
@@ -206,12 +205,12 @@ test("authors a registered check with independent investigation settings", async
     .getByRole("checkbox", { name: /Verified model use/ })
     .uncheck();
   await startingEvidence
-    .getByRole("checkbox", { name: /Reviewed source message/ })
+    .getByRole("checkbox", { name: /Original input/ })
     .check();
   await editor.getByRole("button", { name: "Approve revision" }).click();
   await expect(editor).toHaveCount(0);
   await expect(savedTriggers).toContainText("When I select a recording");
-  await expect(analyst).toContainText("Stored memory, Reviewed source message");
+  await expect(analyst).toContainText("Stored memory, Original input");
   await expect(savedTriggers).toContainText("After a check confirms an issue");
   await detail.getByRole("button", { name: "Edit check" }).click();
   page.once("dialog", (dialog) => dialog.accept());
@@ -225,7 +224,8 @@ test("authors a registered check from a write and publishes the independently re
 }) => {
   test.skip(!process.env["MEMSCOPE_TEST_CHECKS"]);
   const name = "Booking certainty";
-  const memory = "The user booked a train ticket.";
+  const memory =
+    "The user booked a train ticket and received a seat assignment.";
   await page.goto(url());
   await signIn(page);
   const write = page
@@ -308,4 +308,67 @@ test("authors a registered check from a write and publishes the independently re
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Disable check" }).click();
   await expect(work).toHaveCount(0);
+});
+
+test("uses the shared trigger editor for state transitions", async ({
+  page,
+}) => {
+  test.skip(!process.env["MEMSCOPE_TEST_STATE_TRANSITION"]);
+  const { baseUrl } = credentials();
+  await page.goto(`${baseUrl}/checks`);
+  await signIn(page);
+  await page.getByRole("button", { name: "New check" }).click();
+  const editor = page.getByRole("dialog", { name: "New check" });
+  await chooseOption(editor.getByLabel("Preset"), "Memory State Evolution");
+  const trigger = editor.getByLabel("Queue a check");
+  await chooseOption(trigger, "On matching writes after approval");
+  await expect(
+    editor.getByRole("group", { name: "Initial evidence for the Analyst" }),
+  ).toBeVisible();
+  await expect(
+    editor.getByRole("checkbox", { name: /Previous memory version/ }),
+  ).toBeVisible();
+  await expect(editor.getByLabel("Authoritative notice")).toHaveCount(0);
+  const approve = editor.getByRole("button", { name: "Approve check" });
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/v1/checks/approvals") &&
+      response.request().method() === "POST",
+  );
+  await approve.click();
+  const checked = checkReference.parse(await (await saved).json());
+  const definition = await page.request.get(
+    `${baseUrl}/v1/checks/approvals/${checked.id}/${checked.revision}`,
+  );
+  expect(registeredDefinition.parse(await definition.json()).preset).toBe(
+    "state_transition",
+  );
+
+  const response = await page.request.get(`${baseUrl}/v1/findings`);
+  const finding = findingInbox
+    .parse(await response.json())
+    .findings.find((item) => item.check_name === "State transition");
+  if (!finding) throw new Error("No persisted state transition finding");
+  expect(finding.summary).toMatch(/^Hosted rate changed to 9 credits\n/);
+  const selection = encodeURIComponent(findingPath(finding));
+  await page.goto(`${baseUrl}/findings?finding=${selection}`);
+  const evidence = page.getByRole("region", { name: "What Changed" });
+  await expect(
+    page.getByRole("heading", { name: "Hosted rate changed to 9 credits" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Why This Was Flagged" }),
+  ).toContainText("The stored hosted rate contradicts the approved rate.");
+  await expect(
+    evidence.getByRole("link", { name: "Open previous version" }),
+  ).toBeVisible();
+  await expect(evidence).toContainText("Hosted rate: 9 credits.");
+  await expect(evidence.locator("mark")).toHaveText([
+    "Hosted rate: 6 credits.",
+    "Hosted rate: 9 credits.",
+    "Keep the hosted rate.",
+  ]);
+  await expect(
+    evidence.getByRole("region", { name: "Change Notice" }),
+  ).toContainText("Withdraw the proposed surcharge. Keep the hosted rate.");
 });

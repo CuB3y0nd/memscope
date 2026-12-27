@@ -4,7 +4,7 @@ import type {
   ExperimentReport,
   ExperimentCheck,
 } from "../../journal/evidence/experiment";
-import { RepairDecision } from "./decision";
+import { RepairDecision, type RepairScope } from "./decision";
 import { RepairApplication } from "./application";
 import { CheckOutcome, ComparisonChecks } from "./checks";
 import { RecordedMarkdown } from "../../evidence/markdown";
@@ -62,17 +62,27 @@ function Answers({
 export function Recovery({
   report,
   evidence,
+  scope,
 }: {
   report: ExperimentReport;
   evidence: VerifiedRecovery;
+  scope: RepairScope;
 }) {
-  const { original_memory, replacement_memory, affected, normal } = evidence;
+  const { original_memory, replacement_memory, affected, normal, edits } =
+    evidence;
+  const covered = new Set(edits?.flatMap((edit) => edit.concerns));
   const verification = `comparison-${report.reference.id}-${report.reference.revision}`;
-  const decision = `decision-${verification}`;
   const offer =
     !report.repair_approval && report.outcome === "passed"
       ? report.repair_offer
       : null;
+  const waitingForScope = Boolean(
+    offer &&
+    ((scope.concerns && scope.concerns.length > 1 && !covered.size) ||
+      (covered.size > 0 &&
+        (!scope.concerns ||
+          [...covered].some((index) => !scope.concerns?.[index])))),
+  );
   return (
     <article
       className="comparison"
@@ -84,21 +94,43 @@ export function Recovery({
           <h3>Tested Memory Change</h3>
           {offer?.declined ? (
             <span className="text-muted">Change declined</span>
-          ) : offer ? (
-            <button
-              type="button"
-              className="evidence-link"
-              aria-controls={decision}
-              onClick={() => document.getElementById(decision)?.focus()}
-            >
-              Review decision ↓
-            </button>
           ) : null}
         </div>
-        <MemoryChange before={original_memory} after={replacement_memory} />
-        <p className="text-muted">
-          Only this memory changed between the two isolated copies.
-        </p>
+        <MemoryChange
+          before={original_memory}
+          after={replacement_memory}
+          {...(edits ? { edits } : {})}
+        />
+        {covered.size > 0 && scope.concerns && scope.concerns.length > 1 && (
+          <ul className="divide-y divide-rule" aria-label="Patch scope">
+            {scope.concerns.map(({ headline, evidenceNeeded }, index) => (
+              <li
+                key={index}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5"
+              >
+                <span>{headline}</span>
+                <span
+                  className="finding-stage text-xs"
+                  data-stage={
+                    covered.has(index) && report.outcome === "passed"
+                      ? "verified"
+                      : "attention"
+                  }
+                >
+                  {covered.has(index)
+                    ? report.outcome === "passed"
+                      ? evidenceNeeded
+                        ? "Wording Verified"
+                        : "Verified In This Patch"
+                      : "Included In This Patch"
+                    : evidenceNeeded
+                      ? "Still Needs Evidence"
+                      : "Outside This Patch"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
       <section
         className="comparison-tasks"
@@ -111,7 +143,6 @@ export function Recovery({
             <Tabs.Trigger value="checks">Independent Checks</Tabs.Trigger>
           </Tabs.List>
           <Tabs.Content value="affected">
-            <h3 className="mb-2">Answers to the Same Question</h3>
             <section className="comparison-task" aria-label="Affected task">
               <h4>{affected.task}</h4>
               <Answers
@@ -139,11 +170,16 @@ export function Recovery({
       {report.repair_approval && (
         <RepairApplication approval={report.repair_approval} />
       )}
-      {offer && !offer.declined && (
+      {waitingForScope && !offer?.declined && (
+        <p className="text-sm text-muted" role="status">
+          Approval needs the verified list of changes to be available.
+        </p>
+      )}
+      {offer && !offer.declined && !waitingForScope && (
         <RepairDecision
-          id={decision}
           offer={offer}
           reference={report.reference}
+          scope={scope}
         />
       )}
     </article>

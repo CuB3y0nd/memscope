@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude \"tests/browser/**\"",
     "test:e2e": "playwright test",
+    "demo": "vite --config vite.demo.config.ts",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {

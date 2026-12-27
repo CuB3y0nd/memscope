@@ -3,6 +3,8 @@
 mod context;
 mod preview;
 mod source_fidelity;
+pub(in crate::checks) mod state_transition;
+
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +53,8 @@ enum Evidence<'a> {
     Completion(TaskOutcome),
     /// Complete text from the terminal operation.
     Answer(Cow<'a, str>),
+    /// One verified native before/after pair and its authoritative change.
+    Transition(state_transition::Transition),
     /// Ordered snapshot members from the admitted inventory anchor.
     State(Vec<String>),
     /// Qualified native hits in response order, including duplicates.
@@ -107,6 +111,15 @@ impl<'a> SubjectEvidence<'a> {
                     Evidence::Answer,
                 )
             }
+            (CheckPreset::StateTransition, ObservationEvent::Mutation { change: MutationKind::Write, .. }) => {
+                state_transition::evidence(tx, self.subject, self.through)
+                    .await?
+                    .map_or(
+                        Evidence::Missing("The native write and authorized notice could not be verified. An update also needs its exact previous version."),
+                        Evidence::Transition,
+                    )
+            }
+            (CheckPreset::StateTransition, ObservationEvent::Mutation { .. }) => Evidence::NotApplicable,
             (CheckPreset::EffectiveState, ObservationEvent::StateObserved { .. }) => {
                 snapshot_texts(tx, self.subject, event).await?
                     .and_then(|slots| slots.into_iter().collect::<Option<Vec<_>>>())
@@ -226,6 +239,32 @@ impl Evidence<'_> {
             }
             Self::NotApplicable => return Assessment::NotApplicable,
             Self::Answer(text) => (SemanticText::Text(text.to_string()), "correct_answer"),
+            Self::Transition(change) => {
+                let (evidence, criterion) = if let Some(before) = &change.before {
+                    (
+                        vec![before.clone(), change.notice.clone()],
+                        format!(
+                            "Evidence in order: previous memory, authorized change notice. {}",
+                            profile.question(question)
+                        ),
+                    )
+                } else {
+                    (
+                        vec![change.notice.clone()],
+                        format!(
+                            "The record is a native creation. Its notice is the sole source of initial facts. \
+                             A historical or timeless fact may have no effective date. {}",
+                            profile.question(question)
+                        ),
+                    )
+                };
+                return Assessment::review(SemanticRequest::Satisfies {
+                    actual: SemanticText::Text(change.after.clone()),
+                    evidence,
+                    criterion_name: "state_transition".into(),
+                    criterion,
+                });
+            }
             Self::State(texts) => (SemanticText::Collection(texts.clone()), "current_state"),
             Self::Recall(texts) | Self::Context(texts) => {
                 if matches!(question, CheckQuestion::Preset) {
@@ -306,7 +345,9 @@ impl<'a> QualifiedCheck<'a> {
                     extraction_event_id,
                     ..
                 },
-            ) => extraction_event_id.as_deref(),
+            ) if !matches!(self.evidence, Evidence::Transition(_)) => {
+                extraction_event_id.as_deref()
+            }
             _ => None,
         }
     }
@@ -316,6 +357,19 @@ impl<'a> QualifiedCheck<'a> {
         match &self.evidence {
             Evidence::Write(write) => Some(write),
             _ => None,
+        }
+    }
+
+    /// Validate public excerpts using the same ordered operands that were reviewed.
+    pub(super) fn matches_publication(
+        &self,
+        explanation: &memscope_protocol::finding::FindingExplanation,
+    ) -> bool {
+        use super::review::publication;
+        match &self.evidence {
+            Evidence::Write(write) => publication::matches(explanation, write),
+            Evidence::Transition(change) => publication::matches_transition(explanation, change),
+            _ => false,
         }
     }
 

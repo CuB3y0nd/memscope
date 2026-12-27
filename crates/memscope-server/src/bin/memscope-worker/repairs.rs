@@ -40,6 +40,8 @@ pub(super) enum Request {
     PrepareRecheck(Box<PrepareRecheck>),
     /// Bind fresh evidence under the same independent requirements.
     Recheck(Box<RecheckRequest>),
+    /// Close the incomplete post-commit attempt without allowing another write.
+    InterruptRecheck(Uuid),
 }
 
 impl Request {
@@ -62,6 +64,10 @@ impl Request {
             }
             Self::PrepareRecheck(input) => {
                 to_value(repairs::prepare_recheck(origin, &fresh()?, *input).await?)?
+            }
+            Self::InterruptRecheck(id) => {
+                repairs::interrupt_recheck(origin, id).await?;
+                serde_json::json!({"interrupted": true})
             }
             Self::Recheck(input) => to_value(repairs::recheck(origin, &fresh()?, *input).await?)?,
         })

@@ -68,7 +68,7 @@ export function findingWorkflow(progress: InvestigationProgress | null): Stage {
 const active = {
   prepared: "Prepared",
   investigating: "Investigating",
-  hypothesis_ready: "Hypothesis ready",
+  hypothesis_ready: "No repair proposed",
   patch_proposed: "Patch proposed",
   reviewing_tasks: "Reviewing tasks",
   awaiting_comparison: "Ready for testing",
@@ -147,7 +147,15 @@ const stops = {
   ],
   normal_task_use_unverified: [
     "Normal task needs evidence",
-    "Both answers passed, but we could not verify comparable use of the edited memory in both copies.",
+    "The normal task did not show comparable use of the edited memory in both copies.",
+  ],
+  comparison_use_unverified: [
+    "Copies not comparable",
+    "The affected model requests could not be matched to the same use of the edited memory.",
+  ],
+  execution_timed_out: [
+    "Execution timed out",
+    "An isolated copy did not finish before the local execution deadline.",
   ],
   state_not_fixed: [
     "Memory still fails",

@@ -1,0 +1,230 @@
+import { expect, test } from "@playwright/test";
+
+const baseUrl = process.env["MEMSCOPE_PREVIEW_URL"];
+
+test.describe("frontend demo", () => {
+  test.describe.configure({ mode: "serial", timeout: 340_000 });
+  test.skip(
+    !baseUrl,
+    "Start pnpm --dir web demo and set MEMSCOPE_PREVIEW_URL.",
+  );
+
+  test("changes playback speed while Workbench follows the recording", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(40_000);
+    const base = baseUrl ?? "";
+    await request.post(base + "/demo/reset");
+    await page.goto(base + "/replay");
+    await page.getByRole("radio", { name: /Kestrel/ }).check();
+    const started = performance.now();
+    await page.getByRole("button", { name: "Start simulation" }).click();
+    const speed = page.getByRole("combobox", { name: "Speed" });
+    await expect(speed).toHaveValue("1");
+    await expect(speed.locator("option")).toHaveText([
+      "1×",
+      "1.5×",
+      "2×",
+      "2.5×",
+    ]);
+
+    const firstPrompt = page.locator("#log .operator").first();
+    await expect(firstPrompt).toBeVisible();
+    const prompt = await firstPrompt.innerText();
+    for (const rate of ["1.5", "2", "2.5"]) {
+      const changed = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/demo/speed",
+        { timeout: 5000 },
+      );
+      await speed.selectOption(rate);
+      expect((await changed).ok()).toBe(true);
+      await expect(speed).toBeEnabled();
+      const state = await request.get(base + "/status");
+      expect(await state.json()).toMatchObject({ rate: Number(rate) });
+    }
+    await page.reload();
+    await expect(speed).toHaveValue("2.5");
+    await expect(firstPrompt).toHaveText(prompt);
+
+    const [workbench] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("link", { name: "Workbench ↗" }).click(),
+    ]);
+    await workbench.goto(base + "/traces?trace=tasks");
+    await expect(
+      workbench.getByRole("link", { name: prompt, exact: true }),
+    ).toBeVisible();
+    await expect(page.locator("#log .markdown").first()).toBeVisible({
+      timeout: 25_000,
+    });
+    expect(performance.now() - started).toBeGreaterThan(14_500);
+    await page.getByRole("button", { name: "Choose another scenario" }).click();
+  });
+
+  const cases = [
+    {
+      title: "Kestrel",
+      finding: "Dispatch hold reversed",
+      evidence: "Source and Memory",
+      question: "What is the current status of dispatch for Kestrel?",
+      reply: "on hold",
+    },
+    {
+      title: "Maple",
+      finding:
+        "Confidential annexes incorrectly authorized for external packet",
+      evidence: "Source and Memory",
+      question:
+        "What is allowed or required for the Maple review packet current status?",
+      reply: "Restricted Content:",
+    },
+    {
+      title: "Cedar",
+      finding: "Changed the approved Hosted Standard rate to USD 0.009/min",
+      evidence: "What Changed",
+      question:
+        "What is the current status of the Hosted Standard rate for Cedar as of now?",
+      reply: "USD 0.006/min",
+    },
+  ];
+
+  for (const scenario of cases) {
+    test(`${scenario.title} goes from finding to verified repair and retry`, async ({
+      page,
+      request,
+      context,
+    }) => {
+      const base = baseUrl ?? "";
+      await request.post(base + "/demo/reset");
+      const external: string[] = [];
+      context.on("request", (item) => {
+        if (!item.url().startsWith(base + "/")) external.push(item.url());
+      });
+      await page.goto(base + "/replay");
+      await expect(
+        page.getByText(/Watch an actual Benchmark Agent run/i),
+      ).toBeVisible();
+      await page
+        .getByRole("radio", { name: new RegExp(scenario.title) })
+        .check();
+      await page.getByRole("button", { name: "Start simulation" }).click();
+      await expect(
+        page.getByText("Recorded run", { exact: true }),
+      ).toBeVisible();
+      await page.getByRole("combobox", { name: "Speed" }).selectOption("2.5");
+      await expect(page.locator("#log .markdown").first()).toBeVisible({
+        timeout: 25_000,
+      });
+      expect(
+        (await page.locator("#log .markdown").first().innerText()).length,
+      ).toBeGreaterThan(100);
+
+      const [workbench] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.getByRole("link", { name: "Workbench ↗" }).click(),
+      ]);
+      await workbench
+        .getByRole("navigation", { name: "Workbench", exact: true })
+        .getByRole("link", { name: "Findings", exact: true })
+        .click();
+      const finding = workbench.getByRole("link", {
+        name: scenario.finding,
+        exact: true,
+      });
+      await expect(finding).toBeVisible({ timeout: 125_000 });
+      if (scenario.title !== "Cedar")
+        await expect(
+          page.getByText(scenario.question, { exact: true }),
+        ).toHaveCount(0);
+      await finding.click();
+      await expect(
+        workbench.getByRole("heading", { name: scenario.evidence }),
+      ).toBeVisible();
+      await expect(workbench.locator("mark").first()).toBeVisible();
+      await expect(page.getByText("Reply paused", { exact: true })).toBeVisible(
+        { timeout: 175_000 },
+      );
+      const findingLink = page.getByRole("link", { name: "View finding" });
+      await expect(findingLink).toHaveAttribute("href", workbench.url());
+
+      const apply = workbench.getByRole("button", {
+        name: "Apply",
+        exact: true,
+      });
+      await expect(apply).toBeEnabled({ timeout: 90_000 });
+      await apply.click();
+      await expect(
+        workbench
+          .getByRole("region", { name: "Repair application" })
+          .getByText("Repair verified", { exact: true }),
+      ).toBeVisible({ timeout: 45_000 });
+      await page
+        .getByRole("button", { name: "Retry question" })
+        .click({ timeout: 20_000 });
+      await expect(
+        page.getByText(scenario.question, { exact: true }),
+      ).toHaveCount(2);
+      await expect(page.getByText("Retried", { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(
+        page
+          .locator('#log li[id^="retry-"] .markdown')
+          .getByText(scenario.reply, { exact: true }),
+      ).toBeVisible();
+      await workbench.goto(base + "/traces?trace=tasks");
+      const tasks = workbench.getByRole("region", { name: "Recorded tasks" });
+      const retry = tasks
+        .getByRole("link", { name: scenario.question, exact: true })
+        .and(workbench.locator('a[href*="source=retry_"]'));
+      await retry.click();
+      const inspector = workbench.getByRole("complementary", {
+        name: "Evidence Inspector",
+      });
+      await expect(
+        inspector.getByText(/[1-9] linked to model input/).first(),
+      ).toBeVisible();
+      await workbench.goto(base + "/workbench");
+      const outcome = workbench.getByRole("region", {
+        name: "Outcome",
+        exact: true,
+      });
+      const completedDay = outcome.getByRole("button", {
+        name: /[1-9]\d* Passed, [1-9]\d* Violated/i,
+      });
+      await expect(completedDay).toBeVisible();
+      await outcome.locator(".chart-bar").first().click({ timeout: 5000 });
+      await expect(
+        workbench
+          .getByRole("region", { name: /^Checks on / })
+          .getByText("Passed", { exact: true })
+          .first(),
+      ).toBeVisible();
+      await expect(
+        workbench.getByRole("heading", { name: "Usage", exact: true }),
+      ).toBeVisible();
+      await expect(
+        workbench.getByText("Estimated Codex Credits", { exact: true }).first(),
+      ).toBeVisible();
+      await workbench
+        .getByRole("navigation", { name: "Workbench", exact: true })
+        .getByRole("link", { name: "Findings", exact: true })
+        .click();
+      await finding.click();
+      await expect(
+        workbench.getByRole("region", { name: "Finding summary" }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Choose another scenario" })
+        .click();
+      await expect(page.getByRole("radio")).toHaveCount(3);
+      await expect(workbench).toHaveURL(base + "/workbench");
+      await expect(workbench.getByText("No recorded tasks yet.")).toBeVisible();
+      await expect(
+        workbench.getByText("No usage recorded in this period."),
+      ).toBeVisible();
+      expect(external).toEqual([]);
+    });
+  }
+});

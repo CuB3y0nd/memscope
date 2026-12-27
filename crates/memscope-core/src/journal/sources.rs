@@ -56,14 +56,21 @@ pub struct AuthenticationAuthority {
     pub issuer: String,
     /// Authentication method verified at the Target boundary.
     pub method: String,
+    /// Dedicated application principal whose task input can supply a change notice.
+    /// The application authenticates this account before it submits an input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trusted_change_subject: Option<String>,
 }
 
 impl AuthenticationAuthority {
     /// Require bounded identifiers before persisting the source grant.
     fn valid(&self) -> bool {
-        [&self.issuer, &self.method].into_iter().all(|value| {
-            (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
-        })
+        [&self.issuer, &self.method]
+            .into_iter()
+            .chain(&self.trusted_change_subject)
+            .all(|value| {
+                (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
+            })
     }
 
     /// Compare both dimensions of the approved authentication boundary.
@@ -242,13 +249,15 @@ impl CaptureSources {
         let authority = self.execution_authentication.as_ref();
         let issuer = authority.map(|authority| authority.issuer.as_str());
         let method = authority.map(|authority| authority.method.as_str());
+        let change_subject =
+            authority.and_then(|authority| authority.trusted_change_subject.as_deref());
         if startup == Startup::Initialize {
             sqlx::query(
             "INSERT INTO journal_sources (kind, source_id, native_write_scope, native_write_lifecycle,
                                           authentication_issuer, authentication_method, backend_profile,
-                                          complete_context_mapping)
-             VALUES ('backend', $1, $3, $4, NULL, NULL, $7, false),
-                    ('execution', $2, NULL, NULL, $5, $6, NULL, $8)
+                                          complete_context_mapping, trusted_change_subject)
+             VALUES ('backend', $1, $3, $4, NULL, NULL, $7, false, NULL),
+                    ('execution', $2, NULL, NULL, $5, $6, NULL, $8, $9)
              ON CONFLICT DO NOTHING",
         )
         .bind(&self.backend.id)
@@ -259,6 +268,7 @@ impl CaptureSources {
         .bind(method)
         .bind(self.backend_profile.as_ref().map(sqlx::types::Json))
         .bind(self.complete_context_mapping)
+        .bind(change_subject)
         .execute(&mut *transaction)
         .await?;
         }
@@ -271,7 +281,8 @@ impl CaptureSources {
                  OR (kind = 'execution' AND source_id = $2
                      AND authentication_issuer IS NOT DISTINCT FROM $5
                      AND authentication_method IS NOT DISTINCT FROM $6
-                     AND complete_context_mapping = $8)",
+                     AND complete_context_mapping = $8
+                     AND trusted_change_subject IS NOT DISTINCT FROM $9)",
         )
         .bind(&self.backend.id)
         .bind(&self.execution.id)
@@ -281,6 +292,7 @@ impl CaptureSources {
         .bind(method)
         .bind(self.backend_profile.as_ref().map(sqlx::types::Json))
         .bind(self.complete_context_mapping)
+        .bind(change_subject)
         .fetch_one(&mut *transaction)
         .await?;
         if !matches {

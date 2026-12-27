@@ -1,6 +1,7 @@
 """Run one paused question against a verified repair in a disposable clone."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -78,19 +79,111 @@ class Retry:
         return run.answer
 
 
+@dataclass(frozen=True, slots=True)
+class VersionFinding:
+    """A published Finding with the exact reviewed write's native identity."""
+
+    reference: tuple[str, str]
+    source: str
+    native_id: str
+    scope: str
+    lifecycle: str
+    position: str
+    body_sha256: str
+
+    @classmethod
+    def for_write(
+        cls, finding: dict[str, object], entry: dict[str, object]
+    ) -> VersionFinding | None:
+        """Reduce one authorized observation to the same proof as the SDK."""
+        subject = record(finding["subject"])
+        event = record(entry["observation"])
+        payload = record(event["payload"])
+        if (
+            event["event_id"] != subject["event_id"]
+            or entry["source_id"] != subject["source_id"]
+            or payload.get("kind") != "mutation"
+            or payload.get("change") != "write"
+            or not isinstance(receipt := payload.get("native_write"), dict)
+            or not isinstance(body := payload.get("text"), str)
+        ):
+            return None
+        return cls(
+            (text(finding["id"]), text(finding["revision"])),
+            text(subject["source_id"]),
+            text(payload["native_id"]),
+            text(receipt["native_scope"]),
+            text(receipt["scope_lifecycle"]),
+            text(receipt["position"]),
+            sha256(body.encode()).hexdigest(),
+        )
+
+    def matches(self, planned: dict[str, object]) -> bool:
+        """Match the actual checked version, including its body and lifecycle."""
+        revision = record(planned["revision"])
+        return (
+            self.source == planned["source_id"]
+            and self.native_id == planned["native_id"]
+            and self.scope == revision["native_scope"]
+            and self.lifecycle == revision["scope_lifecycle"]
+            and self.position == revision["position"]
+            and self.body_sha256 == planned["body_sha256"]
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HeldQuestion:
+    """One locally held task and any Findings confirmed for its planned use."""
+
+    frame: dict[str, object]
+    findings: tuple[tuple[str, str], ...]
+    retryable: bool
+    flagged: bool
+
+
+def held_questions(
+    directory: Path, published: tuple[VersionFinding, ...]
+) -> dict[str, HeldQuestion]:
+    """Retain confirmed links and reconcile exact unchecked versions."""
+    paused = {}
+    for path in (directory / "origin/tasks").glob("*/held.json"):
+        held = read(path)
+        known = {
+            (text(ref["id"]), text(ref["revision"]))
+            for ref in map(record, items(held["findings"]))
+        }
+        unchecked = list(map(record, items(held.get("unreviewed", []))))
+        confirmed = {
+            hit.reference
+            for hit in published
+            if any(hit.matches(row) for row in unchecked)
+        }
+        status = held["status"]
+        flagged = status == "memory_review_pending" or (
+            status == "memory_review_waiting"
+            and len(unchecked) == 1
+            and bool(confirmed)
+            and not known
+        )
+        frame = record(held["frame"])
+        paused[path.parent.name] = HeldQuestion(
+            frame,
+            tuple(sorted(known | confirmed)),
+            flagged and not frame["remember_input"],
+            flagged,
+        )
+    return paused
+
+
 def available_retries(
-    directory: Path, verified: dict[tuple[str, str], Path]
+    directory: Path,
+    verified: dict[tuple[str, str], Path],
+    published: tuple[VersionFinding, ...] = (),
 ) -> dict[str, Retry]:
     """Bind only held questions that a single verified repair can address."""
     entries = {}
-    for path in (directory / "origin/tasks").glob("*/held.json"):
-        held = read(path)
-        frame = record(held["frame"])
-        findings = items(held["findings"])
-        if frame["remember_input"] or len(findings) != 1:
-            continue
-        ref = record(findings[0])
-        repair = verified.get((text(ref["id"]), text(ref["revision"])))
-        if repair is not None and held["status"] == "memory_review_pending":
-            entries[text(frame["request_id"])] = Retry(frame, repair)
+    for request, held in held_questions(directory, published).items():
+        if held.retryable and len(held.findings) == 1:
+            if (repair := verified.get(held.findings[0])) is not None:
+                entries[request] = Retry(held.frame, repair)
     return entries

@@ -63,6 +63,12 @@ class TaskRequest(RequestScope):
     frame: dict[str, object] = field(repr=False)
     recall: RecallPolicy = RecallPolicy()
     remember_input: bool = False
+    memory_optional: bool = False
+
+    @property
+    def requires_recall(self) -> bool:
+        """Self-contained requests can answer without supplementary recall."""
+        return not (self.remember_input or self.memory_optional)
 
     @property
     def model_question(self) -> str:
@@ -203,7 +209,11 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
     if not required <= frame.keys() or frame.keys() - (
         required
         | {"reference_date"}
-        | ({"recall", "remember_input"} if operation == "task" else set())
+        | (
+            {"recall", "remember_input", "memory_optional"}
+            if operation == "task"
+            else set()
+        )
     ):
         raise RequestError(f"Unexpected fields for {operation} request")
     history_id = _text(frame["history_id"], "history_id", 128)
@@ -215,6 +225,9 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
         remember = frame.get("remember_input", False)
         if not isinstance(remember, bool):
             raise RequestError("Expected a boolean remember_input")
+        optional = frame.get("memory_optional", False)
+        if not isinstance(optional, bool):
+            raise RequestError("Expected a boolean memory_optional")
         return TaskRequest(
             request_id,
             history_id,
@@ -225,6 +238,7 @@ def parse_request(frame: dict[str, object], request_id: str) -> Request:
             frame,
             RecallPolicy.parse(frame.get("recall", {})),
             remember,
+            optional,
         )
     items = frame["messages"]
     if not isinstance(items, list) or len(items) < 1:

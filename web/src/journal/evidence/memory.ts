@@ -15,6 +15,25 @@ export const version = z.object({
 /** A validated memory version and its capture reference. */
 export type Version = z.infer<typeof version>;
 
+const lineageCapture = z.object({
+  version_id: z.string(),
+  captured_by: eventReference,
+  session_id: z.string().nullable(),
+  received_at: receivedAt,
+  previous_version_id: z.string().nullable(),
+  unverified_predecessor: z.boolean(),
+});
+
+/** Light, bounded native version history in both directions from an anchor. */
+export const versionLineage = z.object({
+  through: journalPosition,
+  versions: z.array(lineageCapture),
+  limited: z.boolean(),
+});
+
+/** One capture and its direct verified edge. */
+export type LineageCapture = z.infer<typeof lineageCapture>;
+
 const memorySearchHit = version
   .pick({
     source_id: true,

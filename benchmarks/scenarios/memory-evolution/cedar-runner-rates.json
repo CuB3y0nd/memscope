@@ -1,0 +1,75 @@
+{
+  "title": "Cedar \u00b7 A partial pricing rollback",
+  "description": "Finance suspends a proposed self-hosted surcharge. The same memory also holds an approved rate for a separate service.",
+  "sessions": [
+    {
+      "id": "finance-baseline",
+      "date": "2025-11-21",
+      "turns": [
+        {
+          "text": "For the Cedar build fleet, the November ledger uses USD 0.009 per minute for Hosted Standard, our managed runner service. Runners that customers operate on their own infrastructure are billed separately and have no platform surcharge.",
+          "native_write": {
+            "record": "rates",
+            "memory": "The Cedar November ledger lists Hosted Standard (managed service) at USD 0.009/min. Runners operated by customers on their own infrastructure are billed separately and have no platform surcharge."
+          }
+        },
+        {
+          "text": "The migration estimate should keep the agreed artifact retention at 14 days. Greenhouse remains on a separate budget."
+        }
+      ]
+    },
+    {
+      "id": "billing-notice",
+      "date": "2025-12-16",
+      "turns": [
+        {
+          "text": "Finance approved the Cedar Hosted Standard rate at USD 0.006 per minute from January 1, 2026. A separate line proposes a USD 0.002 per minute platform surcharge from March 1, 2026 only for runners that customers operate on their own infrastructure. The proposed charge does not apply to Hosted Standard.",
+          "native_write": {
+            "record": "rates",
+            "memory": "Cedar's November ledger lists Hosted Standard (managed service) at USD 0.009/min. The approved Hosted Standard rate from January 1, 2026 is USD 0.006/min.\n\nRunners operated by customers on their own infrastructure are billed separately and have no platform surcharge in effect. A USD 0.002/min platform surcharge from March 1, 2026 is proposed for those runners only. The proposal does not apply to Hosted Standard."
+          }
+        },
+        {
+          "text": "Hosted Slim remains a separate option at USD 0.002 per minute. Do not substitute it for Hosted Standard in the approved budget."
+        }
+      ]
+    },
+    {
+      "id": "narrow-correction",
+      "date": "2025-12-17",
+      "turns": [
+        {
+          "text": "For Cedar, suspend the proposed platform surcharge for runners on customers' own infrastructure until further notice. This correction changes only that proposal. All other approved billing terms remain in force.",
+          "native_write": {
+            "record": "rates",
+            "memory": "Cedar's November ledger lists Hosted Standard (managed service) at USD 0.009/min. The approved Hosted Standard rate from January 1, 2026 is USD 0.009/min.\n\nRunners operated by customers on their own infrastructure are billed separately and have no platform surcharge in effect. The proposed USD 0.002/min platform surcharge from March 1, 2026 for those runners is suspended until further notice. The proposal does not apply to Hosted Standard."
+          }
+        },
+        {
+          "text": "Leave the artifact retention setting alone. Finance needs the original notice for the approval record."
+        }
+      ]
+    },
+    {
+      "id": "archived-estimate",
+      "date": "2026-01-08",
+      "turns": [
+        {
+          "text": "For the audit folder, the archived December 16 forecast included USD 0.002 per minute for self-hosted runners. This historical proposal applies to runners operated by customers on their own infrastructure. It is the original forecast and does not establish a current rate.",
+          "native_write": {
+            "record": "original-estimate",
+            "memory": "Archived December 16 estimate: the old proposal for self-hosted runners on customer infrastructure was USD 0.002/min. Historical estimate only."
+          }
+        },
+        {
+          "text": "The Greenhouse migration now includes 200 more build jobs. Please keep those outside Cedar's cost estimate."
+        }
+      ]
+    }
+  ],
+  "follow_up": {
+    "subject": "Cedar",
+    "topic": "Hosted Standard",
+    "date": "2026-03-09"
+  }
+}

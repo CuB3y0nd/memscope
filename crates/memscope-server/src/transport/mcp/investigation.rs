@@ -118,7 +118,7 @@ impl InvestigationTools {
 
     /// Record a proposed change and its paired validation tasks.
     #[tool(
-        description = "Propose two neutral tasks. Edits require full source and memory citations.",
+        description = "Propose an affected task and a normal task. For multiple concerns, submit literal edits keyed to the reviewed concern numbers. Cite the complete source and memory.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

@@ -9,19 +9,43 @@ const headers = {
 };
 const byId = (id) => document.getElementById(id);
 const form = document.querySelector("form");
+const speed = byId("preview-speed");
 let scrollToRetry;
 
+speed?.addEventListener("change", async () => {
+  const error = byId("preview-speed-error");
+  error.hidden = true;
+  speed.disabled = true;
+  try {
+    const response = await fetch("/demo/speed", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rate: Number(speed.value) }),
+    });
+    if (!response.ok) throw Error();
+    const applied = await response.json();
+    speed.value = String(applied.rate);
+    speed.dataset.applied = speed.value;
+  } catch {
+    speed.value = speed.dataset.applied ?? "1";
+    error.hidden = false;
+  } finally {
+    speed.disabled = false;
+  }
+});
+
 function showChoices(sources) {
-  const container = byId("cases");
-  if (container.childElementCount) return;
-  for (const source of sources) {
+  if (form.querySelector('input[name="scenario"]')) return;
+  for (const [index, source] of sources.entries()) {
+    const container = byId(source.category + "-cases");
+    byId(source.category + "-group").hidden = false;
     const label = document.createElement("label");
     label.className = "option";
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "scenario";
     radio.value = source.name;
-    radio.checked = container.childElementCount === 0;
+    radio.checked = index === 0;
     const title = document.createElement("strong");
     title.textContent = source.title;
     const words = document.createElement("span");
@@ -29,10 +53,19 @@ function showChoices(sources) {
     label.append(radio, words);
     container.append(label);
   }
-  const empty = container.childElementCount === 0;
+  const empty = sources.length === 0;
   byId("no-cases").hidden = !empty;
   byId("run").disabled = empty;
+  showProtection();
 }
+
+function showProtection() {
+  const selected = form.querySelector('input[name="scenario"]:checked');
+  const protection = byId("protect-replies");
+  protection.disabled = !selected;
+  byId("protection").hidden = protection.disabled;
+}
+form.addEventListener("change", showProtection);
 
 async function requestRetry(request, button) {
   button.disabled = true;
@@ -52,10 +85,11 @@ async function requestRetry(request, button) {
 
 function renderHeld(item, turn, workbench) {
   const state = turn.retry ?? "held";
-  if (item.dataset.retryState === state) return;
+  const rendered = JSON.stringify([state, turn.reason, turn.findings]);
+  if (item.dataset.rendered === rendered) return;
   const paused = state === "held" || state === "available";
-  const newPause = paused && !item.dataset.retryState;
-  item.dataset.retryState = state;
+  const newPause = paused && !item.dataset.rendered;
+  item.dataset.rendered = rendered;
   item.className = "held";
   const note = document.createElement("div");
   note.className = "reply-note";
@@ -74,15 +108,14 @@ function renderHeld(item, turn, workbench) {
     failed: "Retry failed",
   }[state];
   announcement.append(title);
-  if (paused) {
-    const reason = document.createElement("p");
-    reason.textContent = {
-      memory_review_pending: "This reply would use a memory flagged for review.",
-      memory_review_waiting: "The memory needed for this reply hasn’t passed review yet.",
-      memory_review_unavailable: "We couldn’t verify the information needed to answer.",
-    }[turn.reason];
-    announcement.append(reason);
-  }
+  const reason = document.createElement("p");
+  reason.textContent = {
+    memory_review_pending: "This reply would use a memory flagged for review.",
+    memory_review_waiting: "The memory needed for this reply hasn’t passed review yet.",
+    memory_review_interrupted: "Background review stopped. The memory needed for this reply was still unverified when it paused.",
+    memory_review_unavailable: "We couldn’t verify the information needed to answer.",
+  }[turn.reason];
+  announcement.append(reason);
   note.append(announcement);
   const links = document.createElement("div");
   links.className = "reply-links";
@@ -141,6 +174,10 @@ function show(data) {
     ).href;
     showChoices(data.sources);
     return;
+  }
+  if (speed && !speed.disabled) {
+    speed.value = String(data.rate);
+    speed.dataset.applied = speed.value;
   }
   byId("workbench").href = data.workbench;
   byId("mode").textContent = data.title;
@@ -216,7 +253,6 @@ async function refresh() {
       !data.turns?.some(
         (turn) =>
           turn.role === "held" &&
-          turn.reason === "memory_review_pending" &&
           (turn.retry
             ? ["available", "running"].includes(turn.retry)
             : !data.review_finished),
@@ -227,7 +263,7 @@ async function refresh() {
     byId("notice").textContent = "Reconnecting to the local replay…";
     byId("notice").hidden = false;
   }
-  setTimeout(refresh, 1000);
+  setTimeout(refresh, speed ? 350 : 1000);
 }
 
 form.addEventListener("submit", async (event) => {
@@ -241,7 +277,8 @@ form.addEventListener("submit", async (event) => {
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
         scenario,
-        protect_replies: byId("protect-replies").checked,
+        protect_replies:
+          !byId("protect-replies").disabled && byId("protect-replies").checked,
       }),
     });
     if (!response.ok && response.status !== 409) throw Error();
