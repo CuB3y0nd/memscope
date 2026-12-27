@@ -552,31 +552,68 @@ export function journal(
     if (action === "head")
       return { status: "unknown", reason: "no_verified_baseline" };
     if (action === "uses") {
-      const uses = events.flatMap((event) => {
-        const { payload, run_id, session_id, event_id } = event.observation;
-        if (payload.kind !== "context_use" || !run_id) return [];
-        const matched = payload.memories.some(({ sources }) =>
-          sources.some(
-            (source) =>
-              events.find(
-                ({ observation }) => observation.event_id === source.event_id,
-              )?.recall_versions[source.position] === id,
-          ),
-        );
-        return matched
-          ? [
-              {
-                source_id: event.source_id,
-                run_id,
-                session_id,
-                context_event_id: event_id,
-                position: event.position,
-                received_at: event.received_at,
-              },
-            ]
-          : [];
-      });
-      return { uses, through, next_cursor: null };
+      const limit = Number(url.searchParams.get("limit") ?? "20");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+        return undefined;
+      const after = url.searchParams.get("after");
+      const cursor = after?.split(":");
+      const cut = cursor?.[1] ?? through;
+      const before = cursor?.[2];
+      if (
+        cursor &&
+        (cursor.length !== 3 ||
+          cursor[0] !== id ||
+          !/^\d+$/.test(cut) ||
+          !before ||
+          !/^\d+$/.test(before) ||
+          BigInt(cut) > BigInt(through) ||
+          BigInt(before) > BigInt(cut))
+      )
+        return undefined;
+      const uses = events
+        .flatMap((event) => {
+          const { payload, run_id, session_id, event_id } = event.observation;
+          if (
+            payload.kind !== "context_use" ||
+            !run_id ||
+            BigInt(event.position) > BigInt(cut) ||
+            (before !== undefined && BigInt(event.position) >= BigInt(before))
+          )
+            return [];
+          const matched = payload.memories.some(({ sources }) =>
+            sources.some(
+              (source) =>
+                events.find(
+                  ({ source_id, observation }) =>
+                    source_id === source.source_id &&
+                    observation.event_id === source.event_id,
+                )?.recall_versions[source.position] === id,
+            ),
+          );
+          return matched
+            ? [
+                {
+                  source_id: event.source_id,
+                  run_id,
+                  session_id,
+                  context_event_id: event_id,
+                  position: event.position,
+                  received_at: event.received_at,
+                },
+              ]
+            : [];
+        })
+        .reverse();
+      const page = uses.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        uses: page,
+        through: cut,
+        next_cursor:
+          id && last && uses.length > limit
+            ? `${id}:${cut}:${last.position}`
+            : null,
+      };
     }
     if (action === "lineage")
       return {

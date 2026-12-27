@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 /** Exact authorized references that can open a deeper lineage graph. */
 export type LineageTarget =
@@ -29,9 +29,11 @@ export const OpenLineageBranch = createContext<OpenBranch | undefined>(
 export function LineageBranch({
   target,
   label,
+  children = "Explore",
 }: {
   target: LineageTarget;
   label: string;
+  children?: ReactNode;
 }) {
   const open = useContext(OpenLineageBranch);
   if (!open) return null;
@@ -44,7 +46,7 @@ export function LineageBranch({
         open(target, event.currentTarget);
       }}
     >
-      Explore
+      {children}
     </button>
   );
 }

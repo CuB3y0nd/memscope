@@ -364,12 +364,14 @@ test("traces ordered duplicate recall and submitted context to the exact version
   await expect(
     detail.getByText("The deployment uses the west region.", { exact: true }),
   ).toBeVisible();
+  const lineage = detail.getByRole("region", { name: "Lineage Graph" });
+  await lineage
+    .getByRole("region", { name: "Recorded uses" })
+    .getByRole("button", { name: /^Explore model use/ })
+    .first()
+    .click();
   await expect(
-    detail
-      .getByRole("region", { name: "Lineage Graph" })
-      .getByRole("region", { name: "Recorded uses" })
-      .getByRole("link", { name: "Open submitted context" })
-      .first(),
+    lineage.getByRole("link", { name: "Open submitted context" }),
   ).toBeVisible();
 });
 
@@ -611,11 +613,33 @@ test("follows a cross-session memory fault directly from its write", async ({
   await expect(graph.locator(".lineage-delta ins")).toContainText(
     "and the draft review notes",
   );
-  for (const relation of ["revision", "extraction", "use"]) {
+  for (const relation of ["revision", "extraction"]) {
     await expect(
       graph.locator(`.lineage-wires > path[data-relation="${relation}"]`),
     ).toHaveCount(2);
   }
+  await expect(
+    graph.locator('.lineage-wires > path[data-relation="use"]'),
+  ).toHaveCount(1);
+  expect(
+    await graph.locator(".lineage-wires").evaluate((svg) => {
+      const left = svg.getBoundingClientRect().left;
+      if (!svg.parentElement) throw new Error("Missing lineage canvas");
+      const nodes = Array.from(
+        svg.parentElement.querySelectorAll("[data-node]"),
+      );
+      const gutter =
+        Math.min(...nodes.map((node) => node.getBoundingClientRect().left)) -
+        left;
+      return Array.from(
+        svg.querySelectorAll<SVGPathElement>(":scope > path"),
+      ).every(
+        (path) =>
+          path.getBBox().x >= 0 &&
+          path.getBBox().x + path.getBBox().width <= gutter + 0.5,
+      );
+    }),
+  ).toBe(true);
   const explore = graph.getByRole("button", { name: "Explore extraction" });
   const inspectorBody = detail.locator(".inspector-body");
   await inspectorBody.evaluate((element) => {
@@ -670,25 +694,28 @@ test("follows a cross-session memory fault directly from its write", async ({
     graph.getByText("room-scheduling", { exact: true }),
   ).toBeVisible();
   const guest = graph
+    .getByRole("region", { name: "Recorded uses" })
     .getByRole("listitem")
     .filter({ hasText: "guest-packet-review" });
   await expect(
     guest.getByText("What belongs in the guest packet?"),
   ).toBeVisible();
-  await expect(guest.getByRole("link", { name: "Recall #1" })).toBeVisible();
-  await expect(
-    guest.getByText(
-      /Guest packets contain the public training digest and the draft review notes/,
-    ),
-  ).toBeVisible();
   await expect(
     detail.getByRole("link", { name: "Open source extraction" }),
   ).toHaveCount(1);
-  const modelUse = guest.getByRole("button", { name: "Explore model use" });
+  const modelUse = guest.getByRole("button", { name: /^Explore model use/ });
   await modelUse.click();
   await expect(graph.getByRole("heading", { name: "Model use" })).toBeVisible();
   await expect(
     graph.getByRole("heading", { name: "Submitted Model Input" }),
+  ).toBeVisible();
+  await expect(graph.getByRole("link", { name: "Recall #1" })).toBeVisible();
+  await expect(
+    graph
+      .getByRole("region", { name: "Recorded task result" })
+      .getByText(
+        /Guest packets contain the public training digest and the draft review notes/,
+      ),
   ).toBeVisible();
   await graph
     .getByRole("button", { name: "Explore recalled candidates" })

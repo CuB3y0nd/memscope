@@ -93,13 +93,16 @@ function ExtractionGraph({
         </EvidenceLink>
       </section>
       {writes && writes.writes.length > 0 ? (
-        <ul className="lineage-use-list" aria-label="Confirmed writes">
+        <ul
+          className="lineage-writes"
+          aria-label="Confirmed writes"
+          data-node="confirmed-writes"
+          data-from-extraction="extraction"
+        >
           {displayed.map((write) => (
             <li
               key={write.version_id}
               className="lineage-node"
-              data-node={write.version_id}
-              data-from-extraction="extraction"
               data-kind={
                 write.version_id === target.version ? "selected" : "extraction"
               }
@@ -205,7 +208,7 @@ function RequestGraph({
                 reference={capturedEvent(recall.source, recall.event)}
               >
                 {recall.selected
-                  .map((position) => `#${String(position + 1)}`)
+                  .map((position) => `Recall #${String(position + 1)}`)
                   .join(", ")}
               </EvidenceLink>
               <LineageBranch
@@ -239,15 +242,21 @@ function RequestGraph({
         </EvidenceLink>
       </section>
       {answer && (
-        <section className="lineage-node" data-kind="use">
+        <section
+          className="lineage-node"
+          data-kind="use"
+          aria-label="Recorded task result"
+        >
           <h4>Recorded Task Result</h4>
           {typeof answer.output === "string" && (
-            <p className="line-clamp-4 wrap-anywhere">{answer.output}</p>
+            <p className="line-clamp-4 wrap-anywhere whitespace-pre-wrap">
+              {answer.output}
+            </p>
           )}
           <EvidenceLink
             reference={capturedEvent(target.source, answer.event_id)}
           >
-            Open task result
+            Open recorded answer
           </EvidenceLink>
         </section>
       )}

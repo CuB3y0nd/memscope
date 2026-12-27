@@ -7,6 +7,7 @@ import {
   pendingChecks,
 } from "../../src/journal/evidence/check.ts";
 import { findingInbox } from "../../src/journal/evidence/finding.ts";
+import { memoryUses } from "../../src/journal/evidence/memory.ts";
 
 function receiptMs(received: string) {
   return Date.parse(received.replace(" ", "T") + "Z");
@@ -149,6 +150,35 @@ test("Cedar lists each transcript task while retaining its administrative notice
       `http://127.0.0.1/v1/events/${notice.source_id}/${notice.observation.event_id}`,
     );
     expect(journal(url, run)).toEqual(notice);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("recorded model uses return bounded pages in reverse receipt order", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.dispatch);
+    now.mockReturnValue(
+      Math.max(...run.scenario.turns.map(({ result }) => run.due(result))),
+    );
+    const id = "97e26bde-2652-4be6-a49a-a59f15f0c21f";
+    const url = new URL(
+      `http://127.0.0.1/v1/memory-versions/${id}/uses?limit=3`,
+    );
+    const first = memoryUses.parse(journal(url, run));
+    if (!first.next_cursor) throw new Error("Expected an older page");
+    url.searchParams.set("after", first.next_cursor);
+    const last = memoryUses.parse(journal(url, run));
+    expect(first.uses).toHaveLength(3);
+    expect(last.uses).toHaveLength(3);
+    expect(last.through).toBe(first.through);
+    expect(last.next_cursor).toBeNull();
+    const reads = [...first.uses, ...last.uses].map(({ position }) =>
+      Number(position),
+    );
+    expect(new Set(reads).size).toBe(reads.length);
+    expect(reads).toEqual(reads.toSorted((a, b) => b - a));
   } finally {
     now.mockRestore();
   }
