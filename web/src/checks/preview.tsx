@@ -55,11 +55,11 @@ export function writeFields(evidence: Field[]) {
 export function EvidencePreview({
   preview,
   sourceCheck,
-  completed = false,
+  showRequestCount,
 }: {
   preview: CheckPreview;
   sourceCheck: boolean;
-  completed?: boolean;
+  showRequestCount: boolean;
 }) {
   const { requests, evidence, through, subject } = preview;
   const fields = sourceCheck ? writeFields(evidence) : evidence;
@@ -77,7 +77,7 @@ export function EvidencePreview({
             Only the inputs to this write are compared with the stored memory.
           </p>
         )}
-        {!completed && (
+        {showRequestCount && (
           <p className="mt-1 text-sm text-muted">
             {requests === 0
               ? "No review request"

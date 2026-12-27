@@ -16,6 +16,7 @@ import type { RunEvidence } from "../src/journal/evidence/run";
 import type { OverviewData } from "../src/journal/overview";
 import type { Operations } from "../src/journal/operations";
 import { taskInputPreview } from "../src/evidence/task-input.ts";
+import { prepareRecordedCheck } from "./checks.ts";
 import { sources, reference, versionsFrom, type Playback } from "./playback.ts";
 import type { RecordedFinding, ReplayCase } from "./scenarios.ts";
 import { recordedUsage } from "./usage.ts";
@@ -185,24 +186,40 @@ function overview(
   };
 }
 
-function tasks(events: Event[]) {
+function tasks(events: Event[], scenario: ReplayCase | undefined) {
+  // The transcript binds each actual conversation turn to its recorded start.
+  // Trusted change notices have their own runs and stay in the evidence history.
+  const starts = new Set(scenario?.turns.map(({ input }) => input));
+  for (const event of scenario?.retry?.events ?? []) {
+    if (event.observation.payload.kind === "task_started")
+      starts.add(event.position);
+  }
   return events
-    .flatMap(({ source_id, observation: { payload, run_id } }) => {
-      if (payload.kind !== "task_started" || !run_id) return [];
-      const result = events.find(
-        ({ observation }) =>
-          observation.run_id === run_id &&
-          observation.payload.kind === "task_result",
-      )?.observation.payload;
-      return [
-        {
-          source_id,
-          run_id,
-          input: payload.input,
-          outcome: result?.kind === "task_result" ? result.outcome : null,
-        },
-      ];
-    })
+    .flatMap(
+      ({
+        position,
+        source_id,
+        observation: { payload, run_id, session_id },
+      }) => {
+        if (!starts.has(position) || payload.kind !== "task_started" || !run_id)
+          return [];
+        const result = events.findLast(
+          (event) =>
+            event.source_id === source_id &&
+            event.observation.run_id === run_id &&
+            event.observation.session_id === session_id &&
+            event.observation.payload.kind === "task_result",
+        )?.observation.payload;
+        return [
+          {
+            source_id,
+            run_id,
+            input: payload.input,
+            outcome: result?.kind === "task_result" ? result.outcome : null,
+          },
+        ];
+      },
+    )
     .reverse();
 }
 
@@ -445,17 +462,26 @@ export function journal(
     }
     case "checks/approvals":
       return approvals;
-    case "checks/pending":
+    case "checks/prepare":
+      return prepareRecordedCheck(body, approvals, results, events, run);
+    case "checks/pending": {
+      const items = [
+        ...pending.map((item) => ({ ...item, check_id: null })),
+        ...results.filter(({ outcome }) => outcome === "inconclusive"),
+      ];
       return {
-        items: pending.map(({ check, subject, through }) => ({
-          check,
-          subject,
-          through,
-          age_seconds: "0",
-          check_id: null,
-        })),
-        truncated: false,
+        items: items
+          .slice(0, 50)
+          .map(({ check, subject, through, check_id }) => ({
+            check,
+            subject,
+            through,
+            age_seconds: "0",
+            check_id,
+          })),
+        truncated: items.length > 50,
       };
+    }
     case "checks/sources":
       return [
         { id: backend, kind: "backend" },
@@ -464,7 +490,7 @@ export function journal(
     case "checks/templates":
       return [];
     case "tasks":
-      return { tasks: tasks(events), through, truncated: false };
+      return { tasks: tasks(events, run?.scenario), through, truncated: false };
     case "events": {
       const source = url.searchParams.get("source_id");
       const limit = Number(url.searchParams.get("limit") ?? "12");
@@ -506,8 +532,10 @@ export function journal(
       gaps: [],
     };
   }
-  if (group === "checks" && id === "approvals" && resource === "1") {
-    const name = approvals.find(({ check }) => check.id === action)?.name;
+  if (group === "checks" && id === "approvals") {
+    const name = approvals.find(
+      ({ check }) => check.id === action && check.revision === resource,
+    )?.name;
     if (name) return name === "Memory Integrity" ? integrity : evolution;
   }
   if (group === "events" && id && action) {

@@ -223,8 +223,13 @@ function CheckActions({
     <>
       <EvidencePreview
         preview={preparation.preview}
-        completed={preparation.registration?.status === "evaluated"}
-        sourceCheck={preparation.check.subject_kind === "mutation"}
+        showRequestCount={
+          preparation.can_run &&
+          preparation.registration?.status !== "evaluated"
+        }
+        sourceCheck={preparation.preview.evidence.some(
+          ({ role }) => role === "Stored memory",
+        )}
       />
       {preparation.gaps
         .filter((gap) => !preparation.preview.gaps.includes(gap))
@@ -281,7 +286,7 @@ function CheckActions({
           </button>
         )}
       {!preparation.can_run && (
-        <p className="text-muted">This check approval has been replaced.</p>
+        <p className="text-muted">This check is read-only.</p>
       )}
     </>
   );

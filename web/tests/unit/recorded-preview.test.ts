@@ -2,6 +2,10 @@ import { expect, test, vi } from "vitest";
 import { journal } from "../../demo/journal.ts";
 import { createPlayback } from "../../demo/playback.ts";
 import { replayCases } from "../../demo/scenarios.ts";
+import {
+  checkPreparation,
+  pendingChecks,
+} from "../../src/journal/evidence/check.ts";
 import { findingInbox } from "../../src/journal/evidence/finding.ts";
 
 function receiptMs(received: string) {
@@ -67,6 +71,88 @@ test.each(Object.values(replayCases))(
     );
   },
 );
+
+test.each(Object.values(replayCases))(
+  "$title reopens recorded checks at their original evidence boundary",
+  (scenario) => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const run = createPlayback(scenario);
+      const queue = new URL("http://127.0.0.1/v1/checks/pending");
+      const prepare = new URL("http://127.0.0.1/v1/checks/prepare");
+      for (const recorded of scenario.checks) {
+        const selection = { check: recorded.check, subject: recorded.subject };
+        now.mockReturnValue(run.due(recorded.check_id) - 1);
+        expect(pendingChecks.parse(journal(queue, run)).items).toContainEqual(
+          expect.objectContaining({ ...selection, check_id: null }),
+        );
+        const pending = checkPreparation.parse(
+          journal(prepare, run, selection),
+        );
+        expect(pending).toMatchObject({
+          can_run: false,
+          registration: { status: "pending", check_id: null },
+          preview: { through: recorded.through, gaps: [] },
+        });
+        expect(pending.preview.evidence.map(({ role }) => role)).toContain(
+          scenario.category === "integrity" ? "New Messages" : "Change notice",
+        );
+        expect(
+          journal(prepare, run, {
+            ...selection,
+            subject: { ...selection.subject, source_id: "another-source" },
+          }),
+        ).toBeUndefined();
+
+        now.mockReturnValue(run.due(recorded.check_id));
+        const completed = checkPreparation.parse(
+          journal(prepare, run, selection),
+        );
+        expect(completed.registration).toMatchObject({
+          status: "evaluated",
+          check_id: recorded.check_id,
+        });
+        const remaining = pendingChecks.parse(journal(queue, run)).items;
+        expect(
+          remaining.some(({ check_id }) => check_id === recorded.check_id),
+        ).toBe(recorded.outcome === "inconclusive");
+      }
+    } finally {
+      now.mockRestore();
+    }
+  },
+);
+
+test("Cedar lists each transcript task while retaining its administrative notices as evidence", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const scenario = replayCases.cedar;
+    const run = createPlayback(scenario);
+    const last = scenario.turns.at(-1);
+    if (!last) throw new Error("Expected a recorded conversation");
+    now.mockReturnValue(run.due(last.result));
+    const tasks = scenario.turns.map(({ input }) => {
+      const event = scenario.events.find(({ position }) => position === input);
+      if (!event || event.observation.payload.kind !== "task_started")
+        throw new Error("Missing the recorded task for this turn");
+      return { source_id: event.source_id, run_id: event.observation.run_id };
+    });
+    const list = journal(new URL("http://127.0.0.1/v1/tasks"), run);
+    expect(list).toMatchObject({ tasks: tasks.reverse() });
+
+    const notice = scenario.events[0];
+    if (!notice) throw new Error("Missing a recorded notice");
+    expect(
+      tasks.some(({ run_id }) => run_id === notice.observation.run_id),
+    ).toBe(false);
+    const url = new URL(
+      `http://127.0.0.1/v1/events/${notice.source_id}/${notice.observation.event_id}`,
+    );
+    expect(journal(url, run)).toEqual(notice);
+  } finally {
+    now.mockRestore();
+  }
+});
 
 test.each(Object.values(replayCases).filter(({ retry }) => retry !== null))(
   "$title releases the archived recheck receipt and reply after Apply",

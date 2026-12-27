@@ -213,6 +213,16 @@ export function replayDemo(): Plugin {
         json(res, journal(url, run, body));
         return;
       }
+      if (
+        path === "/v1/checks/prepare" &&
+        req.headers["x-csrf-token"] === csrf
+      ) {
+        const prepared = journal(url, run, body);
+        if (prepared === undefined)
+          json(res, { error: "preview_evidence_not_found" }, 404);
+        else json(res, prepared);
+        return;
+      }
       const comparison =
         /^\/v1\/experiments\/([a-f0-9-]+)\/([1-9]\d*)\/decision$/.exec(path);
       if (
