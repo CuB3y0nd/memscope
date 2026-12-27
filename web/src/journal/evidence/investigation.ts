@@ -6,6 +6,7 @@ import { journalPosition } from "./schema";
 export const investigationEvidenceKind = z.enum([
   "stored_memory",
   "source_message",
+  "previous_memory",
   "model_use",
 ]);
 

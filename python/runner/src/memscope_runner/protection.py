@@ -16,7 +16,6 @@ def protection_socket(
     directory: Path,
     backend_source: str,
     execution_source: str,
-    check: dict[str, object],
 ) -> Iterator[Path]:
     """Start the owner process and pass the child only its read-only socket.
 
@@ -31,7 +30,6 @@ def protection_socket(
         "request": {
             "backend_source": backend_source,
             "execution_source": execution_source,
-            "check": check,
             "socket": str(path),
         },
     }

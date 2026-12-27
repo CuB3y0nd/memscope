@@ -11,14 +11,17 @@ from queue import SimpleQueue
 from threading import Event, Lock, Thread
 from typing import Literal
 from urllib.parse import urlencode
-from uuid import UUID
 
 from markdown_it import MarkdownIt
-from memscope_runner.fields import items, record, text
-from memscope_runner.worker import read
+from memscope_runner.fields import record, text
 
 from benchmarks.runner.image import ROOT
-from benchmarks.walkthrough.retry import Retry
+from benchmarks.walkthrough.retry import (
+    Retry,
+    VersionFinding,
+    available_retries,
+    held_questions,
+)
 from benchmarks.walkthrough.traffic import sources
 
 _ASSETS = {
@@ -33,28 +36,6 @@ def render_answer(body: str) -> str:
     """Render recorded Markdown while escaping HTML and omitting image loads."""
     return text(
         MarkdownIt("js-default", {"html": False}).disable("image").render(body)
-    )
-
-
-@lru_cache(maxsize=128)
-def _finding_links(directory: Path, request: str) -> tuple[str, ...]:
-    """Link to the public revisions retained when the application paused."""
-    try:
-        if UUID(request).hex != request:
-            return ()
-    except ValueError:
-        return ()
-    held = directory / "origin/tasks" / request / "held.json"
-    if not held.is_file():
-        return ()
-    return tuple(
-        "/findings?"
-        + urlencode(
-            {
-                "finding": f"{ref['id']}/{ref['revision']}",
-            }
-        )
-        for ref in map(record, items(read(held)["findings"]))
     )
 
 
@@ -75,7 +56,10 @@ class Desk:
         self.name = ""
         self.protect_replies = False
         self._state = "idle"
-        self._review_finished = False
+        self._review_state: Literal["running", "complete", "interrupted"] = (
+            "running"
+        )
+        self._published: dict[str, VersionFinding] = {}
         self._eligible: dict[str, Retry] = {}
         self._retry_states: dict[str, dict[str, str]] = {}
         self._retry_prompts: dict[str, str] = {}
@@ -100,10 +84,25 @@ class Desk:
             for request in entries:
                 self._retry_states[request] = {"state": "available"}
 
-    def finish_review(self) -> None:
-        """Let an inactive page stop polling once no more offers can arrive."""
+    def publish_finding(self, finding: VersionFinding) -> None:
+        """Link exact paused recalls as soon as independent review settles."""
         with self._lock:
-            self._review_finished = True
+            self._published[finding.reference[0]] = finding
+
+    def publish_verified_repair(
+        self, reference: tuple[str, str], repair: Path
+    ) -> None:
+        """Offer a retry using the same Finding proof as the transcript."""
+        with self._lock:
+            published = tuple(self._published.values())
+        self.register_retries(
+            available_retries(self.directory, {reference: repair}, published)
+        )
+
+    def finish_review(self, *, interrupted: bool = False) -> None:
+        """Finish polling and retain whether background processing stopped early."""
+        with self._lock:
+            self._review_state = "interrupted" if interrupted else "complete"
 
     def request_retry(self, request: str) -> bool:
         """Accept precisely one retry for a question offered by the owner."""
@@ -141,12 +140,13 @@ class Desk:
         with self._lock:
             state, name = self._state, self.name
             replies = dict(self._retry_states)
+            published = tuple(self._published.values())
             retry_prompts = tuple(self._retry_prompts.items())
-            review_finished = self._review_finished
+            review_state = self._review_state
         result: dict[str, object] = {
             "workbench": self.workbench,
             "state": "interrupted" if state == "answer_limit" else state,
-            "review_finished": review_finished,
+            "review_finished": review_state != "running",
         }
         if state == "answer_limit":
             result["reason"] = "The local agent reached its reply limit."
@@ -156,6 +156,9 @@ class Desk:
                     "name": key,
                     "title": source.title,
                     "description": source.description,
+                    "category": "evolution"
+                    if source.native_writes
+                    else "integrity",
                 }
                 for key, source in self._sources.items()
             ]
@@ -163,6 +166,7 @@ class Desk:
         transcript = self.directory / "conversation.jsonl"
         turns: list[dict[str, object]] = []
         if transcript.is_file():
+            paused = held_questions(self.directory, published)
             with transcript.open("rb") as stream:
                 for line in stream:
                     if not line.endswith(b"\n"):
@@ -176,13 +180,30 @@ class Desk:
                         )
                     elif role == "held":
                         request = text(row["request_id"])
+                        hold = paused.get(request)
+                        reason = body
+                        if hold is not None and hold.flagged:
+                            reason = "memory_review_pending"
+                        elif (
+                            body == "memory_review_waiting"
+                            and review_state == "interrupted"
+                        ):
+                            reason = "memory_review_interrupted"
                         turns.append(
                             {
                                 "role": role,
                                 "id": request,
-                                "reason": body,
-                                "findings": _finding_links(
-                                    self.directory, request
+                                "reason": reason,
+                                "findings": tuple(
+                                    "/findings?"
+                                    + urlencode(
+                                        {"finding": f"{identity}/{revision}"}
+                                    )
+                                    for identity, revision in (
+                                        hold.findings
+                                        if hold is not None
+                                        else ()
+                                    )
                                 ),
                                 "retry": replies.get(request, {}).get("state"),
                             }

@@ -1,15 +1,13 @@
-import { Disclosure } from "../../ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { EvidenceLink } from "../../evidence/links";
 import { readJournal } from "../../journal/client";
 import {
   analystProposal,
   type AnalystProposal,
-  type ProposalOrigin,
 } from "../../journal/evidence/proposal";
 import { capturedEvent } from "../../journal/evidence/references";
 import { investigationEvidenceLabels } from "../../evidence/investigation-labels";
+import { MemoryDelta } from "../../evidence/memory-change";
 
 /** Read the proposal in the same Finding revision as its investigation status. */
 export function useFindingProposal(selection: string, current: boolean) {
@@ -25,132 +23,88 @@ export function useFindingProposal(selection: string, current: boolean) {
   });
 }
 
-/** Show the Analyst's hypothesis and supporting proposal from the authorized read. */
+/** Show the proposed edit and the tasks that will test it. */
 export function FindingProposal({
-  selection,
   proposal,
+  includeTasks,
 }: {
-  selection: string;
   proposal: AnalystProposal;
+  includeTasks: boolean;
 }) {
-  const {
-    hypothesis,
-    affected_task,
-    normal_task,
-    prediction,
-    replacement,
-    citations,
-    through,
-  } = proposal;
+  const { affected_task, normal_task, replacement, citations, through, edits } =
+    proposal;
   const sources = new Map(
-    citations.map(({ origin }) => [sourceKey(origin), origin]),
+    citations.flatMap(({ origin }) =>
+      origin.kind === "recording"
+        ? [
+            [
+              origin.field +
+                "/" +
+                origin.event.source_id +
+                "/" +
+                origin.event.event_id,
+              origin,
+            ] as const,
+          ]
+        : [],
+    ),
   );
   return (
     <section
-      className="finding-hypothesis wrap-anywhere"
-      aria-labelledby="finding-hypothesis"
+      className="finding-section finding-proposal wrap-anywhere"
+      aria-labelledby="finding-proposal"
     >
-      <h2 id="finding-hypothesis">Analyst Hypothesis</h2>
-      <p className="finding-rationale">{hypothesis}</p>
-      <Disclosure label="Experiment Proposal">
-        <div className="proposal-details">
-          <dl className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <dt className="text-sm font-medium text-muted">Affected Task</dt>
-              <dd className="mt-1 whitespace-pre-wrap">{affected_task}</dd>
-            </div>
-            <div>
-              <dt className="text-sm font-medium text-muted">Normal Task</dt>
-              <dd className="mt-1 whitespace-pre-wrap">{normal_task}</dd>
-            </div>
-          </dl>
-          {replacement && (
-            <div className="detail-stack">
-              <h3 className="text-sm font-medium">Proposed Wording</h3>
-              <blockquote className="border-s-2 border-rule ps-3 whitespace-pre-wrap">
-                {replacement}
-              </blockquote>
-            </div>
-          )}
-          <div className="detail-stack">
-            <h3 className="text-sm font-medium">Expected Effect</h3>
-            <p className="max-w-[72ch]">{prediction}</p>
-          </div>
-          {sources.size > 0 && (
-            <nav
-              aria-label="Analyst Sources"
-              className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm"
-            >
-              {Array.from(sources, ([key, origin]) => (
-                <Source
-                  key={key}
-                  origin={origin}
-                  through={through}
-                  selection={selection}
-                />
-              ))}
-            </nav>
-          )}
+      <h2 id="finding-proposal">Proposed Repair</h2>
+      {!!edits?.length && (
+        <div aria-label="Proposed changes" className="grid gap-2">
+          {edits.map((edit) => (
+            <MemoryDelta
+              key={edit.before}
+              before={edit.before}
+              after={edit.after}
+            />
+          ))}
         </div>
-      </Disclosure>
+      )}
+      {replacement && !edits?.length && (
+        <div className="grid gap-1.5">
+          <h3>Proposed Wording</h3>
+          <blockquote className="border-s-2 border-rule ps-3 whitespace-pre-wrap">
+            {replacement}
+          </blockquote>
+        </div>
+      )}
+      {includeTasks && (
+        <dl className="proposal-tasks">
+          <div>
+            <dt>Affected Task</dt>
+            <dd>{affected_task}</dd>
+          </div>
+          <div>
+            <dt>Normal Task</dt>
+            <dd>{normal_task}</dd>
+          </div>
+        </dl>
+      )}
+      {sources.size > 0 && (
+        <nav
+          aria-label="Analyst Sources"
+          className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm"
+        >
+          {Array.from(sources, ([key, origin]) => (
+            <EvidenceLink
+              key={key}
+              reference={capturedEvent(
+                origin.event.source_id,
+                origin.event.event_id,
+                through,
+              )}
+            >
+              {investigationEvidenceLabels[origin.field]}
+            </EvidenceLink>
+          ))}
+        </nav>
+      )}
     </section>
   );
-}
-
-function sourceKey(origin: ProposalOrigin): string {
-  switch (origin.kind) {
-    case "review":
-      return origin.kind;
-    case "recording":
-      return origin.field;
-    case "comparison":
-      return origin.reference.id;
-  }
-}
-
-function Source({
-  origin,
-  through,
-  selection,
-}: {
-  origin: ProposalOrigin;
-  through: string;
-  selection: string;
-}) {
-  switch (origin.kind) {
-    case "review":
-      return (
-        <Link
-          className="evidence-link"
-          to="/findings"
-          search={{ finding: selection }}
-          hash="finding-assessment"
-        >
-          Published review
-        </Link>
-      );
-    case "comparison":
-      return (
-        <Link
-          className="evidence-link"
-          to="/findings"
-          search={{ finding: selection }}
-          hash={`comparison-${origin.reference.id}`}
-        >
-          Published comparison
-        </Link>
-      );
-    case "recording":
-      return (
-        <EvidenceLink
-          reference={capturedEvent(
-            origin.event.source_id,
-            origin.event.event_id,
-            through,
-          )}
-        >
-          {investigationEvidenceLabels[origin.field]}
-        </EvidenceLink>
-      );
-  }
 }

@@ -86,10 +86,19 @@ def native_revision(value: object, *, write: bool = False) -> bool:
         or not _position(position)
     ):
         return False
-    if len(value) == 3:
+    extra = set(value).difference(
+        {"native_scope", "scope_lifecycle", "position"}
+    )
+    if not extra:
+        return True
+    if not write or not extra <= {"update", "previous"}:
+        return False
+    if "update" in extra and type(value.get("update")) is not bool:
+        return False
+    if "previous" not in extra:
         return True
     previous = value.get("previous")
-    if not write or len(value) != 4 or type(previous) is not dict:
+    if type(previous) is not dict or value.get("update") is False:
         return False
     earlier = previous.get("position")
     return (

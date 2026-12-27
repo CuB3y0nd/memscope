@@ -6,7 +6,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
 from functools import wraps
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from memscope.capture.collector import Collector
 from memscope.capture.evidence.fields import (
@@ -46,6 +46,9 @@ from memscope.instrumentation.mem0.revisions import (
 )
 from memscope.instrumentation.openai_chat import qualified_sync_client
 from memscope.instrumentation.scope import TaskScope
+
+if TYPE_CHECKING:
+    from qdrant_client import QdrantClient
 
 # This pair was qualified together. The installed distributions and the binding
 # both have to match before trusting the observed method and receipt shapes.
@@ -156,7 +159,9 @@ def instrument(
             gap()
         return result
 
-    observe_receipts(qdrant, marker, collection, calls, remote=remote)
+    observe_receipts(
+        cast("QdrantClient", qdrant), marker, collection, calls, remote=remote
+    )
     provider = extraction_client(store)
 
     def attach_extraction() -> None:
@@ -272,6 +277,7 @@ def _mutation_call(
             scope.run_id if scope is not None else None,
             collector,
             revision_scope=binding.revision_scope,
+            action=action,
         )
         token = calls.set(call)
         marker = native_memory_call.set(call.record_gap)

@@ -26,7 +26,11 @@ export function ApprovalDetail({
   const definition = useCheckDefinition(binding.check);
   const approved = definition.isSuccess ? definition.data : undefined;
   const investigation =
-    approved?.preset === "source_fidelity" ? approved.investigation : undefined;
+    approved &&
+    (approved.preset === "source_fidelity" ||
+      approved.preset === "state_transition")
+      ? approved.investigation
+      : undefined;
   const editable =
     approved &&
     approved.preset !== "recall_coverage" &&

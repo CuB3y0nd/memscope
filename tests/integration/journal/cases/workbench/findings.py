@@ -169,6 +169,7 @@ def main() -> None:
         "finding": newest,
         "current": False,
         "explanation": None,
+        "repair_attempts": [],
     }
     result = rpc("tools/call", lookup)["result"]
     assert result["isError"] is False

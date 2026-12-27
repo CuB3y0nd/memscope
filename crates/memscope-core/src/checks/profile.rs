@@ -56,6 +56,13 @@ impl From<CheckPreset> for Profile {
                 "task_result",
                 "The actual answer must meet the task requirements and agree with the independent reference facts without introducing conflicting claims.",
             ),
+            CheckPreset::StateTransition => (
+                "state_transition",
+                "Memory State Evolution",
+                "backend",
+                "mutation",
+                "Does the stored version reflect the facts and qualifications established by the authorized notice? For an update, preserve unaffected facts from the previous version. Keep the stated timing and scope, including any distinction between current, future, and historical information. Return an inconclusive judgment if a material fact needed to decide is missing.",
+            ),
             CheckPreset::EffectiveState => (
                 "effective_state",
                 "Effective State",
@@ -104,7 +111,9 @@ impl Profile {
     pub(super) fn requires_reference(self) -> bool {
         !matches!(
             self.preset,
-            CheckPreset::SourceFidelity | CheckPreset::TaskCompletion
+            CheckPreset::SourceFidelity
+                | CheckPreset::TaskCompletion
+                | CheckPreset::StateTransition
         )
     }
 
@@ -118,7 +127,13 @@ impl Profile {
 
     /// Only confirmed writes currently expose scoped investigation relationships.
     fn investigation_evidence(self) -> &'static [InvestigationEvidenceKind] {
-        if self.preset == CheckPreset::SourceFidelity {
+        if self.preset == CheckPreset::StateTransition {
+            &[
+                InvestigationEvidenceKind::StoredMemory,
+                InvestigationEvidenceKind::SourceMessage,
+                InvestigationEvidenceKind::PreviousMemory,
+            ]
+        } else if self.preset == CheckPreset::SourceFidelity {
             &[
                 InvestigationEvidenceKind::StoredMemory,
                 InvestigationEvidenceKind::SourceMessage,
@@ -223,9 +238,23 @@ impl Profile {
             )
             .bind(source)
             .bind(self.source_kind)
-            .fetch_optional(tx)
+            .fetch_optional(&mut *tx)
             .await?
             .ok_or(CheckError::Invalid)?;
+        if self.preset == CheckPreset::StateTransition {
+            let trusted: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM journal_sources WHERE kind = 'execution'
+                    AND trusted_change_subject IS NOT NULL)
+                  AND EXISTS (SELECT FROM journal_sources WHERE source_id = $1
+                    AND native_write_lifecycle IS NOT NULL)",
+            )
+            .bind(source)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !trusted {
+                return Err(CheckError::Unsupported);
+            }
+        }
         if !self.supported(backend.as_deref(), complete_mapping) {
             return Err(CheckError::Unsupported);
         }
@@ -242,6 +271,8 @@ impl Profile {
             CheckPreset::SourceFidelity => {
                 backend.is_some_and(BackendProfile::supports_write_sources)
             }
+            CheckPreset::StateTransition => backend
+                .is_some_and(|profile| profile.observations.contains(&BackendObservation::Write)),
             CheckPreset::RecallCoverage => backend
                 .is_some_and(|profile| profile.observations.contains(&BackendObservation::Recall)),
             CheckPreset::ContextCoverage => complete_mapping,

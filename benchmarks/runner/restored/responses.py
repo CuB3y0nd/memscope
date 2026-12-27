@@ -6,9 +6,17 @@ import select
 from time import monotonic
 from typing import IO
 
+from benchmark_agent.profile import (
+    ANSWER_TIMEOUT_SECONDS,
+    EMBEDDING_TIMEOUT_SECONDS,
+)
 from benchmark_agent.protocol import MAX_FRAME_BYTES, AnswerLimitExceeded
 
 MAX_COMPLETION_BYTES = 8192
+# Each task may spend its full recall and answer budgets.
+LIVE_TASK_SECONDS = ANSWER_TIMEOUT_SECONDS + EMBEDDING_TIMEOUT_SECONDS
+# Allow the guest to flush bounded evidence after its last reply.
+CAPTURE_DRAIN_SECONDS = 10
 
 
 def read_frame(

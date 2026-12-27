@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { checkReference } from "./check";
+import { recoveryEvidence } from "./experiment";
 import { eventReference, opaqueReference } from "./references";
 import { journalPosition } from "./schema";
 
@@ -27,6 +28,8 @@ const stopReason = z.enum([
   "answer_not_fixed",
   "regression",
   "normal_task_use_unverified",
+  "comparison_use_unverified",
+  "execution_timed_out",
   "interrupted",
 ]);
 
@@ -68,17 +71,51 @@ const finding = z.strictObject({
   checked_at: z.string(),
 });
 
+const repairAttempt = z.strictObject({
+  experiment: z.uuid(),
+  candidate: z.int().min(1).max(2),
+  execution: z.int().min(1).max(3),
+  stops: z.array(stopReason),
+  evidence: recoveryEvidence.nullable(),
+  verified: z.boolean(),
+  revisable: z.boolean(),
+});
+
 /** Read one immutable Finding and whether its supporting check still applies. */
 export const findingDetail = z.strictObject({
   finding,
   current: z.boolean(),
+  repair_attempts: z.array(repairAttempt).max(3),
+  transition: z
+    .strictObject({
+      notice: eventReference,
+      prior_version_id: opaqueReference.nullable(),
+    })
+    .optional(),
   explanation: z
     .strictObject({
       reason: z.string(),
       write_excerpt: z.string().nullable(),
-      source_excerpt: z
-        .strictObject({ slot: z.int().nonnegative(), text: z.string() })
-        .nullable(),
+      source_excerpts: z
+        .array(
+          z.strictObject({ slot: z.int().nonnegative(), text: z.string() }),
+        )
+        .max(2),
+      concerns: z
+        .array(
+          z.strictObject({
+            headline: z.string().min(1),
+            reason: z.string().min(1),
+            write_excerpt: z.string().min(1),
+            source_excerpt: z.strictObject({
+              slot: z.int().nonnegative(),
+              text: z.string().min(1),
+            }),
+            evidence_needed: z.string().min(1).nullable(),
+          }),
+        )
+        .max(3)
+        .optional(),
     })
     .nullable(),
 });

@@ -39,10 +39,18 @@ const comparedAnswers = z.strictObject({
   original: reviewedText,
   corrected: reviewedText,
 });
+/** A literal change and the concerns it covers on the same recorded memory. */
+export const patchEdit = z.strictObject({
+  before: z.string().min(1),
+  after: z.string(),
+  concerns: z.array(z.int().min(0).max(3)).min(1).max(4),
+});
 
-const recoveryEvidence = z.strictObject({
+/** Owner-released text and matched answers from two verified captures. */
+export const recoveryEvidence = z.strictObject({
   original_memory: reviewedText,
   replacement_memory: reviewedText,
+  edits: z.array(patchEdit).max(8).optional(),
   affected: comparedAnswers,
   normal: comparedAnswers,
 });
@@ -58,6 +66,7 @@ export const repairState = z.enum([
   "unknown",
   "committed",
   "rechecking",
+  "recheck_unavailable",
   "verified",
   "failed",
 ]);

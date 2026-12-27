@@ -6,7 +6,7 @@ mod progress;
 
 pub use guard::MemoryProtection;
 
-use memscope_protocol::check::{CheckOutcome, CheckResult};
+use memscope_protocol::check::{CheckOutcome, CheckResult, TransitionEvidence};
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::{
     Finding, FindingDetail, FindingEvidence, FindingExplanation, FindingInbox, FindingInboxEntry,
@@ -25,6 +25,10 @@ const INBOX_LIMIT: u16 = 32;
 /// still exist without downloading, reconstructing or parsing their bodies.
 pub(crate) const FINDING_QUERY: &str = "
     SELECT f.finding_id, f.revision, f.result, f.current, b.subject_kind,
+        CASE WHEN state.position IS NOT NULL THEN jsonb_build_object(
+            'notice', jsonb_build_object('source_id', state.notice_source, 'event_id', state.notice_event),
+            'prior_version_id', state.previous_version_id
+        ) END AS transition,
         EXISTS (
             SELECT 1 FROM finding_experiments e
             WHERE e.finding_revision = f.revision AND e.withdrawn_at IS NULL
@@ -35,17 +39,23 @@ pub(crate) const FINDING_QUERY: &str = "
         p.proposal ->> 'replacement' IS NOT NULL AS has_edit,
         analyst.outcome AS analyst_outcome, reviewer.outcome AS review_outcome,
         verification.outcome AS verification_outcome,
-        trial.finding_revision IS NOT NULL AS reviewed,
-        trial.experiment_id IS NOT NULL AS admitted, trial.rejected, trial.stopped,
-        CASE WHEN a.proof #>> '{verification,publication,reason}' IS NOT NULL AND EXISTS (
-            SELECT 1 FROM reviewable_write_sources provenance
-            WHERE provenance.source_id = r.source_id AND provenance.write_event_id = r.event_id
-              AND provenance.extraction_position <= a.through AND provenance.write_position <= a.through
-        ) THEN a.proof #>> '{verification,publication,reason}' END AS summary
+        (trial.criteria_digest IS NOT NULL OR COALESCE(p.round = 3, false)
+            AND p.proposal ->> 'replacement' IS NOT NULL) AS reviewed,
+        attempt.experiment_id IS NOT NULL AS admitted, trial.rejected, attempt.stops AS stopped,
+        CASE WHEN a.proof #>> '{verification,publication,reason}' IS NOT NULL AND CASE
+            WHEN b.registered_check = 'state_transition' THEN EXISTS (
+                SELECT FROM reviewable_state_change_at(r.source_id, r.event_id, a.through)
+            ) ELSE EXISTS (
+                SELECT FROM reviewable_write_sources provenance
+                WHERE provenance.source_id = r.source_id AND provenance.write_event_id = r.event_id
+                  AND provenance.extraction_position <= a.through AND provenance.write_position <= a.through
+            ) END THEN a.proof #>> '{verification,publication,reason}' END AS summary
     FROM public_finding_revisions f
     JOIN check_registrations r ON r.registration_id = f.finding_id
     JOIN check_attempts a ON a.attempt_id = f.result ->> 'check_id'
     JOIN check_bindings b ON b.approval_id = r.approval_id
+    LEFT JOIN LATERAL state_change_at(r.source_id, r.event_id, a.through) state
+       ON b.registered_check = 'state_transition'
     LEFT JOIN finding_investigations i ON i.finding_revision = f.revision AND f.current
     LEFT JOIN LATERAL (
         SELECT round, outcome FROM finding_turns WHERE identity = i.finding_revision::text
@@ -62,8 +72,16 @@ pub(crate) const FINDING_QUERY: &str = "
     LEFT JOIN finding_turns reviewer ON reviewer.identity = i.finding_revision::text
         AND reviewer.purpose = 'probe_review' AND reviewer.round = p.round
         AND reviewer.dispatched_at IS NOT NULL
-    LEFT JOIN finding_turns verification ON verification.identity = i.finding_revision::text
-        AND verification.purpose = 'verification' AND verification.dispatched_at IS NOT NULL";
+    LEFT JOIN LATERAL (
+        SELECT experiment_id, stops FROM finding_experiment_attempts
+        WHERE finding_revision = p.finding_revision AND round = p.round
+        ORDER BY execution DESC LIMIT 1
+    ) attempt ON TRUE
+    LEFT JOIN LATERAL (
+        SELECT outcome FROM finding_turns WHERE identity = attempt.experiment_id::text
+            AND purpose = 'verification' AND dispatched_at IS NOT NULL
+        ORDER BY round DESC LIMIT 1
+    ) verification ON TRUE";
 
 /// Admit a public check violation in the same transaction that completes its check.
 pub(crate) async fn record(
@@ -93,6 +111,8 @@ pub(crate) struct FindingRow {
     result: Json<CheckResult>,
     current: bool,
     subject_kind: String,
+    #[sqlx(json(nullable))]
+    transition: Option<TransitionEvidence>,
     summary: Option<String>,
     has_comparison: bool,
     #[sqlx(flatten)]
@@ -129,6 +149,29 @@ impl FindingRow {
             finding: self.finding(),
             summary,
         }
+    }
+}
+
+/// One public finding and its currently readable supporting evidence.
+pub(crate) struct ReviewedFinding {
+    /// Immutable public Finding selected by the caller.
+    pub(crate) finding: Finding,
+    /// Whether the original approval still applies.
+    pub(crate) current: bool,
+    /// Approved record and notice for a qualified state transition.
+    pub(crate) transition: Option<TransitionEvidence>,
+    /// Source-fidelity explanation verified against retained original evidence.
+    pub(crate) review: Option<ReviewEvidence>,
+    /// Approved explanation anchored to the reviewed native change and notice.
+    transition_explanation: Option<FindingExplanation>,
+}
+
+impl ReviewedFinding {
+    /// Use the same verified publication for Workbench and the scoped Analyst.
+    pub(crate) fn take_explanation(&mut self) -> Option<FindingExplanation> {
+        self.transition_explanation
+            .take()
+            .or_else(|| self.review.take().map(|review| review.explanation))
     }
 }
 
@@ -197,12 +240,50 @@ impl Journal {
         id: &str,
         revision: &str,
     ) -> Result<FindingDetail, Error> {
-        let (finding, current, review) = self.finding_review(token, id, revision).await?;
+        self.authorize_read(token)?;
+        let revision = parse_revision(revision)?;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let mut detail = Self::finding_at(&mut tx, id, revision).await?;
+        let evidence_readable = detail.current
+            && (detail.review.is_some()
+                || detail.transition.is_some()
+                    && Self::transition_text_readable(&mut tx, revision).await?);
+        let repair_attempts = Self::repair_attempts(revision, evidence_readable, &mut tx).await?;
+        let explanation = detail.take_explanation();
+        tx.commit().await?;
         Ok(FindingDetail {
-            current,
-            finding,
-            explanation: review.map(|review| review.explanation),
+            repair_attempts,
+            current: detail.current,
+            finding: detail.finding,
+            transition: detail.transition,
+            explanation,
         })
+    }
+
+    /// Retained lineage can outlive its body. Release compared excerpts only
+    /// while the notice and all applicable version bodies remain readable.
+    async fn transition_text_readable(
+        connection: &mut PgConnection,
+        revision: i64,
+    ) -> Result<bool, Error> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT FROM public_finding_revisions f
+                JOIN check_registrations r ON r.registration_id=f.finding_id
+                JOIN LATERAL state_change_at(r.source_id, r.event_id, (f.result->>'through')::bigint) e ON true
+                LEFT JOIN memory_version_content old ON old.position=e.previous_position
+                JOIN memory_version_content new ON new.position=e.position
+                WHERE f.revision=$1 AND f.current
+                  AND e.notice IS NOT NULL AND new.body IS NOT NULL
+                  AND (e.previous_position IS NULL OR old.body IS NOT NULL)
+            )",
+        )
+        .bind(revision)
+        .fetch_one(connection)
+        .await?)
     }
 
     /// Read the approved excerpts and locate their selection in captured input.
@@ -219,8 +300,8 @@ impl Journal {
         id: &str,
         revision: &str,
     ) -> Result<Option<FindingEvidence>, Error> {
-        let (_, _, review) = self.finding_review(token, id, revision).await?;
-        Ok(review.map(ReviewEvidence::excerpts))
+        let detail = self.finding_review(token, id, revision).await?;
+        Ok(detail.review.map(ReviewEvidence::excerpts))
     }
 
     /// Resolve the exact public revision and revalidate its approved text.
@@ -229,22 +310,34 @@ impl Journal {
         token: &str,
         id: &str,
         revision: &str,
-    ) -> Result<(Finding, bool, Option<ReviewEvidence>), Error> {
+    ) -> Result<ReviewedFinding, Error> {
         self.authorize_read(token)?;
         let revision = parse_revision(revision)?;
+        let mut tx = self.pool.begin().await?;
+        let detail = Self::finding_at(&mut tx, id, revision).await?;
+        tx.commit().await?;
+        Ok(detail)
+    }
+
+    /// Use the caller's snapshot for Findings and related authorized reads.
+    async fn finding_at(
+        tx: &mut PgConnection,
+        id: &str,
+        revision: i64,
+    ) -> Result<ReviewedFinding, Error> {
         let mut query = QueryBuilder::new(FINDING_QUERY);
         query
             .push(" WHERE f.finding_id = ")
             .push_bind(id)
             .push(" AND f.revision = ")
             .push_bind(revision);
-        let mut tx = self.pool.begin().await?;
-        let row = query
+        let mut row = query
             .build_query_as::<FindingRow>()
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(Error::NotFound)?;
         let current = row.current;
+        let transition = row.transition.take();
         let finding = row.finding();
         let publication = sqlx::query_scalar::<_, Option<Json<FindingExplanation>>>(
             "SELECT NULLIF(proof #> '{verification,publication}', 'null'::jsonb)
@@ -255,9 +348,24 @@ impl Journal {
         .await?
         .ok_or(Error::NotFound)?
         .map(|Json(explanation)| explanation);
-        let review = finding_explanation::readable(&mut tx, &finding, publication).await?;
-        tx.commit().await?;
-        Ok((finding, current, review))
+        let (review, transition_explanation) = if transition.is_some() {
+            (
+                None,
+                finding_explanation::readable_transition(tx, &finding, publication).await?,
+            )
+        } else {
+            (
+                finding_explanation::readable(tx, &finding, publication).await?,
+                None,
+            )
+        };
+        Ok(ReviewedFinding {
+            finding,
+            current,
+            transition,
+            review,
+            transition_explanation,
+        })
     }
 }
 

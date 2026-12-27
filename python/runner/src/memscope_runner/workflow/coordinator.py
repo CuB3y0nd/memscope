@@ -2,6 +2,8 @@
 
 import logging
 import traceback
+from collections import deque
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,11 +48,12 @@ def interrupt(owner: Owner, branch: Path) -> None:
 def monitor(
     owner: Owner,
     root: Path,
-    approval: Row,
+    approvals: Sequence[Row],
     done: Event,
     cancel: Event,
     *,
     wait_for_preparation: bool = False,
+    on_publication: Callable[[Row], None] | None = None,
 ) -> list[Candidate]:
     """Coalesce arrivals up to a bounded wait and finish draining on shutdown.
 
@@ -59,18 +62,29 @@ def monitor(
     not stop independent branches. Core serializes spending and rejects a
     new dispatch when a preceding receipt is missing.
     """
-    screening = Screening(owner, root, approval)
+    screenings = [Screening(owner, root, approval) for approval in approvals]
+    next_turn = deque(screenings)
     waiting: list[tuple[PendingWrite, Row]] = []
     ready: list[Candidate] = []
 
     def on_finding(write: PendingWrite, result: Row) -> None:
+        if on_publication is not None:
+            finding = finding_for_write(owner, write, result)
+            if finding is not None:
+                on_publication(finding)
         waiting.append((write, result))
 
     def screen_due() -> int:
         # Drain at most one batch before an investigation can use the slot.
-        if cancel.is_set() or not (done.is_set() or screening.due()):
-            return 0
-        return screening.drain(on_finding, cancel=cancel)
+        for _ in range(len(next_turn)):
+            if cancel.is_set():
+                break
+            screening = next_turn[0]
+            next_turn.rotate(-1)
+            if done.is_set() or screening.due():
+                if count := screening.drain(on_finding, cancel=cancel):
+                    return count
+        return 0
 
     # A reviewed proposal still depends on a usable checkpoint. Hand off
     # only after capture succeeds. An aborted intake must not leave any
@@ -131,7 +145,14 @@ def monitor(
                     and (not waiting or ready)
                 ):
                     save_private(
-                        root / "coverage.json", {"checked": screening.results}
+                        root / "coverage.json",
+                        {
+                            "checked": [
+                                result
+                                for screening in screenings
+                                for result in screening.results
+                            ]
+                        },
                     )
                     unfinished.pop_all()
                     return ready

@@ -10,8 +10,28 @@ import pytest
 from benchmark_agent.model.bash import RecordedBash, SandboxError
 from benchmark_agent.profile import PROFILE
 
+from benchmarks.repair.original import _matches_frame
 from benchmarks.runner.gateway import CHAT
 from benchmarks.runner.model_recording import Playback, replay_model_calls
+
+
+def test_only_the_application_frame_matches_a_recorded_task() -> None:
+    """A plain-text change notice must not stop replay of another task."""
+    frame: dict[str, object] = {
+        "request_id": "recorded-task",
+        "question": "What rate applies?",
+    }
+    for source, matches in (
+        ("A correction suspends the surcharge.", False),
+        (json.dumps({**frame, "request_id": "another-task"}), False),
+        (json.dumps(frame), True),
+    ):
+        row: dict[str, object] = {
+            "observation": {
+                "payload": {"input": {"status": "available", "text": source}}
+            }
+        }
+        assert _matches_frame(row, frame) is matches
 
 
 @pytest.mark.parametrize("diverge", [False, True])

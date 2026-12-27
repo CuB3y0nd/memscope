@@ -112,9 +112,18 @@ A source-fidelity check resolves the exact committed memory and the ordered inpu
 | Utilization | An actual model request includes memory. | Was the applicable memory selected and used at the right time and in the right scope? Use returned recall slots, submitted fragments, the task, and the required use condition. Inspect the recorded outcome separately for a behavioral claim. |
 | Cumulative behavioral drift | An output feeds a later memory write. | Does the feedback amplify an error across repeated uses? Use verified output, input, write, and use links over successive rounds, plus a matched trajectory and independent behavior checks. |
 
-Source fidelity is the initial registered profile. The other rows define
-acceptance for future profiles and do not appear as executable presets until
-their evidence requirements are qualified.
+Integrity compares a statement with the inputs that supplied it. Evolution
+compares the new state with the prior state and the authorized change. An
+update can faithfully record a new fact and still remove an unrelated fact
+that should survive. A single write can also violate both checks.
+
+Source fidelity is the initial registered profile. **Memory State Evolution**
+checks a narrower part of the evolution row. A deployment registers a
+trusted change entry. Core resolves the notice from the write's actual
+task and verifies the prior native version. A proven native creation
+receives an independent check of its notice and new body. Updates also
+require the verified predecessor. Missing evidence stays inconclusive.
+[State evolution control](research/state-evolution.md)
 
 ## Validate and apply a repair
 
@@ -155,25 +164,43 @@ task. An independently proposed question can test the behavior within
 its own evidence scope.
 [Original task acceptance](runner-isolation.md#replay-a-recorded-benchmark-task)
 
+Retain each admitted comparison on the exact Finding. The first completed
+comparison can request one revised edit if the original discrepancy and normal
+answer are reproduced, both copies have comparable model inputs, and a required
+check fails on the edited copy. A fresh Analyst receives the previous edit, the
+frozen questions and only the relevant failing answers. Both questions, their
+independent criteria, the cold baseline, the application image and the Reviewer
+profile carry forward. An isolated execution timeout before online review can
+consume one further execution with fresh copies and no new Analyst turn.
+Inconclusive checks, a failed original control and incompatible recall stop
+the iteration. A second blind review of an ambiguous observation can record
+disagreement. A disputed judgment stays inconclusive.
+
 Freeze each execution's evidence and checks by revision. Late evidence can produce a new review without changing the prior result. Runner completion, SDK evidence reception, evaluation, and authorization are separate conditions for application.
 
 The MVP permits application to a separately authorized, quiescent demo instance. The entry point rechecks the specific immutable plan, approval, current authority, validation dependencies, and real native preconditions. Record intent before writing and distinguish actual commit from new Journal observation. Stop on partial or unknown outcome and keep reconciliation separate from retry. Apply only the original approved edit plan. On fresh evidence, assess required state and behavior separately. A successful state check can precede a still-pending behavior check. Resolve a Finding only after the required current claims pass. [Isolation and repair ADR](adr/0003-isolate-experiments-and-authorize-native-repair.md)
 
 Replay can opt into SDK protection at the context assembly boundary. Core
-projects current public Findings and satisfied results of the approved
-continuous source check onto exact native versions. The SDK reads a leased
-index from an owner-scoped socket in the background, then makes each
-decision locally using the original recall proof. New versions need a
-satisfied result before use. A current Finding takes precedence. When a
-task depends on rejected or unverified recall, the SDK ends the turn before
-the session or answer model starts. Tasks with independent input can omit
-optional recall while preserving the original returned slots in Journal
-evidence. An accepted check result reaches each SDK on its next refresh.
+projects current public Findings and clearances onto exact native versions.
+A clearance requires at least one qualifying pass and a pass from every
+applicable active continuous integrity and evolution approval. Integrity
+applies to writes tied to an extraction. Evolution applies to writes tied to
+a trusted change. Where a related task entry has yet to arrive, applicability
+of evolution is unresolved and the write remains uncleared. The SDK reads
+a leased index from an owner-scoped socket in the background and makes each
+decision locally using the original recall proof. A current Finding takes
+precedence. When a task depends on rejected or unverified recall, the SDK
+ends the turn before the session or answer model starts. Tasks with
+independent input can omit optional recall while preserving the original
+returned slots in Journal evidence. An accepted check result reaches each
+SDK on its next refresh.
 Ordinary capture remains asynchronous.
 
 A fresh recheck and any later Replay retry each use an independent clone of
 the verified post-commit state, so session and native startup effects stay
-in that execution. [Replay operation](../benchmarks/walkthrough/README.md#protect-replies)
+in that execution. A pause for an unchecked version can link to a later
+Finding only if the same native identity, lifecycle, position and content
+match the original recall. [Replay operation](../benchmarks/walkthrough/README.md#protect-replies)
 
 ## Investigation scheduling and budgets
 
@@ -251,13 +278,12 @@ open. Snapshots remain available through evidence links and state checks.
 
 An extraction shows the memories written by that operation. A write shows its own version and links to the extraction. Its activity row links directly to approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
 
-Each Finding opens one investigation page. The opening explanation describes the
-confirmed discrepancy and links to the approved question and result. A memory
-write pairs the published source with the actual stored wording. The **Memory
-Trace** follows qualified observations at the check's boundary.
+Each Finding opens with the confirmed discrepancy and a link to the approved
+check. A memory write pairs the source with the actual stored wording. While
+a repair is still proposed, its changes and recorded sources appear before
+the Memory Trace. Published experiments show the tested repair.
+The **Memory Trace** follows qualified observations at the check's boundary.
 Verified use points to the actual model request at its own evidence boundary.
-The Analyst hypothesis follows the explanation. Its proposal and citations are
-available on demand.
 If investigation stops at a task check, Workbench shows the recorded stop
 reason with the affected approved task from the public proposal. The private
 review notes and expectations retain their review scope.
@@ -278,7 +304,8 @@ without loading remote media. Tabs switch between the affected task, normal
 task, and independent checks. Each copy shows its recorded outcome. Repair
 approval, a confirmed write, and independent checks of the edited state appear
 as separate states. Only the separately authorized repair decision can apply
-the exact edit.
+the exact edit. The latest comparison opens by default. Readers can select
+an earlier result when several comparisons were published.
 
 The Inspector opens a lineage graph with a current write in Memory Activity.
 Separate connectors represent verified version changes, extraction outputs,
@@ -329,7 +356,7 @@ operator's approved name.
 
 | Action | Required behavior |
 | --- | --- |
-| Choose a trigger | Selected starts from an explicit recording. Continuous admits matching observations committed after activation. A new memory write triggers only the check bound to its registered source and supported profile. |
+| Choose a trigger | Selected starts from an explicit recording. Continuous admits matching observations committed after activation. Integrity binds supplying extraction evidence. State evolution binds the trusted change entry and native version. A write can meet both conditions. Each result retains its own question and evidence. |
 | Choose Analyst settings | Select the supported starting evidence and choose manual preparation or preparation after an independently confirmed issue. Related fields can be requested one at a time at the authorized cut. |
 | Save or disable | Core verifies the source, settings, current authority and expected active approval. A replacement closes the previous admission interval and opens the new one at the same Journal position. Old results retain their exact approval. |
 | Check a recording | Resolve the actual subject and the admitted evidence. Missing evidence stays inconclusive. A text check that needs independent judgment stays pending until review. Automatic registration conveys no approval to invoke a provider. |

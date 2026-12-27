@@ -82,9 +82,11 @@ CREATE TABLE repair_applications (
     receipt jsonb,
     target_journal uuid NOT NULL UNIQUE,
     reservation jsonb,
+    recheck_interrupted boolean NOT NULL DEFAULT false,
     verification jsonb,
     result jsonb,
     CHECK (reservation IS NULL OR receipt ->> 'commit' IS NOT DISTINCT FROM 'committed'),
+    CHECK (NOT recheck_interrupted OR receipt ->> 'commit' IS NOT DISTINCT FROM 'committed'),
     CHECK ((verification IS NULL) = (result IS NULL)),
     CHECK (verification IS NULL OR reservation IS NOT NULL)
 );
@@ -103,6 +105,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
           WHEN app.result IS NOT NULL THEN
             CASE WHEN app.result @> '{"state":"satisfied","behavior":"satisfied","regression":"satisfied","capture_complete":true}' THEN 'verified'
                  ELSE 'failed' END
+          WHEN app.recheck_interrupted THEN 'recheck_unavailable'
           WHEN app.reservation IS NOT NULL THEN 'rechecking'
           WHEN app.receipt IS NOT NULL THEN app.receipt ->> 'commit'
           WHEN app.application_id IS NOT NULL THEN 'applying'

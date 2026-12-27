@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { comparisonReference } from "./experiment";
+import { comparisonReference, patchEdit } from "./experiment";
 import { linkedEvidenceKind } from "./investigation";
 import { eventReference } from "./references";
 import { journalPosition } from "./schema";
@@ -47,6 +47,7 @@ export const analystProposal = z.strictObject({
   normal_task: z.string().min(1),
   prediction: z.string().min(1),
   replacement: z.string().min(1).nullable(),
+  edits: z.array(patchEdit).max(8).optional(),
   citations: z.array(citation).min(1),
 });
 

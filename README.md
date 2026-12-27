@@ -74,11 +74,39 @@ lookup itself can change what gets recalled next.
 
 ## Run the Demo
 
+### Frontend Preview (Windows and Linux)
+
+Install **Node.js 26.13.1** and **pnpm 12.23.0** yourself and make sure both
+are on your PATH. Run these commands from the repository root in PowerShell
+or Command Prompt on Windows, or in your usual shell on Linux.
+
+```sh
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web demo
+```
+
+Open the printed address, usually [REPLAY on port 5712](http://127.0.0.1:5712/replay),
+and choose Kestrel, Maple, or Cedar.
+Open **Workbench** from REPLAY to follow the recorded traces, check outcomes,
+findings, and comparisons. **Apply** plays back the recorded repair, and
+**Retry question** reveals the agent's actual reply from that run. **Choose
+another scenario** clears the recording from both views.
+
+REPLAY plays at the original pace at 1×. Use **Speed** for 1.5×, 2×, or
+2.5×. Workbench follows the same playback position.
+
+The preview plays back real replies from the Benchmark Agent. It needs no
+login, access token, Docker, Rust, Python, local models, or Credits. On Linux,
+`./scripts/demo --frontend-only`
+starts the same preview after dependency installation. Press Ctrl+C to stop it.
+
+### Full Local Demo (Linux)
+
 Watch a conversation unfold in **REPLAY** while MemScope investigates
 what the Benchmark Agent remembers. The demo uses OpenAI Agents SDK,
 Mem0, and local inference through llama.cpp.
 
-### Before You Start
+#### Before You Start
 
 - Use a Linux host with Docker Engine with Compose, Rust, Node.js,
   pnpm, and uv. Use the [pinned development tools](CONTRIBUTING.md#contribute-to-memscope).
@@ -86,7 +114,7 @@ Mem0, and local inference through llama.cpp.
   files in `~/.local/share/llama.cpp/models/`. [Model downloads](examples/benchmark-agent/README.md#before-you-begin)
 - Install Kimi Code CLI and run `kimi login`. Codex CLI with a ChatGPT login is optional if you also want Codex profiles. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
 
-### Start a Conversation
+#### Start a Conversation
 
 Run the launcher from the repository root. It builds the demo and prints
 the REPLAY link, the Workbench link, and a temporary access token.
@@ -104,7 +132,7 @@ the REPLAY link, the Workbench link, and a temporary access token.
    A request already in progress can exceed its boundary.
 3. Follow the conversation in **REPLAY** and open **Traces** in Workbench.
    If a **Finding** appears, open it to review the evidence and any proposed
-   change. A verified comparison can offer **Approve and apply** for the
+   change. A verified comparison can offer **Apply** for the
    stopped test instance.
 
 Press Ctrl+C in the launcher terminal to stop the demo. [Full walkthrough](benchmarks/walkthrough/README.md)

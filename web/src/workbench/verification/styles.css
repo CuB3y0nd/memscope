@@ -24,6 +24,14 @@
     @apply min-w-0 space-y-2.5;
   }
 
+  .comparison-tasks .detail-tabs > [role="tablist"] {
+    @apply gap-x-2 sm:gap-x-4;
+  }
+
+  .comparison-tasks .detail-tabs > [role="tablist"] > button {
+    @apply text-xs sm:text-sm;
+  }
+
   .comparison-task {
     @apply min-w-0 space-y-3 rounded-md border border-rule p-3 sm:p-4;
   }
@@ -42,10 +50,6 @@
 
   .comparison-answers dd {
     @apply min-w-0;
-  }
-
-  .comparison-details {
-    @apply border-t border-rule py-2.5;
   }
 
   .repair-application > header {

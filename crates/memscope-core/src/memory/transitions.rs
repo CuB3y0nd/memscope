@@ -14,7 +14,8 @@ pub(crate) fn valid_write(
     };
     operation_id.is_some()
         && evidence.previous.as_ref().is_none_or(|previous| {
-            previous.event_id != event_id
+            evidence.update != Some(false)
+                && previous.event_id != event_id
                 && valid_event_id(&previous.event_id)
                 && native_position(&previous.position).is_some_and(|earlier| earlier < position)
                 && (1..=MAX_CAPTURED_CONTENT_BYTES).contains(&previous.text.len())

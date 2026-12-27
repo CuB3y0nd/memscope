@@ -45,7 +45,8 @@ arbitrary command isolation.
 A registered source check controls the question, the initial evidence
 and preparation on a confirmed violation. Preparation pins a Finding
 revision. It can happen without a provider request. **Trigger** exposes
-the settings and **Analyst evidence** previews the handoff.
+the settings. The **Investigate** dialog previews the handoff when manual
+preparation is available.
 
 The local exercise selects the stored memory and reviewed user message.
 These are the minimum full citations required to propose an edit.
@@ -63,7 +64,7 @@ Its citations are already available when the Analyst proposes an edit.
 The Analyst can use its first model response to submit a proposal or
 request missing evidence.
 An operator can prepare an investigation from a completed reply listed
-under the Finding's **Analyst evidence**. Core admits a reply only when its
+in the Finding's **Investigate** dialog. Core admits a reply only when its
 task actually received the independently reviewed memory version.
 The selected task's input, submitted memory fragment and answer enter
 the bounded handoff and must be cited. Reads stay within this frozen

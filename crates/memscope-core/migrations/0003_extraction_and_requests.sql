@@ -65,21 +65,29 @@ WHERE request.attachment_id IS NULL OR request.byte_length <= 256 * 1024;
 -- single occurrence across the original text messages, including overlaps.
 -- Other request shapes need a qualified resolver of their own.
 CREATE FUNCTION unique_message_index(request_body text, fragment text)
-RETURNS integer LANGUAGE sql STABLE STRICT AS $$
-    WITH request AS (
-        SELECT CASE WHEN pg_input_is_valid(request_body, 'jsonb')
-                    THEN request_body::jsonb -> 'messages' END AS messages
-    ), locations AS (
+RETURNS integer LANGUAGE plpgsql STABLE STRICT AS $$
+DECLARE
+    messages jsonb;
+BEGIN
+    -- Keep the cast out of the plan for invalid inputs. A SQL CASE can
+    -- still plan a constant cast before evaluating pg_input_is_valid.
+    IF NOT pg_input_is_valid(request_body, 'jsonb') THEN
+        RETURN NULL;
+    END IF;
+    messages := request_body::jsonb -> 'messages';
+    IF jsonb_typeof(messages) IS DISTINCT FROM 'array' THEN
+        RETURN NULL;
+    END IF;
+    RETURN (WITH locations AS (
         SELECT (ordinality - 1)::integer AS message_index,
                value ->> 'content' AS content,
                strpos(value ->> 'content', fragment) AS first_at
-        FROM request, jsonb_array_elements(
-            CASE WHEN jsonb_typeof(messages) = 'array' THEN messages ELSE '[]'::jsonb END
-        ) WITH ORDINALITY
+        FROM jsonb_array_elements(messages) WITH ORDINALITY
         WHERE jsonb_typeof(value -> 'content') = 'string' AND fragment <> ''
     )
     SELECT min(message_index) FROM locations WHERE first_at > 0
-    HAVING count(*) = 1 AND bool_and(strpos(substr(content, first_at + 1), fragment) = 0)
+    HAVING count(*) = 1 AND bool_and(strpos(substr(content, first_at + 1), fragment) = 0));
+END;
 $$;
 
 -- The inbox, check, published explanation and verified-use projection must

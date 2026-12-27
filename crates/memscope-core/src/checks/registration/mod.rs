@@ -48,7 +48,7 @@ impl Selection {
     pub(super) async fn resolve<'a>(
         &'a self,
         tx: &mut PgConnection,
-        approved: &Binding,
+        approved: &'a Binding,
         observation: &'a Observation,
         data: Option<&'a ApprovedReference>,
         stored_recall: Option<bool>,

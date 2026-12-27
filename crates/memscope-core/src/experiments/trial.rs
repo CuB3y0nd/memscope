@@ -5,11 +5,12 @@
 //! copies' independent criteria must agree before execution can begin.
 
 use memscope_protocol::finding::{FindingRef, InvestigationStop as Stop};
+use memscope_protocol::investigation::proposal::{AnalystProposal, PatchEdit};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgConnection, postgres::PgPoolOptions, types::Json};
 
-use super::{ExperimentError, ExperimentPlan};
+use super::{ExperimentAdmission, ExperimentError};
 use crate::checks::approved_reference;
 use crate::findings::parse_revision;
 
@@ -49,6 +50,48 @@ struct Judgment {
     state_reference: String,
     affected_expectation: String,
     normal_expectation: String,
+}
+
+const CRITERIA_PREFIX: &str = "MemScope repair criteria\n";
+
+#[derive(Deserialize)]
+struct ConcernCriterion {
+    concern: usize,
+    quote: String,
+    requirement: String,
+}
+
+#[derive(Deserialize)]
+struct ConcernCriteria {
+    overall: String,
+    source: String,
+    parts: Vec<ConcernCriterion>,
+}
+
+fn covers_concerns(text: &str, keys: &[usize]) -> bool {
+    let Some(encoded) = text.strip_prefix(CRITERIA_PREFIX) else {
+        return keys.is_empty();
+    };
+    let Ok(criteria) = serde_json::from_str::<ConcernCriteria>(encoded) else {
+        return false;
+    };
+    !keys.is_empty()
+        && !criteria.overall.trim().is_empty()
+        && !criteria.source.trim().is_empty()
+        && criteria
+            .parts
+            .iter()
+            .map(|part| part.concern)
+            .eq(keys.iter().copied())
+        && criteria.parts.iter().enumerate().all(|(index, part)| {
+            !part.requirement.trim().is_empty()
+                && !part.quote.trim().is_empty()
+                && criteria.source.contains(&part.quote)
+                && criteria.parts[..index].iter().all(|other| {
+                    !part.requirement.eq_ignore_ascii_case(&other.requirement)
+                        && part.quote != other.quote
+                })
+        })
 }
 
 impl Judgment {
@@ -94,7 +137,23 @@ impl TaskReview {
         let mut tx = pool.begin().await?;
         let version = parse_revision(&self.finding.revision)?;
         super::current_finding(&mut tx, &self.finding.id, version).await?;
-        let reasons = self.review.objections();
+        let mut reasons = self.review.objections();
+        if reasons.is_empty() {
+            let Json(proposal) = sqlx::query_scalar::<_, Json<AnalystProposal>>(
+                "SELECT proposal FROM finding_proposals WHERE finding_revision=$1 AND round=$2",
+            )
+            .bind(version)
+            .bind(self.round)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ExperimentError::Conflict)?;
+            let keys = proposal.covered_concerns();
+            if !covers_concerns(&self.review.state_reference, &keys)
+                || !covers_concerns(&self.review.affected_expectation, &keys)
+            {
+                reasons.push(Stop::UnsupportedTask);
+            }
+        }
         let accepted = reasons.is_empty();
         let feedback = self.review.basis.trim();
         let feedback = (!accepted
@@ -154,7 +213,8 @@ pub(super) async fn bind_review(
     origin: &mut PgConnection,
     control: &mut PgConnection,
     version: i64,
-    plan: &ExperimentPlan,
+    admission: &ExperimentAdmission,
+    definitions: &impl Serialize,
     pointer: Option<&str>,
 ) -> Result<(), ExperimentError> {
     let requires_review: bool = sqlx::query_scalar(
@@ -175,7 +235,7 @@ pub(super) async fn bind_review(
             .ok_or(ExperimentError::Invalid(
                 "reviewed tasks require an explicit input pointer",
             ))?;
-    let arm = &plan.control;
+    let arm = &admission.plan.control;
     let normal = arm
         .regression
         .as_ref()
@@ -197,22 +257,8 @@ pub(super) async fn bind_review(
             ));
         }
     }
-    let rows = sqlx::query(
-        "UPDATE finding_task_reviews t SET experiment_id = $2
-         FROM finding_investigations i WHERE t.finding_revision = $1 AND t.criteria_digest = $3
-           AND i.finding_revision = t.finding_revision AND i.interrupted_at IS NULL
-           AND (t.experiment_id IS NULL OR t.experiment_id = $2)",
-    )
-    .bind(version)
-    .bind(plan.id)
-    .bind(super::fingerprint(&inputs)?.as_slice())
-    .execute(origin)
-    .await?;
-    if rows.rows_affected() != 1 {
-        return Err(ExperimentError::Invalid(
-            "the experiment lacks a matching task review",
-        ));
-    }
+    let digest = super::fingerprint(&inputs)?;
+    super::attempts::admit(origin, version, admission, definitions, &digest).await?;
     Ok(())
 }
 
@@ -223,29 +269,38 @@ pub(super) async fn verify_edit(
     version: i64,
     experiment: uuid::Uuid,
     replacement: &str,
-) -> Result<(), ExperimentError> {
-    let matches: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT FROM finding_proposals WHERE finding_revision = $1)
-         OR EXISTS (
-           SELECT FROM finding_proposals p JOIN finding_task_reviews t USING (finding_revision, round)
+) -> Result<Vec<PatchEdit>, ExperimentError> {
+    let edits: Option<Json<Vec<PatchEdit>>> = sqlx::query_scalar(
+        "SELECT CASE WHEN NOT EXISTS (SELECT FROM finding_proposals WHERE finding_revision = $1)
+            AND NOT EXISTS (
+                SELECT FROM public_finding_revisions f
+                JOIN enabled_reviews e ON e.approval_id = f.result #>> '{check,id}'
+                WHERE f.revision = $1
+            ) THEN '[]'::jsonb ELSE (
+           SELECT COALESCE(p.proposal->'edits', '[]'::jsonb)
+           FROM finding_proposals p JOIN finding_experiment_attempts t USING (finding_revision, round)
            JOIN finding_investigations i ON i.finding_revision = p.finding_revision
            WHERE p.finding_revision = $1
              AND p.proposal ->> 'replacement' = $2
              AND t.experiment_id = $3
-             AND t.stopped IS NULL AND i.interrupted_at IS NULL
-         )",
+             AND t.stops IS NULL AND i.interrupted_at IS NULL
+             AND EXISTS (SELECT FROM reserved_work w JOIN work_receipts r USING(attempt_id)
+                 WHERE w.identity = $3::text AND w.purpose = 'verification' AND w.round = 1
+                   AND r.dispatched_at IS NOT NULL AND r.final
+                   AND r.receipt->>'outcome' = 'completed')
+           FOR SHARE OF t, i
+         ) END",
     )
     .bind(version)
     .bind(replacement)
     .bind(experiment)
     .fetch_one(origin)
     .await?;
-    if !matches {
-        return Err(ExperimentError::Invalid(
+    edits
+        .map(|Json(edits)| edits)
+        .ok_or(ExperimentError::Invalid(
             "the observed edit differs from the reviewed proposal",
-        ));
-    }
-    Ok(())
+        ))
 }
 
 /// Record a local execution interruption without importing errors or fabricating
@@ -258,14 +313,27 @@ pub async fn interrupt(origin: &str, finding: &FindingRef) -> Result<(), Experim
         .max_connections(1)
         .connect(origin)
         .await?;
+    let mut tx = pool.begin().await?;
     let row = sqlx::query(
         "UPDATE finding_investigations i SET interrupted_at = clock_timestamp()
          FROM public_finding_revisions f JOIN enabled_reviews e ON e.approval_id = f.result #>> '{check,id}'
          WHERE i.finding_revision = f.revision AND f.current AND f.finding_id = $1
            AND f.revision::text = $2 AND i.interrupted_at IS NULL",
-    ).bind(&finding.id).bind(&finding.revision).execute(&pool).await?;
+    ).bind(&finding.id).bind(&finding.revision).execute(&mut *tx).await?;
     if row.rows_affected() != 1 {
         return Err(ExperimentError::NotFound);
     }
+    sqlx::query(
+        "UPDATE finding_experiment_attempts t SET stops=$2
+         WHERE t.finding_revision=$1 AND t.stops IS NULL
+           AND NOT EXISTS (
+               SELECT FROM finding_experiments x WHERE x.experiment_id=t.experiment_id
+           )",
+    )
+    .bind(parse_revision(&finding.revision)?)
+    .bind(Json(vec![Stop::Interrupted]))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }

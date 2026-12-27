@@ -20,8 +20,24 @@ pub struct SubmitHypothesis {
     pub prediction: String,
     /// Full proposed memory text, if supported.
     pub replacement: Option<String>,
+    /// Exact partial changes. Required for a multi-concern Finding; mutually
+    /// exclusive with a whole-record replacement.
+    #[serde(default)]
+    pub edits: Vec<PatchEdit>,
     /// Distinct citation handles from this investigation.
     pub citations: Vec<u8>,
+}
+
+/// An anchored text change and the concerns whose evidence it addresses.
+#[derive(Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchEdit {
+    /// Unique verbatim text in the original recorded version.
+    pub before: String,
+    /// Replacement for that text. Empty when removing it.
+    pub after: String,
+    /// Zero is the primary discrepancy; additional concerns start at one.
+    pub concerns: Vec<usize>,
 }
 
 /// Reviewable suggestion with server-resolved origins. It cannot authorize a job.
@@ -40,8 +56,25 @@ pub struct AnalystProposal {
     pub prediction: String,
     /// Plain text proposal for one write. No executable patch or destination.
     pub replacement: Option<String>,
+    /// Exact changes composed by Core against the original write, when supplied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<PatchEdit>,
     /// Verified evidence locations consumed by this session.
     pub citations: Vec<Citation>,
+}
+
+impl AnalystProposal {
+    /// Stable concern numbers carried by the exact composed replacement.
+    pub fn covered_concerns(&self) -> Vec<usize> {
+        let mut keys: Vec<_> = self
+            .edits
+            .iter()
+            .flat_map(|edit| edit.concerns.iter().copied())
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
 }
 
 /// Recording a suggestion never starts an experiment or changes memory.

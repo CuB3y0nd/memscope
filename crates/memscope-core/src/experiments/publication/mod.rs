@@ -104,11 +104,13 @@ impl ExperimentAdministration {
             "task_result" => &plan.control.behavior,
             "mutation" => {
                 let (_, readback) = mutation::origin(&mut tx, &result, &plan, None).await?;
-                let mut control = arm::read(&self.control).await?;
-                super::trial::bind_review(&mut tx, &mut control, version, &plan, task_pointer)
+                let admission = self
+                    .admit_in_scope(
+                        plan,
+                        scope(Some(readback)),
+                        Some((&mut tx, version, task_pointer)),
+                    )
                     .await?;
-                control.commit().await?;
-                let admission = self.admit_in_scope(plan, scope(Some(readback))).await?;
                 tx.commit().await?;
                 return Ok(admission);
             }
@@ -170,7 +172,7 @@ impl ExperimentAdministration {
             ));
         }
         control.commit().await?;
-        self.admit_in_scope(plan, scope(None)).await
+        self.admit_in_scope(plan, scope(None), None).await
     }
 
     /// Record verified stops on a reviewed public recovery. Passing answer
@@ -182,6 +184,7 @@ impl ExperimentAdministration {
         &self,
         origin: &str,
         id: Uuid,
+        release_task_text: Option<&str>,
     ) -> Result<Vec<InvestigationStop>, ExperimentError> {
         let mut control = arm::read(&self.control).await?;
         let report = verification(&mut control, id).await?;
@@ -220,35 +223,112 @@ impl ExperimentAdministration {
         }
         let (write, _) =
             mutation::origin(&mut tx, &original, &report.admission.plan, Some(readback)).await?;
-        if reasons.is_empty() {
-            let replacement = mutation::checkpoint_replacement(
-                (&mut control, before),
-                (&mut treatment, after),
-                &write,
-            )
-            .await?;
-            if mutation::preserves_protected_task(
-                (&mut control, &report.admission.control, before),
-                (&mut treatment, &report.admission.treatment, after),
-                &write,
-                &replacement,
-            )
-            .await?
+        let replacement =
+            if reasons.is_empty() || InvestigationStop::permits_repair_revision(&reasons) {
+                match mutation::verify_comparison(
+                    (&mut control, &report.admission.control, before),
+                    (&mut treatment, &report.admission.treatment, after),
+                    &write,
+                )
+                .await
+                {
+                    Ok(replacement) => Some(replacement),
+                    Err(ExperimentError::NormalUseUnverified) => {
+                        reasons.push(InvestigationStop::NormalTaskUseUnverified);
+                        None
+                    }
+                    Err(ExperimentError::Invalid(_)) => {
+                        reasons.push(InvestigationStop::ComparisonUseUnverified);
+                        None
+                    }
+                    Err(error) => return Err(error),
+                }
+            } else if release_task_text.is_some()
+                && reasons.contains(&InvestigationStop::BaselineFailed)
             {
-                return Ok(reasons);
-            }
-            reasons.push(InvestigationStop::NormalTaskUseUnverified);
+                // A failed control cannot authorize revision. Release its answer only
+                // if the execution still used the exact approved one-record change.
+                match mutation::checkpoint_replacement(
+                    (&mut control, before),
+                    (&mut treatment, after),
+                    &write,
+                )
+                .await
+                {
+                    Ok(replacement) => Some(replacement),
+                    Err(ExperimentError::Invalid(_)) => None,
+                    Err(error) => return Err(error),
+                }
+            } else {
+                None
+            };
+        if reasons.is_empty() {
+            return Ok(reasons);
         }
+        let mut evidence = None;
+        let mut feedback = None;
+        if let (Some(replacement), Some(pointer)) = (replacement, release_task_text) {
+            super::trial::verify_edit(&mut tx, version, id, &replacement).await?;
+            if InvestigationStop::permits_repair_revision(&reasons) {
+                feedback = match recovery::rejected_feedback(
+                    recovery::RecoveryArm {
+                        connection: &mut treatment,
+                        scope: &report.admission.treatment,
+                        verified: after,
+                    },
+                    &report.admission.plan.treatment,
+                    &replacement,
+                    pointer,
+                    &reasons,
+                )
+                .await
+                {
+                    Ok(value) => Some(value),
+                    Err(ExperimentError::Invalid(_)) => None,
+                    Err(error) => return Err(error),
+                };
+            }
+            evidence = match recovery::public_evidence(
+                recovery::RecoveryArm {
+                    connection: &mut control,
+                    scope: &report.admission.control,
+                    verified: before,
+                },
+                recovery::RecoveryArm {
+                    connection: &mut treatment,
+                    scope: &report.admission.treatment,
+                    verified: after,
+                },
+                &write.body,
+                &replacement,
+                pointer,
+            )
+            .await
+            {
+                Ok(value) => Some(value),
+                Err(ExperimentError::Invalid(_)) => None,
+                Err(error) => return Err(error),
+            };
+        }
+        let revisable = feedback.is_some();
         let row = sqlx::query(
-            "UPDATE finding_task_reviews t SET stopped = $3
-             WHERE t.finding_revision = $1 AND t.experiment_id = $2 AND t.stopped IS NULL
-               AND EXISTS(SELECT FROM finding_turns w WHERE w.identity = $1::bigint::text
-                   AND w.purpose = 'verification' AND w.dispatched_at IS NOT NULL
-                   AND w.outcome = 'completed')",
+            "UPDATE finding_experiment_attempts t SET stops = $3, evidence = $4,
+                    repair_feedback = CASE WHEN t.round < 3 THEN $5 END,
+                    verified_arms = $6, revisable = $7 AND t.round < 3
+             WHERE t.finding_revision = $1 AND t.experiment_id = $2 AND t.stops IS NULL
+               AND EXISTS (SELECT FROM reserved_work w JOIN work_receipts r USING (attempt_id)
+                   WHERE w.identity = $2::text AND w.purpose = 'verification'
+                     AND w.round = 1 AND r.dispatched_at IS NOT NULL
+                     AND r.receipt->>'outcome' = 'completed')
+               AND NOT EXISTS (SELECT FROM finding_experiments WHERE experiment_id = $2)",
         )
         .bind(version)
         .bind(id)
         .bind(Json(&reasons))
+        .bind(evidence.as_ref().map(Json))
+        .bind(feedback.as_ref().map(Json))
+        .bind(Json((before, after)))
+        .bind(revisable)
         .execute(&mut *tx)
         .await?;
         if row.rows_affected() != 1 {
@@ -344,27 +424,28 @@ impl ExperimentAdministration {
                 &write,
             )
             .await?;
-            super::trial::verify_edit(&mut tx, version, report.admission.plan.id, &replacement)
-                .await?;
+            let edits =
+                super::trial::verify_edit(&mut tx, version, report.admission.plan.id, &replacement)
+                    .await?;
             if let Some(pointer) = recovery_task_text {
-                published.recovery = Some(
-                    recovery::public_evidence(
-                        recovery::RecoveryArm {
-                            connection: &mut control,
-                            scope: &report.admission.control,
-                            verified: before,
-                        },
-                        recovery::RecoveryArm {
-                            connection: &mut treatment,
-                            scope: &report.admission.treatment,
-                            verified: after,
-                        },
-                        &write.body,
-                        &replacement,
-                        pointer,
-                    )
-                    .await?,
-                );
+                let mut evidence = recovery::public_evidence(
+                    recovery::RecoveryArm {
+                        connection: &mut control,
+                        scope: &report.admission.control,
+                        verified: before,
+                    },
+                    recovery::RecoveryArm {
+                        connection: &mut treatment,
+                        scope: &report.admission.treatment,
+                        verified: after,
+                    },
+                    &write.body,
+                    &replacement,
+                    pointer,
+                )
+                .await?;
+                evidence.edits = edits;
+                published.recovery = Some(evidence);
                 let contract = super::recheck::RecheckContract::seal(
                     &mut treatment,
                     origin_id,

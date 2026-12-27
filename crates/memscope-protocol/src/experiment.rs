@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::check::{CheckExplanation, CheckOutcome, CheckRef};
 use crate::evidence::JournalPosition;
+use crate::investigation::proposal::PatchEdit;
 use crate::observation::TaskOutcome;
 
 /// Which behavior the owner approves this paired experiment to verify.
@@ -103,6 +104,9 @@ pub struct RecoveryEvidence {
     pub original_memory: String,
     /// Body of the same native record in the corrected checkpoint.
     pub replacement_memory: String,
+    /// Literal edits from the exact tested candidate, published with its bodies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<PatchEdit>,
     /// The shared affected task and its recorded answers.
     pub affected: ComparedAnswers,
     /// The shared normal task and its recorded answers.
@@ -146,6 +150,8 @@ pub enum RepairState {
     Committed,
     /// Approved fresh tasks were reserved on the repaired target.
     Rechecking,
+    /// The native edit committed but the fresh recheck could not finish.
+    RecheckUnavailable,
     /// The new state and both fresh tasks passed with complete evidence.
     Verified,
     /// Verification did not establish recovery and preservation.

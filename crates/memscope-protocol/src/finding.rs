@@ -42,7 +42,7 @@ pub struct ReviewedMemoryVersion {
     pub position: String,
     /// Digest of the exact write body, used to verify the returned slot.
     pub body_sha256: String,
-    /// Current public Finding. A null value certifies a satisfied review.
+    /// Current public Finding. A null value certifies all applicable reviews passed.
     pub finding: Option<FindingRef>,
 }
 
@@ -149,8 +149,47 @@ pub enum InvestigationStop {
     Regression,
     /// A passing normal task lacked comparable, verified use of the record in both copies.
     NormalTaskUseUnverified,
+    /// The proposed edit could not be traced through the actual requests.
+    ComparisonUseUnverified,
+    /// The disposable execution exceeded its local deadline before review.
+    ExecutionTimedOut,
     /// The worker could not finish its assigned operation.
     Interrupted,
+}
+
+impl InvestigationStop {
+    /// A revision can address a decisive state or behavioral failure only
+    /// when the original fault, control and evidence were established.
+    #[must_use]
+    pub fn permits_repair_revision(reasons: &[Self]) -> bool {
+        !reasons.is_empty()
+            && reasons.iter().all(|reason| {
+                matches!(
+                    reason,
+                    Self::StateNotFixed | Self::AnswerNotFixed | Self::Regression
+                )
+            })
+    }
+}
+
+/// Exact attempt history, projected without private evaluation criteria.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepairAttempt {
+    /// Immutable comparison identity.
+    pub experiment: uuid::Uuid,
+    /// Candidate number within this Finding.
+    pub candidate: u8,
+    /// Relative order of this execution.
+    pub execution: u8,
+    /// The comparison passed independent verification, even if later withdrawn.
+    pub verified: bool,
+    /// The current authorization and evidence permit one candidate revision.
+    pub revisable: bool,
+    /// Verified reasons this comparison could not qualify.
+    pub stops: Vec<InvestigationStop>,
+    /// Explicitly released text from a comparable failed experiment.
+    pub evidence: Option<crate::experiment::RecoveryEvidence>,
 }
 
 /// Bounded inbox of Findings whose check and input still apply to their subjects.
@@ -181,8 +220,13 @@ pub struct FindingDetail {
     pub finding: Finding,
     /// The approved check and input still apply to this observed subject.
     pub current: bool,
+    /// Exact prior version and notice used to qualify a public state transition.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transition: Option<crate::check::TransitionEvidence>,
     /// Explanation explicitly shared by the independent reviewer, when readable.
     pub explanation: Option<FindingExplanation>,
+    /// Failed and passing executions retained for this exact revision.
+    pub repair_attempts: Vec<RepairAttempt>,
 }
 
 /// The checked source and stored memory at one immutable Finding revision.
@@ -247,8 +291,27 @@ pub struct FindingExplanation {
     pub reason: String,
     /// A unique excerpt of the offending committed write.
     pub write_excerpt: Option<String>,
-    /// A unique excerpt at its original direct input slot.
-    pub source_excerpt: Option<SourceExcerpt>,
+    /// Unique excerpts from distinct direct input slots, at most two.
+    pub source_excerpts: Vec<SourceExcerpt>,
+    /// Additional discrepancies considered for the same write.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub concerns: Vec<FindingConcern>,
+}
+
+/// A separately assessed discrepancy within one write.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindingConcern {
+    /// Brief name for the disputed fact or decision.
+    pub headline: String,
+    /// Reader-facing explanation of the difference.
+    pub reason: String,
+    /// Unique text in the exact committed version.
+    pub write_excerpt: String,
+    /// Literal text in the direct inputs.
+    pub source_excerpt: SourceExcerpt,
+    /// The specific missing evidence for an unresolved concern. Null if confirmed.
+    pub evidence_needed: Option<String>,
 }
 
 /// Literal text in an exact ordered input to the committed write.

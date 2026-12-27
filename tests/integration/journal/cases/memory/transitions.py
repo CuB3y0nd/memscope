@@ -68,7 +68,18 @@ def check_transitions(registration_path: Path) -> None:
     version = captured_version(after["event_id"])
     path = f"memory-versions/{version}"
     assert "previous_version_id" not in request(path, token=READ_TOKEN)
+    original_cut = receipt[0]["position"]
+    lineage_path = f"{path}/lineage"
+    unlinked = request(lineage_path, token=READ_TOKEN)["versions"]
+    assert [node["version_id"] for node in unlinked] == [version]
+    assert unlinked[0]["unverified_predecessor"]
     submit([before])
+    assert (
+        request(f"{lineage_path}?through={original_cut}", token=READ_TOKEN)[
+            "versions"
+        ]
+        == unlinked
+    )
     previous = captured_version(before["event_id"])
     updated = request(path, token=READ_TOKEN)
     assert updated["previous_version_id"] == previous
@@ -134,7 +145,9 @@ def check_transitions(registration_path: Path) -> None:
     intervening_after["payload"]["native_write"]["previous"]["event_id"] = (
         intervening_before["event_id"]
     )
-    submit([intervening_before, intervening_after])
+    before_intervention = submit([intervening_before, intervening_after])[-1][
+        "position"
+    ]
     interleaved_path = (
         f"memory-versions/{captured_version(intervening_after['event_id'])}"
     )
@@ -148,6 +161,37 @@ def check_transitions(registration_path: Path) -> None:
     assert "previous_version_id" not in request(
         interleaved_path, token=READ_TOKEN
     )
+    interrupted = request(f"{interleaved_path}/lineage", token=READ_TOKEN)[
+        "versions"
+    ]
+    assert len(interrupted) == 1 and interrupted[0]["unverified_predecessor"]
+    historical = request(
+        f"{interleaved_path}/lineage?through={before_intervention}",
+        token=READ_TOKEN,
+    )["versions"]
+    assert len(historical) == 2 and not historical[-1]["unverified_predecessor"]
+    # A surviving text match cannot reconnect a native ID across deletion.
+    deleted_before, reinserted = (qualified_write(0), qualified_write(1))
+    for event in (deleted_before, reinserted):
+        event["event_id"] = str(uuid.uuid4())
+        event["payload"]["native_id"] = "deleted-then-reused"
+    reinserted["payload"]["native_write"]["previous"]["event_id"] = (
+        deleted_before["event_id"]
+    )
+    deletion = {
+        "event_id": str(uuid.uuid4()),
+        "operation_id": str(uuid.uuid4()),
+        "payload": {
+            "kind": "mutation",
+            "change": "delete",
+            "native_id": "deleted-then-reused",
+        },
+    }
+    submit([deleted_before, deletion, reinserted])
+    reused = captured_version(reinserted["event_id"])
+    line = request(f"memory-versions/{reused}/lineage", token=READ_TOKEN)
+    assert [capture["version_id"] for capture in line["versions"]] == [reused]
+    assert line["versions"][0]["unverified_predecessor"]
     print(
         "Version transitions passed: scope grants, exact evidence, retries, late resolution, and intervening writes."
     )

@@ -7,6 +7,8 @@ from uuid import uuid4
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import check
 
+from benchmarks.runner.restored.verification import IncompleteCapture
+
 
 def approve_preset(
     binary: Path,
@@ -37,6 +39,8 @@ def approve_preset(
                 else "manual",
                 "initial_evidence": ["stored_memory", "source_message"]
                 if preset == "source_fidelity"
+                else ["stored_memory", "source_message", "previous_memory"]
+                if preset == "state_transition"
                 else [],
             },
             "private": private,
@@ -104,7 +108,7 @@ class VerificationSlot:
             },
         )
         if registration["status"] != "pending":
-            raise ValueError(
+            raise IncompleteCapture(
                 "The observed subject could not enter independent review"
             )
         pending = check(binary, "pending", text(registration["job_id"]))

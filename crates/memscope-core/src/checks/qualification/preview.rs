@@ -65,6 +65,29 @@ impl QualifiedCheck<'_> {
                 };
                 append(subject, "Task outcome", 0, text);
             }
+            Evidence::Transition(change) => {
+                let notice = EventRef {
+                    source_id: change.notice_source.clone(),
+                    event_id: change.notice_event.clone(),
+                };
+                let (role, slot) =
+                    if let (Some(earlier), Some(body)) = (&change.earlier_event, &change.before) {
+                        append(
+                            &EventRef {
+                                source_id: subject.source_id.clone(),
+                                event_id: earlier.clone(),
+                            },
+                            "Previous version",
+                            0,
+                            body,
+                        );
+                        ("Updated memory", 1)
+                    } else {
+                        ("Initial memory", 0)
+                    };
+                append(subject, role, slot, &change.after);
+                append(&notice, "Change notice", slot + 1, &change.notice);
+            }
             Evidence::State(texts) => {
                 if let ObservationEvent::StateObserved {
                     members: Some(members),

@@ -17,9 +17,13 @@ from time import monotonic
 from typing import cast
 from uuid import uuid4
 
-from benchmark_agent.model.client import MODEL_TIMEOUT
 from benchmark_agent.model.inventory import verify_models
-from benchmark_agent.profile import Answer, Embedding
+from benchmark_agent.profile import (
+    ANSWER_TIMEOUT_SECONDS,
+    EMBEDDING_TIMEOUT_SECONDS,
+    Answer,
+    Embedding,
+)
 
 MODEL_SOCKET = "/run/memscope-model.sock"
 CHAT = "/v1/chat/completions"
@@ -27,7 +31,6 @@ EMBED = "/v1/embeddings"
 MAX_REQUEST = 64 * 1024
 MAX_REPLY = 1024 * 1024
 LOCAL_CONNECT_TIMEOUT = 2
-PROVIDER_TIMEOUT = MODEL_TIMEOUT
 
 
 @dataclass(frozen=True)
@@ -268,7 +271,11 @@ class _Gateway(UnixStreamServer):
                     # HTTPConnection may transfer the live socket to a
                     # response reader. Keep it available for local shutdown.
                     self._provider = provider.sock
-                    self._provider.settimeout(PROVIDER_TIMEOUT)
+                    self._provider.settimeout(
+                        EMBEDDING_TIMEOUT_SECONDS
+                        if path == EMBED
+                        else ANSWER_TIMEOUT_SECONDS
+                    )
                 provider.request(
                     "POST", path, body, {"Content-Type": "application/json"}
                 )

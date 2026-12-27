@@ -15,6 +15,7 @@ from transport.http import (
     request,
     submit,
 )
+from transport.mcp import inspect_request, memory_reference, rpc
 
 WRITE = "e7f12320-914a-4fbc-8ffd-1f9dd9eff802"
 POLICY = "Guest packets contain only the public training digest. Draft review notes stay internal."
@@ -39,6 +40,60 @@ def event(session: str, payload: WireObject, **fields: object) -> WireObject:
 def text(value: str) -> WireObject:
     """Represent captured inert text."""
     return {"status": "available", "text": value}
+
+
+def verify_lineage(
+    earlier: WireObject, original: WireObject, revision: WireObject
+) -> None:
+    """Compare the shared read, its historical cut, and a bounded forward walk."""
+    versions = [
+        captured_version(row["event_id"])
+        for row in (earlier, original, revision)
+    ]
+    path = f"memory-versions/{versions[0]}/lineage"
+    http = request(path, token=READ_TOKEN)
+    captures = http["versions"]
+    assert [node["version_id"] for node in captures] == versions
+    assert [node["previous_version_id"] for node in captures] == [
+        None,
+        *versions[:2],
+    ]
+    assert [node["session_id"] for node in captures] == [
+        "policy-intake",
+        "release-review",
+        "rehearsal-notes",
+    ]
+    assert not http["limited"]
+    assert all("text" not in node for node in captures)
+
+    prior_cut = request(
+        f"events/{SOURCE_ID}/{original['event_id']}", token=READ_TOKEN
+    )["position"]
+    assert (
+        request(f"{path}?through={prior_cut}", token=READ_TOKEN)["versions"]
+        == captures[:2]
+    )
+    bounded = request(f"{path}?maximum_hops=1", token=READ_TOKEN)
+    assert bounded["limited"] and bounded["versions"] == captures[:2]
+    request(f"{path}?maximum_hops=9", 400, token=READ_TOKEN)
+    request(path, 401, token=EXECUTION_TOKEN)
+    middle = f"memory-versions/{versions[1]}/lineage"
+    assert request(middle, token=READ_TOKEN) == http
+
+    for native_id in (RECORD, "training-schedule"):
+        result = rpc(
+            "tools/call",
+            inspect_request(
+                memory_reference(SOURCE_ID, native_id, versions[0]),
+                {"kind": "memory_lineage", "through": http["through"]},
+            ),
+        )["result"]["structuredContent"]
+        if native_id == RECORD:
+            assert (
+                result["kind"] == "memory_lineage" and result["lineage"] == http
+            )
+        else:
+            assert result == {"error": "not_found"}
 
 
 def verify(registration_path: Path) -> None:
@@ -119,6 +174,7 @@ def verify(registration_path: Path) -> None:
     assert memory["previous_version_id"] == captured_version(
         original["event_id"]
     )
+    verify_lineage(earlier, original, revision)
     original_version = request(
         f"memory-versions/{memory['previous_version_id']}", token=READ_TOKEN
     )

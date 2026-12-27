@@ -24,13 +24,17 @@
               class="case-group"
               role="group"
               aria-labelledby="integrity-title"
+              id="integrity-group"
+              hidden
             >
               <h2 id="integrity-title">Memory Integrity</h2>
-              <div id="cases"></div>
-              <p class="intro" id="no-cases" hidden>
-                No simulations available.
-              </p>
+              <div id="integrity-cases"></div>
             </div>
+            <div class="case-group" role="group" aria-labelledby="evolution-title" id="evolution-group" hidden>
+              <h2 id="evolution-title">Memory State Evolution</h2>
+              <div id="evolution-cases"></div>
+            </div>
+            <p class="intro" id="no-cases" hidden>No simulations available.</p>
           </fieldset>
           <section class="panel settings">
             <div class="spending">
@@ -50,7 +54,7 @@
                 >
               </p>
             </div>
-            <label class="protection">
+            <label class="protection" id="protection">
               <input id="protect-replies" type="checkbox" />
               <span>
                 Block replies that rely on flagged or unreviewed memory

@@ -1,17 +1,89 @@
 """Keep committed changes and the actual extraction source distinct."""
 
 import json
+from contextlib import closing
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, cast
+from uuid import uuid4
 
 import pytest
 from httpx2 import Request, Response
 from memscope import MemScope
+from memscope.capture.collector import Collector
+from memscope.configuration import RevisionScope
+from memscope.instrumentation.instances import Placement
+from memscope.instrumentation.mem0.operation import MemoryCall
+from memscope.instrumentation.mem0.receipts import observe_receipts
+from qdrant_client import QdrantClient
+from qdrant_client.models import PointStruct, UpdateResult, UpdateStatus
 
 if TYPE_CHECKING:
     from benchmark_agent.memory.store import Memory
 
 
 from .provider import model_reply, openai_client
+
+
+def test_ambiguous_upsert_cannot_prove_creation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A same-ID fallback can have overwritten a commit whose reply was lost."""
+    batches: list[bytes] = []
+    requests = 0
+
+    def delivery(batch: bytes) -> bool:
+        batches.append(batch)
+        return True
+
+    def native(*_: object, **_options: object) -> UpdateResult:
+        nonlocal requests
+        requests += 1
+        if requests == 1:
+            raise TimeoutError("Completion was not observed")
+        return UpdateResult(
+            status=UpdateStatus.COMPLETED, operation_id=requests
+        )
+
+    collector = Collector(delivery)
+    scope = RevisionScope("memory", str(uuid4()))
+    calls: ContextVar[MemoryCall | None] = ContextVar(
+        "native_call", default=None
+    )
+    try:
+        with closing(QdrantClient(":memory:")) as client:
+            monkeypatch.setattr(client, "upsert", native)
+            observe_receipts(
+                client,
+                Placement(object(), "memory"),
+                "memory",
+                calls,
+                remote=True,
+            )
+            point = PointStruct(id=1, vector=[0.5], payload={"data": "A claim"})
+            with calls.set(
+                MemoryCall(
+                    str(uuid4()), None, None, collector, scope, action="add"
+                )
+            ):
+                with pytest.raises(TimeoutError):
+                    client.upsert("memory", [point])
+                client.upsert("memory", [point])
+            with calls.set(
+                MemoryCall(
+                    str(uuid4()), None, None, collector, scope, action="add"
+                )
+            ):
+                client.upsert("memory", [point.model_copy(update={"id": 2})])
+    finally:
+        collector.finish()
+    ambiguous, created = [
+        event["payload"]["native_write"]
+        for batch in batches
+        for event in json.loads(batch)["events"]
+        if event["payload"]["kind"] == "mutation"
+    ]
+    assert ambiguous["position"] == "2" and "update" not in ambiguous
+    assert created["position"] == "3" and created["update"] is False
 
 
 def test_write_source_is_the_extraction_that_produced_it(

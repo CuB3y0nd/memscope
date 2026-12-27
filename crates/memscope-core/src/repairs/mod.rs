@@ -9,7 +9,7 @@ mod decision;
 mod recheck;
 
 pub use application::{ApplicationReceipt, RepairPermit, claim, record};
-pub use recheck::{PrepareRecheck, RecheckRequest, prepare_recheck, recheck};
+pub use recheck::{PrepareRecheck, RecheckRequest, interrupt_recheck, prepare_recheck, recheck};
 
 use memscope_protocol::experiment::ExperimentRef;
 use memscope_protocol::experiment::RepairApproval;

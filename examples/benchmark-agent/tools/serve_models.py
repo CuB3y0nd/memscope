@@ -6,11 +6,11 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from benchmark_agent.profile import MODELS, PROFILE, verify_gguf
+from benchmark_agent.profile import MODELS, PROFILE
 
 
 def main() -> int:
-    """Verify artifacts, then run a foreground router with on-demand loading."""
+    """Serve the declared presets. The caller verifies them before any workload."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--model-dir",
@@ -41,7 +41,8 @@ def main() -> int:
                     raise ValueError(
                         "The model directory must be a single line"
                     )
-                verify_gguf(path, model)
+                if not path.is_file():
+                    raise ValueError(f"Missing GGUF file for {model['name']}")
                 context = model["context_tokens"]
                 if model is PROFILE["embedding"]:
                     # Embed the entire original batch within one microbatch.

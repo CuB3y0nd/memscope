@@ -8,10 +8,27 @@ use memscope_core::experiments::{
 use memscope_protocol::check::{
     ApproveRegisteredCheck, CheckMode, CheckPreset, CheckQuestion, ReferenceSource,
 };
+use memscope_protocol::finding::InvestigationStop as Stop;
 use memscope_protocol::investigation::{InvestigationSettings, InvestigationTrigger};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool};
 use uuid::Uuid;
+
+#[test]
+fn only_isolated_patch_failures_can_start_a_revision() {
+    assert!(Stop::permits_repair_revision(&[
+        Stop::AnswerNotFixed,
+        Stop::Regression
+    ]));
+    assert!(!Stop::permits_repair_revision(&[
+        Stop::BaselineFailed,
+        Stop::AnswerNotFixed
+    ]));
+    assert!(!Stop::permits_repair_revision(&[
+        Stop::NormalTaskUseUnverified
+    ]));
+    assert!(!Stop::permits_repair_revision(&[]));
+}
 
 /// Register the same source names independently in both databases.
 async fn arm(pool: &PgPool, url: &str, digest_byte: &str) -> ArmPlan {

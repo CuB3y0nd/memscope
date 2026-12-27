@@ -57,6 +57,22 @@ The check uses fixed embeddings, and the entity control also supplies a fixed ex
 
 The reference adapter takes the expected manifest digest and workload from a trusted caller. Start with dedicated native stores for the admitted history, authorize the complete files, verify installed model digests, and keep the stores quiescent until capture finishes. The adapter checks the visible SQLite rows, primary memory records, and any entity index against the pinned Mem0 layout both before capture and after restoration. Every entity link must resolve to a live memory in the same admitted user and session. A missing target or a link across sessions rejects the baseline. The scope checks cover readable records. Authorization, including obsolete storage pages, remains the caller's responsibility.
 
+## Verify an overbroad memory update
+
+```sh
+./scripts/check mem0 --state-evolution
+./scripts/check mem0 --state-evolution-live
+```
+
+The storage control checks both native versions, the unchanged baseline,
+and the narrow repair. Another restore starts with a different approved
+rate and verifies that the identical rollback body now preserves that rate.
+It also verifies that the normal Mem0 update read
+can establish an exact predecessor with consecutive Qdrant receipts.
+An intervening metadata-only write leaves that predecessor unresolved.
+The live control additionally runs the affected task and a normal task
+through the pinned local Benchmark Agent and records the model inputs.
+
 ## Qualify retrieval identity across a native lifetime change
 
 ```sh

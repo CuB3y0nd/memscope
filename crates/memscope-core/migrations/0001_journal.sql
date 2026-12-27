@@ -16,6 +16,8 @@ CREATE TABLE journal_sources (
     native_write_lifecycle text,
     authentication_issuer text,
     authentication_method text,
+    trusted_change_subject text CHECK (trusted_change_subject IS NULL OR
+        (kind = 'execution' AND authentication_issuer IS NOT NULL AND authentication_method IS NOT NULL)),
     complete_context_mapping boolean NOT NULL DEFAULT false CHECK (NOT complete_context_mapping OR kind = 'execution'),
     CHECK ((native_write_scope IS NULL AND native_write_lifecycle IS NULL)
         OR (kind = 'backend' AND native_write_scope IS NOT NULL AND native_write_lifecycle IS NOT NULL)),
@@ -128,6 +130,10 @@ CREATE UNIQUE INDEX journal_native_write_positions
         ((observation #>> '{payload,native_write,position}')::numeric)
     )
     WHERE observation #> '{payload,native_write}' IS NOT NULL;
+
+CREATE INDEX journal_native_write_successors
+    ON journal_events (source_id, (observation #>> '{payload,native_write,previous,event_id}'))
+    WHERE observation #> '{payload,native_write,previous}' IS NOT NULL;
 
 CREATE TABLE memory_versions (
     source_id text NOT NULL,
@@ -334,8 +340,48 @@ LEFT JOIN verified_recall_versions resolved ON resolved.retrieval_position = rec
     AND resolved.slot = hit.ordinality - 1
 WHERE recall.observation #>> '{payload,kind}' = 'retrieval';
 
-CREATE VIEW verified_version_transitions AS
-SELECT later.source_id, later.position, earlier.observed_version_id AS previous_version_id
+CREATE VIEW trusted_change_notices AS
+SELECT notice.position, notice.event_id, notice.source_id, notice.run_id, notice.session_id,
+       CASE WHEN notice.observation #>> '{payload,input,status}' = 'available'
+            THEN notice.observation #>> '{payload,input,text}' END AS text
+  FROM journal_sources authority
+  JOIN journal_events notice ON notice.source_id = authority.source_id
+ WHERE authority.kind = 'execution'
+   AND notice.observation #>> '{payload,kind}' = 'task_started'
+   AND notice.observation #>> '{authentication,principal,issuer}' = authority.authentication_issuer
+   AND notice.observation #>> '{authentication,method}' = authority.authentication_method
+   AND notice.observation #>> '{authentication,principal,subject}' = authority.trusted_change_subject;
+
+CREATE VIEW native_version_transition_candidates AS
+SELECT later.source_id, later.position, earlier.observed_version_id AS previous_version_id,
+       earlier.position AS previous_position,
+       LEAST(
+           (SELECT min(intervening.position)
+              FROM journal_events intervening
+             WHERE intervening.source_id = later.source_id
+               AND intervening.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+               AND intervening.observation #> '{payload,native_write}' IS NOT NULL
+               AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+                   > (earlier.observation #>> '{payload,native_write,position}')::numeric
+               AND (intervening.observation #>> '{payload,native_write,position}')::numeric
+                   < (later.observation #>> '{payload,native_write,position}')::numeric),
+           -- Deletions can lack a comparable native receipt. An intervening
+           -- observed deletion makes continuity unsafe to infer.
+           (SELECT min(deletion.position)
+              FROM journal_events deletion
+             WHERE deletion.source_id = later.source_id
+               AND deletion.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
+               AND deletion.observation #>> '{payload,kind}' = 'mutation'
+               AND deletion.observation #>> '{payload,change}' = 'delete'
+               AND (deletion.position BETWEEN LEAST(later.position, earlier.position)
+                       AND GREATEST(later.position, earlier.position)
+                   OR (deletion.producer_id = earlier.producer_id
+                       AND deletion.producer_id = later.producer_id
+                       AND deletion.producer_epoch = earlier.producer_epoch
+                       AND deletion.producer_epoch = later.producer_epoch
+                       AND deletion.producer_sequence > earlier.producer_sequence
+                       AND deletion.producer_sequence < later.producer_sequence)))
+       ) AS blocked_at
   FROM journal_events later
   JOIN journal_events earlier
     ON earlier.source_id = later.source_id
@@ -352,18 +398,69 @@ SELECT later.source_id, later.position, earlier.observed_version_id AS previous_
         OR EXISTS (SELECT 1 FROM retained_version_links link
                     WHERE link.capture_position = earlier.position
                       AND link.consumer_position = later.position AND link.slot = 0))
- WHERE later.observation #> '{payload,native_write,previous}' IS NOT NULL
-   AND NOT EXISTS (
-       SELECT 1
-         FROM journal_events intervening
-        WHERE intervening.source_id = later.source_id
-          AND intervening.observation #>> '{payload,native_id}' = later.observation #>> '{payload,native_id}'
-          AND intervening.observation #> '{payload,native_write}' IS NOT NULL
-          AND (intervening.observation #>> '{payload,native_write,position}')::numeric
-              > (earlier.observation #>> '{payload,native_write,position}')::numeric
-          AND (intervening.observation #>> '{payload,native_write,position}')::numeric
-              < (later.observation #>> '{payload,native_write,position}')::numeric
-   );
+ WHERE later.observation #> '{payload,native_write,previous}' IS NOT NULL;
+
+CREATE VIEW verified_version_transitions AS
+SELECT source_id, position, previous_version_id
+  FROM native_version_transition_candidates WHERE blocked_at IS NULL;
+
+-- A creation requires positive evidence of the native additive operation.
+-- An update without a verified predecessor never qualifies as a creation.
+CREATE VIEW state_transition_evidence AS
+WITH writes AS (
+    SELECT edge.source_id, edge.position, edge.previous_position,
+           edge.previous_version_id, edge.blocked_at, earlier.event_id AS earlier_event
+      FROM native_version_transition_candidates edge
+      JOIN journal_events earlier ON earlier.position = edge.previous_position
+    UNION ALL
+    SELECT created.source_id, created.position, NULL::bigint,
+           NULL::text, NULL::bigint, NULL::text
+      FROM journal_events created
+     WHERE created.observation #>> '{payload,kind}' = 'mutation'
+       AND created.observation #>> '{payload,change}' = 'write'
+       AND created.observation #>> '{payload,native_write,update}' = 'false'
+       AND created.observation #> '{payload,native_write,previous}' IS NULL
+)
+SELECT write.source_id, write.event_id, write.position, edge.previous_position,
+       edge.previous_version_id, edge.blocked_at, edge.earlier_event,
+       notice.source_id AS notice_source, notice.event_id AS notice_event,
+       notice.position AS notice_position, notice.text AS notice
+  FROM writes edge
+  JOIN journal_events write ON write.position = edge.position
+  JOIN trusted_change_notices notice ON notice.run_id = write.run_id
+   AND notice.session_id = write.session_id;
+
+-- Every consumer qualifies the same immutable notice and native relationship.
+-- The authorization evidence excludes ambiguous notices at that knowledge cut.
+CREATE FUNCTION state_change_at(write_source text, write_event text, through_position bigint)
+RETURNS SETOF state_transition_evidence LANGUAGE sql STABLE AS $$
+    SELECT edge.* FROM state_transition_evidence edge
+    WHERE edge.source_id = write_source AND edge.event_id = write_event
+      AND edge.position <= through_position AND edge.notice_position <= through_position
+      AND (edge.previous_position IS NULL OR edge.previous_position <= through_position)
+      AND (edge.blocked_at IS NULL OR edge.blocked_at > through_position)
+      AND NOT EXISTS (
+          SELECT FROM state_transition_evidence other
+          WHERE other.source_id = write_source AND other.event_id = write_event
+            AND other.notice_position <= through_position
+            AND other.notice_position <> edge.notice_position
+      )
+$$;
+
+-- Semantic review and protection require the same complete, bounded operands.
+CREATE FUNCTION reviewable_state_change_at(write_source text, write_event text, through_position bigint)
+RETURNS TABLE (earlier_event text, before_body text, after_body text,
+               notice_source text, notice_event text, notice text)
+LANGUAGE sql STABLE AS $$
+    SELECT change.earlier_event, before.body, after.body,
+           change.notice_source, change.notice_event, change.notice
+      FROM state_change_at(write_source, write_event, through_position) change
+      LEFT JOIN memory_version_content before ON before.position = change.previous_position
+      JOIN memory_version_content after ON after.position = change.position
+     WHERE octet_length(change.notice) BETWEEN 1 AND 4096
+       AND (change.previous_position IS NULL OR before.body IS NOT NULL)
+       AND after.body IS NOT NULL
+$$;
 
 -- This runs only when an owner is explicitly removed, never on ordinary
 -- native deletion. Preserve matches at that cut without resolving late claims

@@ -49,10 +49,18 @@ remain distinct.
 
 For opt-in memory-use protection, the deployment can expose a scoped Unix
 socket to its SDK process. One owner-started worker binds the backend and
-execution sources and an active public continuous source check. It publishes
-a leased index of exact versions with a satisfied result for that check or
-a current public Finding. A Finding takes precedence. Absence leaves the
-version unapproved, including when capture or review is still pending. The
+execution sources. It publishes a leased index of exact native versions.
+Core grants clearance only after qualifying every applicable active public
+continuous integrity and evolution check for that write, with at least one
+passed check. A current public Finding takes precedence. Absence leaves the
+version uncleared, including when applicable evidence or review is pending. The
 SDK validates each recall against the original write digest in process.
 The socket sends snapshots and accepts no application data, read credentials
 or commands.
+
+An evolution check requires the trusted notice from the same authenticated
+task. Explicitly observed native creations and verified updates can pass
+independent review. Updates also require the verified previous version.
+A held request can retain its exact unchecked recall proof within the
+application transport for later matching to a public Finding. The ordinary
+Journal task result records the pause status.

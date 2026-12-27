@@ -719,6 +719,11 @@ test("follows a cross-session memory fault directly from its write", async ({
   await expect(
     detail.getByText(/Draft review notes stay internal/).first(),
   ).toBeVisible();
+  await expect(graph.getByRole("link", { name: "Next version" })).toBeVisible();
+  await graph.getByRole("link", { name: "Next version" }).click();
+  await expect(graph.locator(".lineage-delta ins")).toContainText(
+    "and the draft review notes",
+  );
 });
 
 test("traces an authenticated caller to the original task start", async ({

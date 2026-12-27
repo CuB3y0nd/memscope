@@ -162,9 +162,12 @@ async fn verify(
     if let Some(explanation) = &verified.publication
         && (approved.private
             || result.outcome != CheckOutcome::Violated
-            || !check
-                .write()
-                .is_some_and(|input| publication::matches(explanation, input)))
+            || (!explanation.concerns.is_empty()
+                && !matches!(
+                    approved.registered_question.0,
+                    memscope_protocol::check::CheckQuestion::Preset
+                ))
+            || !check.matches_publication(explanation))
     {
         return Err(CheckError::InvalidJudgment);
     }

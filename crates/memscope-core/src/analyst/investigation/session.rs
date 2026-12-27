@@ -55,6 +55,7 @@ impl Investigation {
             None => None,
         };
         let revision_feedback = self.revision_feedback().await?;
+        let repair_feedback = self.repair_feedback().await?;
         let (available, _) = self.journal.published_results(&self.finding).await?;
         self.comparisons
             .retain(|entry| available.iter().any(|item| item.revision == entry.revision));
@@ -69,6 +70,7 @@ impl Investigation {
             initial_evidence,
             review,
             revision_feedback,
+            repair_feedback,
             comparisons: self.comparisons.clone(),
             comparisons_truncated: self.comparisons_truncated,
             reads_left: self.remaining_reads,

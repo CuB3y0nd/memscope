@@ -142,4 +142,5 @@ class NativeWrite(NativeRevision):
     exact captured predecessor.
     """
 
+    update: NotRequired[bool]
     previous: NotRequired[PreviousWrite]

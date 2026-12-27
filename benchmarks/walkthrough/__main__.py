@@ -14,21 +14,23 @@ from queue import Empty
 from tempfile import mkdtemp
 from threading import Event
 from time import monotonic, sleep
+from urllib.parse import quote
 
-from benchmark_agent.model.client import MODEL_TIMEOUT
+from benchmark_agent.profile import ANSWER_TIMEOUT_SECONDS
 from benchmark_agent.protocol import AnswerLimitExceeded
 from memscope_runner.fields import record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Row, Stopped, failure_cause
 from memscope_runner.workflow.coordinator import monitor
 from memscope_runner.workflow.providers.codex.account import account_environment
+from memscope_runner.workflow.screening import AUTOMATED_MEMORY_CHECKS
 
 from benchmarks.repair.execution import Verification
 from benchmarks.repair.workload import approve_preset
 from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.desk import Desk, serve
-from benchmarks.walkthrough.retry import available_retries
+from benchmarks.walkthrough.retry import VersionFinding
 from benchmarks.walkthrough.traffic import replay_timeout
 
 
@@ -83,11 +85,11 @@ def _replay(owner: Journal, desk: Desk) -> None:
         owner.environment(),
     ) as application:
         workload = desk.directory / "input.json"
-        preparation_deadline = monotonic() + MODEL_TIMEOUT + 90
+        preparation_deadline = monotonic() + ANSWER_TIMEOUT_SECONDS + 90
         while not workload.exists() and application.poll() is None:
             if monotonic() >= preparation_deadline:
                 raise Stopped(
-                    "Application input preparation exceeded its 600-second model boundary."
+                    f"Application input preparation exceeded its {ANSWER_TIMEOUT_SECONDS + 90}-second boundary."
                 )
             sleep(0.2)
         timeout = replay_timeout(workload) if workload.exists() else 1
@@ -120,28 +122,45 @@ def _launch(
     root.mkdir(mode=0o700)
     owner.connect()
     _enable(owner)
+    source = owner.attempt.capture["backend"]["id"]
+    approvals = []
     with owner.owner():
-        approval = approve_preset(
-            WORKER,
-            "source_fidelity",
-            owner.attempt.capture["backend"]["id"],
-            name="Memory Integrity",
-            continuous=True,
-            investigate=not manual_investigation,
-        )
-        dispatch(WORKER, "enroll", approval)
-    save_private(root / "approval.json", approval)
+        for preset, name in AUTOMATED_MEMORY_CHECKS.items():
+            approval = approve_preset(
+                WORKER,
+                preset,
+                source,
+                name=name,
+                continuous=True,
+                investigate=not manual_investigation,
+            )
+            dispatch(WORKER, "enroll", approval)
+            approvals.append(approval)
+    save_private(root / "approvals.json", {"checks": approvals})
     finished = Event()
     cancel = Event()
+
+    def publish_finding(finding: Row) -> None:
+        subject = record(finding["subject"])
+        source, event = (
+            quote(text(subject[field]), safe="")
+            for field in ("source_id", "event_id")
+        )
+        if exact := VersionFinding.for_write(
+            finding, owner.api(f"events/{source}/{event}")
+        ):
+            desk.publish_finding(exact)
+
     with ThreadPoolExecutor(max_workers=1) as pool:
         background = pool.submit(
             monitor,
             owner,
             root,
-            approval,
+            approvals,
             finished,
             cancel,
             wait_for_preparation=manual_investigation,
+            on_publication=publish_finding if desk.protect_replies else None,
         )
         try:
             _replay(owner, desk)
@@ -154,7 +173,7 @@ def _launch(
     def publish(finding: Row, repair: Path) -> None:
         if desk.protect_replies:
             reference = (text(finding["id"]), text(finding["revision"]))
-            desk.register_retries(available_retries(root, {reference: repair}))
+            desk.publish_verified_repair(reference, repair)
 
     Verification(deployment, owner, root).run(
         candidates,
@@ -217,7 +236,7 @@ def _walk(root: Path) -> None:
             else:
                 message = "Stopped without retrying. Check Workbench activity and the private failure log."
             desk.finish("interrupted")
-            desk.finish_review()
+            desk.finish_review(interrupted=True)
             print(message, flush=True)
         while True:
             _retry(desk, deployment, wait=True)

@@ -59,12 +59,16 @@ export function MemoryChange({
   before,
   after,
   labels = ["Original memory", "Replacement memory"],
+  edits,
 }: {
   before: string;
   after: string;
   labels?: [string, string];
+  edits?: readonly { before: string; after: string }[];
 }) {
-  const { prefix, removed, added, suffix } = replacementSpan(before, after);
+  const spans = exactSpans(before, after, edits ?? []) ?? [
+    replacementSpan(before, after),
+  ];
   return (
     <div className="memory-change" aria-label="Memory text comparison">
       <div className="memory-change-before">
@@ -72,9 +76,13 @@ export function MemoryChange({
           <span aria-hidden="true">−</span> {labels[0]}
         </p>
         <p>
-          {prefix}
-          {removed && <del>{removed}</del>}
-          {suffix}
+          {spans.map(({ prefix, removed, suffix }, index) => (
+            <span key={index}>
+              {prefix}
+              {removed && <del>{removed}</del>}
+              {suffix}
+            </span>
+          ))}
         </p>
       </div>
       <div className="memory-change-after">
@@ -82,11 +90,49 @@ export function MemoryChange({
           <span aria-hidden="true">+</span> {labels[1]}
         </p>
         <p>
-          {prefix}
-          {added && <ins>{added}</ins>}
-          {suffix}
+          {spans.map(({ prefix, added, suffix }, index) => (
+            <span key={index}>
+              {prefix}
+              {added && <ins>{added}</ins>}
+              {suffix}
+            </span>
+          ))}
         </p>
       </div>
     </div>
   );
+}
+
+function exactSpans(
+  before: string,
+  after: string,
+  edits: readonly { before: string; after: string }[],
+) {
+  if (!edits.length) return null;
+  const located = edits.map((edit) => ({
+    ...edit,
+    start: before.indexOf(edit.before),
+  }));
+  located.sort((a, b) => a.start - b.start);
+  const spans = [];
+  let end = 0;
+  for (const edit of located) {
+    if (edit.start < end || edit.start !== before.lastIndexOf(edit.before))
+      return null;
+    spans.push({
+      prefix: before.slice(end, edit.start),
+      removed: edit.before,
+      added: edit.after,
+      suffix: "",
+    });
+    end = edit.start + edit.before.length;
+  }
+  const last = spans.at(-1);
+  if (!last) return null;
+  last.suffix = before.slice(end);
+  return spans
+    .map(({ prefix, added, suffix }) => prefix + added + suffix)
+    .join("") === after
+    ? spans
+    : null;
 }

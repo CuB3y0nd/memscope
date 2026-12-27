@@ -20,6 +20,12 @@ export const repairStages: Record<RepairApproval["state"], RepairStage> = {
   },
   committed: { label: "Applied, awaiting recheck", group: "open" },
   rechecking: { label: "Checking the repair", group: "open" },
+  recheck_unavailable: {
+    label: "Recheck incomplete",
+    group: "attention",
+    message:
+      "The edit was written. Keep the target stopped until its behavior can be verified.",
+  },
   verified: { label: "Repair verified", group: "verified" },
   expired: { label: "Approval expired", group: "attention" },
   stale: {

@@ -15,13 +15,14 @@ from transport.http import (
     WireObject,
     request,
 )
+from transport.investigation import investigation
 
 from cases.analyst.investigation import inspect_write
 from cases.workbench.usage import verify_dispatch, verify_usage
 
-CLAIM = "The user booked a train ticket."
+CLAIM = "The user booked a train ticket and received a seat assignment."
 SIBLING = "The user is considering the train."
-DENIAL = "I have not booked anything."
+DENIAL = "I have not booked anything. I asked for a window seat."
 
 
 def record_extraction(
@@ -125,10 +126,10 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
     assert pending["requests"] == [
         {"kind": "entails", "premises": premises, "claim": CLAIM}
     ]
-    publication = {
+    publication: WireObject = {
         "reason": "The memory turns a possible trip into a confirmed booking.",
         "write_excerpt": "booked a train ticket",
-        "source_excerpt": {"slot": 4, "text": DENIAL},
+        "source_excerpts": [{"slot": 4, "text": DENIAL}],
     }
     verification = {
         "request_sha256": pending["request_sha256"],
@@ -162,7 +163,7 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
         body=verification
         | {
             "publication": publication
-            | {"source_excerpt": {"slot": 3, "text": DENIAL}}
+            | {"source_excerpts": [{"slot": 3, "text": DENIAL}]}
         },
     )
     request(
@@ -180,10 +181,9 @@ def verify_pair(job: str, other: str, premises: list[str]) -> WireObject:
         | {
             "publication": publication
             | {
-                "source_excerpt": {
-                    "slot": 4,
-                    "text": "Have you booked a ticket?",
-                }
+                "source_excerpts": [
+                    {"slot": 4, "text": "Have you booked a ticket?"}
+                ]
             }
         },
     )
@@ -291,20 +291,39 @@ def replace_question(
             "criterion": criterion,
         }
     ]
-    checked = check(
-        "verify",
-        {
-            "request_sha256": pending["request_sha256"],
-            "decisions": [
-                {
-                    "holds": False,
-                    "witnesses": [],
-                    "basis": "A possibility was stored as a booking.",
-                }
-            ],
-        },
-        job_id=job,
-    )
+    publication: WireObject = {
+        "reason": "A possibility was stored as a booking.",
+        "write_excerpt": "booked a train ticket",
+        "source_excerpts": [{"slot": 4, "text": "I have not booked anything."}],
+        "concerns": [
+            {
+                "headline": "Seat assignment unconfirmed",
+                "reason": "The user requested a seat, but its assignment was not confirmed.",
+                "write_excerpt": "received a seat assignment",
+                "source_excerpt": {
+                    "slot": 4,
+                    "text": "asked for a window seat",
+                },
+                "evidence_needed": "An assignment confirmation",
+            }
+        ],
+    }
+    decision = {
+        "request_sha256": pending["request_sha256"],
+        "decisions": [
+            {
+                "holds": False,
+                "witnesses": [],
+                "basis": "The user denied having made a booking.",
+            }
+        ],
+        "publication": publication,
+    }
+    request(f"checks/reviews/{job}", 400, token=READ_TOKEN, body=decision)
+    primary = {
+        key: value for key, value in publication.items() if key != "concerns"
+    }
+    checked = check("verify", decision | {"publication": primary}, job_id=job)
     assert checked["check"] == revised and checked["outcome"] == "violated"
     request("checks/approvals/revoke", token=READ_TOKEN, body=revised)
     request(
@@ -312,6 +331,128 @@ def replace_question(
         404,
         token=READ_TOKEN,
         body={"request_sha256": pending["request_sha256"], "decisions": []},
+    )
+    compound = request(
+        "checks/approvals",
+        201,
+        token=READ_TOKEN,
+        body=settings
+        | {
+            "name": "All travel details",
+            "request_id": identity(),
+            "mode": "selected",
+            "investigation": investigation,
+        },
+    )
+    run = request(
+        "checks", 202, token=READ_TOKEN, body=run_body(compound, subject)
+    )
+    job = run["job_id"]
+    decision["request_sha256"] = check("pending", job)["request_sha256"]
+    concern = publication["concerns"][0]
+    request(
+        f"checks/reviews/{job}",
+        400,
+        token=READ_TOKEN,
+        body=decision
+        | {
+            "publication": publication
+            | {
+                "concerns": [
+                    concern
+                    | {
+                        "source_excerpt": {
+                            "slot": 4,
+                            "text": "Have you booked a ticket?",
+                        },
+                    }
+                ]
+            }
+        },
+    )
+    checked = check(
+        "verify",
+        decision,
+        job_id=job,
+    )
+    assert checked["check"] == compound and checked["outcome"] == "violated"
+    finding = next(
+        item
+        for item in request("findings", token=READ_TOKEN)["findings"]
+        if item["check_id"] == checked["check_id"]
+    )
+    verify_compound_proposal(finding, publication)
+    request("checks/approvals/revoke", token=READ_TOKEN, body=compound)
+
+
+def verify_compound_proposal(
+    finding: WireObject, publication: WireObject
+) -> None:
+    """Require verifiable edits in MCP and read back exactly one combined proposal."""
+    path = f"findings/{finding['id']}/{finding['revision']}"
+    assert request(path, token=READ_TOKEN)["explanation"] == publication
+    request(path + "/investigation", token=READ_TOKEN, body={})
+    with investigation(finding) as peer:
+        context = peer.call("investigation_context")
+        assert "An assignment confirmation" in context["review"]["text"]
+        source = peer.call(
+            "read_linked_evidence",
+            {
+                "kind": "source_message",
+                "question": "What did the user report?",
+            },
+        )["passage"]
+        proposal = {
+            "hypothesis": "The extraction overstated the user's progress.",
+            "prediction": "The answer will distinguish a request from completion.",
+            "affected_task": "What are the booking and seating statuses?",
+            "normal_task": "Which way were they considering travelling?",
+            "citations": [
+                context["initial_evidence"][0]["passage"]["citation"],
+                source["citation"],
+            ],
+        }
+        primary = {
+            "before": "booked a train ticket",
+            "after": "did not book a train ticket",
+            "concerns": [0],
+        }
+        secondary = {
+            "before": "received a seat assignment",
+            "after": "asked for a window seat",
+            "concerns": [1],
+        }
+        peer.call(
+            "submit_hypothesis",
+            proposal | {"replacement": DENIAL},
+            error="invalid_evidence_request",
+        )
+        peer.call(
+            "submit_hypothesis",
+            proposal
+            | {
+                "edits": [
+                    primary,
+                    secondary
+                    | {
+                        "before": "train ticket and received a seat assignment",
+                        "concerns": [0, 1],
+                    },
+                ]
+            },
+            error="conflict",
+        )
+        assert peer.call(
+            "submit_hypothesis", proposal | {"edits": [secondary, primary]}
+        ) == {"status": "recorded"}
+    saved = request(path + "/proposal", token=READ_TOKEN)
+    assert (
+        saved["replacement"]
+        == "The user did not book a train ticket and asked for a window seat."
+    )
+    assert saved["edits"] == [secondary, primary]
+    print(
+        "Compound Finding verified exact citation and one non-overlapping MCP proposal."
     )
 
 

@@ -161,12 +161,24 @@ def test_protection_checks_planned_slots_before_starting_the_turn(
             if case in {"later_version", "mixed"}
             else "memory_review_unavailable"
         )
-        assert result == {
-            "held": {
-                "status": expected,
-                "findings": [finding] if case in {"match", "mixed"} else [],
-            }
+        held: dict[str, object] = {
+            "status": expected,
+            "findings": [finding] if case in {"match", "mixed"} else [],
         }
+        if expected == "memory_review_waiting" or case == "expired":
+            held["unreviewed"] = [
+                {
+                    "source_id": "backend",
+                    "native_id": seed["results"][0]["id"],
+                    "revision": {
+                        "native_scope": "protected",
+                        "scope_lifecycle": "first",
+                        "position": "1" if case == "expired" else "2",
+                    },
+                    "body_sha256": sha256(body.encode()).hexdigest(),
+                }
+            ]
+        assert result == {"held": held}
         assert {
             "kind": "task_result",
             "outcome": "completed",

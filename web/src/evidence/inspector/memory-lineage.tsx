@@ -3,7 +3,12 @@ import { FileText, GitCommitHorizontal, GitFork, Layers2 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { readJournal } from "../../journal/client";
 import type { Event } from "../../journal/evidence/event";
-import { version, type Version } from "../../journal/evidence/memory";
+import {
+  version,
+  versionLineage,
+  type LineageCapture,
+  type Version,
+} from "../../journal/evidence/memory";
 import {
   capturedEvent,
   capturedMemory,
@@ -72,39 +77,39 @@ export function WriteLineage({
   );
 }
 
-function EarlierRevision({
-  memory,
+function LinkedRevision({
+  capture,
   title,
-  from,
+  anchor,
 }: {
-  memory: Version;
+  capture: LineageCapture;
   title: string;
-  from?: string | undefined;
+  anchor: string;
 }) {
-  const capture = useObservation(memory.source_id, memory.captured_by);
-  const session = capture.data?.observation.session_id;
   return (
     <li
       className="lineage-node revision-step"
-      data-node={memory.version_id}
+      data-node={capture.version_id}
       data-kind="revision"
-      data-from-revision={from}
+      data-from-revision={
+        capture.previous_version_id === anchor
+          ? "selected"
+          : capture.previous_version_id
+      }
     >
       <GitCommitHorizontal size={16} aria-hidden="true" />
-      <div>
-        <div className="revision-meta">
-          <EvidenceLink reference={capturedMemory(memory.version_id)}>
-            {title}
-          </EvidenceLink>
-          {session && <span title={session}>{session}</span>}
-          {capture.data && (
-            <ReceiptTime value={capture.data.received_at} compact />
-          )}
-        </div>
-        {memory.text !== null && (
-          <p className="line-clamp-2 wrap-anywhere">{memory.text}</p>
+      <div className="revision-meta">
+        <EvidenceLink reference={capturedMemory(capture.version_id)}>
+          {title}
+        </EvidenceLink>
+        {capture.session_id && (
+          <span title={capture.session_id}>{capture.session_id}</span>
         )}
+        <ReceiptTime value={capture.received_at} compact />
       </div>
+      {capture.unverified_predecessor && (
+        <p className="lineage-node-note">Earlier link could not be verified.</p>
+      )}
     </li>
   );
 }
@@ -120,11 +125,7 @@ export function MemoryLineage({
   findings?: ReactNode;
 }) {
   const comparison = useRef<HTMLDivElement>(null);
-  const {
-    source_id: source,
-    captured_by: captureId,
-    previous_version_id: prior,
-  } = memory;
+  const { source_id: source, captured_by: captureId } = memory;
   const capture = useObservation(source, captureId, !write);
   const capturedBy = write ?? capture.data;
   const extractionId = capturedBy?.operation_event_id;
@@ -142,8 +143,22 @@ export function MemoryLineage({
   const related =
     writes?.writes.filter((item) => item.version_id !== memory.version_id) ??
     [];
+  const lineage = useQuery({
+    queryKey: ["memory-lineage", memory.version_id],
+    queryFn: ({ signal }) =>
+      readJournal(
+        `memory-versions/${encodeURIComponent(memory.version_id)}/lineage`,
+        versionLineage,
+        signal,
+      ),
+  });
+  const captures = lineage.data?.versions ?? [];
+  const selectedIndex = captures.findIndex(
+    (capture) => capture.version_id === memory.version_id,
+  );
+  const selected = captures[selectedIndex];
+  const prior = selected?.previous_version_id ?? undefined;
   const previous = useVersion(prior);
-  const earlier = useVersion(previous.data?.previous_version_id);
   const predecessorText = previous.data?.text;
   const recordedCapture = capturedBy?.observation;
   const wordingChange =
@@ -160,31 +175,18 @@ export function MemoryLineage({
           aria-label="Verified version history"
           role="list"
         >
-          {earlier.isSuccess && (
-            <EarlierRevision memory={earlier.data} title="Earlier version" />
-          )}
-          {previous.isSuccess && (
-            <EarlierRevision
-              memory={previous.data}
-              title="Previous version"
-              from={earlier.data?.version_id}
+          {captures.slice(0, Math.max(0, selectedIndex)).map((capture) => (
+            <LinkedRevision
+              key={capture.version_id}
+              capture={capture}
+              title={
+                capture.version_id === prior
+                  ? "Previous version"
+                  : "Earlier version"
+              }
+              anchor={memory.version_id}
             />
-          )}
-          {prior && previous.isError && (
-            <li
-              className="lineage-node revision-step"
-              data-node={prior}
-              data-kind="revision"
-            >
-              <GitCommitHorizontal size={16} aria-hidden="true" />
-              <div>
-                <EvidenceLink reference={capturedMemory(prior)}>
-                  Previous version
-                </EvidenceLink>
-                <ReadError error={previous.error} />
-              </div>
-            </li>
-          )}
+          ))}
           {extractionId && (
             <li
               className="lineage-node revision-extraction"
@@ -239,6 +241,12 @@ export function MemoryLineage({
               )}
             </div>
             {findings}
+            {selected?.unverified_predecessor && (
+              <p className="lineage-node-note">
+                Earlier link could not be verified.
+              </p>
+            )}
+            {previous.isError && <ReadError error={previous.error} />}
             {wordingChange && <MemoryDelta {...wordingChange} />}
             {wordingChange && (
               <button
@@ -283,7 +291,24 @@ export function MemoryLineage({
               ))}
             </li>
           )}
+          {selectedIndex >= 0 &&
+            captures
+              .slice(selectedIndex + 1)
+              .map((capture, index) => (
+                <LinkedRevision
+                  key={capture.version_id}
+                  capture={capture}
+                  title={index === 0 ? "Next version" : "Later version"}
+                  anchor={memory.version_id}
+                />
+              ))}
         </ol>
+        {lineage.isError && <ReadError error={lineage.error} />}
+        {lineage.data?.limited && (
+          <p className="lineage-node-note">
+            Open an outer version to continue along the chain.
+          </p>
+        )}
         <RecordedUses id={memory.version_id} />
         <RecordState version={memory} compact={Boolean(write)} />
       </LineageNavigator>

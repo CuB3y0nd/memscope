@@ -248,7 +248,7 @@ retains its missing arm and inconclusive decision. Publish after both arms
 have finished if the comparison should include both. Run a fresh comparison
 for additional results. Held evaluation stays in its owner-only workflow.
 
-Open the Finding and choose **View comparison** to inspect the required and
+Open the Finding and read **Repair Experiment** to inspect the required and
 independent outcomes, fixed check positions, and capture gaps. Check
 identifiers belong to their arm Journals. The Workbench displays the approved
 summary through the origin session. Read access to an origin Finding carries
@@ -342,7 +342,7 @@ an offer. A trusted owner registers one stopped, isolated deployment against
 that comparison, native scope and baseline. Registration carries an identity
 and a display label. It conveys no authority to write.
 
-On an explicitly enabled Workbench, **Approve and apply** grants one
+On an explicitly enabled Workbench, **Apply** grants one
 ten-minute opportunity to claim that replacement. **Decline** closes the
 offer without granting a write. The first decision is final. A repeated click
 cannot renew an approval. The general HTTP bearer and both MCP transports

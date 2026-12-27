@@ -36,7 +36,21 @@ pub(super) enum Request {
         binding: Box<BindArm>,
     },
     /// Report failing obligations on the origin without publishing either arm.
-    ReportStops(Uuid),
+    ReportStops {
+        /// Admitted experiment identity.
+        id: Uuid,
+        /// Owner-approved task field for comparable failed answers.
+        release_task_text: Option<String>,
+    },
+    /// Retain a known local stop before independent verification was dispatched.
+    StopExecution {
+        /// Exact public Finding.
+        finding: FindingRef,
+        /// Admitted experiment that stopped.
+        id: Uuid,
+        /// The qualified local reason.
+        reason: memscope_core::experiments::LocalExecutionStop,
+    },
     /// Read the retained plan and checks.
     Read(Uuid),
     /// Make exactly the approved evidence visible.
@@ -91,9 +105,19 @@ impl Request {
                 ..
             } => to_value(arms().await?.admit(*plan).await?)?,
             Self::Bind { id, binding } => to_value(arms().await?.bind(id, *binding).await?)?,
-            Self::ReportStops(id) => {
-                serde_json::json!({"reasons":arms().await?.report_stops(&origin()?, id).await?})
+            Self::ReportStops {
+                id,
+                release_task_text,
+            } => {
+                serde_json::json!({"reasons":arms().await?.report_stops(&origin()?, id, release_task_text.as_deref()).await?})
             }
+            Self::StopExecution {
+                finding,
+                id,
+                reason,
+            } => serde_json::json!({
+                "retry": memscope_core::experiments::stop_execution(database, &finding, id, reason).await?
+            }),
             Self::Read(id) => to_value(ExperimentAdministration::read(database, id).await?)?,
             Self::Publish {
                 id,

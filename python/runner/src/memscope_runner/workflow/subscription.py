@@ -167,7 +167,7 @@ def turn(
             if reply.get("status") == "interrupted":
                 final["outcome"] = "cancelled"
                 raise Stopped(
-                    "The Kimi turn reached its deadline. It may have consumed account allowance. Check the receipt in Settings before resuming."
+                    "The Kimi turn reached its deadline. It may have consumed account allowance. See Overview → Usage for recorded usage."
                 )
             reply = kimi.result(reply, model=profile.model, review=review)
             if investigation:
@@ -199,7 +199,7 @@ def turn(
         )
         if reply.get("status", "completed") != "completed":
             raise Stopped(
-                "The provider turn did not complete. Check its usage receipt."
+                "The provider turn did not complete. See Overview → Usage for recorded usage."
             )
         if investigation:
             result = {
@@ -216,11 +216,11 @@ def turn(
     except subprocess.TimeoutExpired as error:
         final["outcome"] = "cancelled"
         raise Stopped(
-            f"The {provider} request reached its {seconds}-second deadline. It may have consumed account allowance. Check the receipt in Settings before resuming."
+            f"The {provider} request reached its {seconds}-second deadline. It may have consumed account allowance. See Overview → Usage for recorded usage."
         ) from error
     except (ValueError, OSError, KeyError) as error:
         raise Stopped(
-            f"{provider} did not return a usable response with complete usage. Check account access and Settings → Models and Budget before resuming."
+            f"{provider} did not return a usable response with complete usage. See Overview → Usage for recorded usage and Settings → Models and Budget for dispatch status."
         ) from error
     finally:
         final["elapsed_ms"] = str(round((monotonic() - start) * 1000))

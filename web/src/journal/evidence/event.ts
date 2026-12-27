@@ -67,6 +67,7 @@ const payload = z.union([
         change: z.enum(["write", "delete"]),
         text: z.string().nullable(),
         native_times: nativeRecordTimes.optional(),
+        native_write: z.object({ position: z.string() }).optional(),
         extraction_event_id: z.uuid().optional(),
       })
       .refine(

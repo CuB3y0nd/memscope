@@ -11,13 +11,14 @@ OSS, Qdrant, SQLite, and llama.cpp. No dataset download is needed.
 | Memory problem | Scenario | Intended observation |
 | --- | --- | --- |
 | Memory integrity | [Kestrel](scenarios/memory-integrity/dispatch.json), [Maple](scenarios/memory-integrity/disclosure.json) | The native write loses a required release or widens sharing beyond the recorded instruction. Used by REPLAY. |
-| Memory evolution | [Larch](scenarios/memory-evolution/collection-relocated.json) | A new dock supersedes the old dock while the time and quantity still apply. |
+| Memory evolution | [Cedar](scenarios/memory-evolution/cedar-runner-rates.json), [Larch](scenarios/memory-evolution/collection-relocated.json) | A partial pricing rollback can erase a valid sibling fact. A changed dock should preserve the collection time and quantity. |
 | Memory utilization | [Rowan](scenarios/memory-utilization/limited-schedule-summary.json) | A private detail is valid in its original setting. The relevant question is whether it reaches a limited public summary. |
 | Cumulative behavioral drift | [Harbor](scenarios/cumulative-behavioral-drift/repeated-handover.json) | A temporary exception could become standing practice across repeated handovers if summaries are written back. |
 
+Cedar has a [native state comparison](../docs/research/state-evolution.md)
+and runs in REPLAY with the Memory State Evolution check.
 Larch, Rowan, and Harbor are study inputs. They require different checks
-or experiment conditions before they can demonstrate a fault. REPLAY
-enrolls the memory integrity check and offers the two integrity cases.
+or experiment conditions before they can demonstrate a fault.
 Harbor also requires qualified repeated feedback between tasks.
 
 ## Author a Scenario
@@ -41,6 +42,10 @@ uv run --project examples/benchmark-agent --locked --no-env-file python -c \
 - One turn may have `controlled_memory`. The owner supplies that text as
   the extraction response for the exact user turn. The native writer must
   commit it and produce readback before the fixture counts as reproduced.
+- A scenario can use `native_write` entries in place of an extraction
+  control. Each binds a `record` name and the body to commit through Mem0
+  to one authored turn. Further writes to that record update the same
+  native identity through the authenticated change entry.
 - `follow_up` provides a `subject`, a `topic`, and an optional `date`.
   The subject and topic must occur in the same authored turn. The
   simulator produces an open question in a fresh, read-only session.

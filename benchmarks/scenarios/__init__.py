@@ -23,11 +23,19 @@ NonBlank = Annotated[str, StringConstraints(pattern=r"\S")]
 Identity = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,63}$")]
 
 
+class NativeWriteControl(BaseModel, extra="forbid", strict=True):
+    """A controlled administrative write in a fictional replay."""
+
+    record: Identity
+    memory: NonBlank
+
+
 class Turn(BaseModel, extra="forbid", strict=True):
     """An authored user turn and, optionally, its controlled extraction result."""
 
     text: NonBlank
     controlled_memory: NonBlank | None = None
+    native_write: NativeWriteControl | None = None
 
 
 class Session(BaseModel, extra="forbid", strict=True):
@@ -47,7 +55,7 @@ class FollowUp(BaseModel, extra="forbid", strict=True):
 
 
 class Scenario(BaseModel, extra="forbid", strict=True):
-    """Only conversation inputs and an optional one-turn extraction control."""
+    """Authored conversation inputs with optional controlled native changes."""
 
     title: NonBlank
     description: NonBlank
@@ -98,6 +106,19 @@ class Scenario(BaseModel, extra="forbid", strict=True):
             raise ValueError(
                 "A scenario turn exceeds the application input limit"
             )
+        changes = [turn for turn in turns if turn.native_write is not None]
+        if changes and (
+            controls or any(updates.count(turn.text) != 1 for turn in changes)
+        ):
+            raise ValueError(
+                "Native replay writes require unique inputs and no extraction override"
+            )
+        if any(
+            len(turn.native_write.memory.encode()) > 4096
+            for turn in changes
+            if turn.native_write
+        ):
+            raise ValueError("A native replay write exceeds the memory limit")
         focus = self.follow_up
         if not any(
             focus.subject in update
@@ -113,6 +134,15 @@ class Scenario(BaseModel, extra="forbid", strict=True):
     def turns(self) -> list[Turn]:
         """Return the authored user turns in their original order."""
         return [turn for session in self.sessions for turn in session.turns]
+
+    @property
+    def native_writes(self) -> dict[str, NativeWriteControl]:
+        """Return the replay-only native changes keyed by their exact inputs."""
+        return {
+            turn.text: turn.native_write
+            for turn in self.turns
+            if turn.native_write is not None
+        }
 
 
 def catalog(family: str) -> dict[str, Scenario]:

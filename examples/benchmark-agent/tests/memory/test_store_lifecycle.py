@@ -6,7 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 from benchmark_agent.memory.store import connect_store, open_store
-from benchmark_agent.model.client import MODEL_TIMEOUT
+from benchmark_agent.profile import (
+    ANSWER_TIMEOUT_SECONDS,
+    EMBEDDING_TIMEOUT_SECONDS,
+)
 from qdrant_client import QdrantClient
 from qdrant_client.models import CollectionsResponse
 
@@ -94,6 +97,6 @@ def test_native_model_clients_share_the_cold_start_timeout(
 
     assert connected is store
     assert store.llm.client.max_retries == 0
-    assert store.llm.client.timeout == MODEL_TIMEOUT
+    assert store.llm.client.timeout == ANSWER_TIMEOUT_SECONDS
     assert store.embedding_model.client.max_retries == 0
-    assert store.embedding_model.client.timeout == MODEL_TIMEOUT
+    assert store.embedding_model.client.timeout == EMBEDDING_TIMEOUT_SECONDS

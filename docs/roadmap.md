@@ -39,8 +39,12 @@ behavior that a candidate change might damage. The evolution, context-use
 and feedback trials have separate evidence limits.
 
 The [local scenario catalog](../benchmarks/README.md#scenario-files) covers
-the four input families. REPLAY ships the two integrity scenarios.
-The remaining families need qualified checks and observed outcomes.
+the four input families. REPLAY offers two integrity scenarios and Cedar
+for state evolution. The [Cedar control](research/state-evolution.md)
+qualifies direct predecessor capture and repairs on independent native
+copies with live local answers. The evolution release gate requires
+production-path lead time and independent repair verification on
+additional histories.
 
 ## Sequence
 

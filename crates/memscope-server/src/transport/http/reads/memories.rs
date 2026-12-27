@@ -6,9 +6,9 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::evidence::MemoryUsePage;
-use memscope_core::memory::{ObservedHead, ObservedVersion};
+use memscope_core::memory::{ObservedHead, ObservedVersion, VersionLineage};
 use memscope_core::{Error, Journal};
-use memscope_protocol::evidence::{MemorySearch, MemorySearchResults};
+use memscope_protocol::evidence::{JournalPosition, MemorySearch, MemorySearchResults};
 use serde::Deserialize;
 
 use super::{ApiError, Bearer};
@@ -22,6 +22,7 @@ pub(super) fn routes() -> Router<Journal> {
         )
         .route("/memory-versions/{version_id}", get(version))
         .route("/memory-versions/{version_id}/head", get(observed_head))
+        .route("/memory-versions/{version_id}/lineage", get(lineage))
         .route("/memory-versions/{version_id}/uses", get(memory_use_page))
 }
 
@@ -47,6 +48,33 @@ async fn version(
     Path(id): Path<String>,
 ) -> Result<Json<ObservedVersion>, ApiError> {
     Ok(Json(journal.version(bearer.token(), &id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LineageOptions {
+    through: Option<JournalPosition>,
+    maximum_hops: Option<u8>,
+}
+
+async fn lineage(
+    State(journal): State<Journal>,
+    bearer: Bearer,
+    Path(id): Path<String>,
+    options: Result<Query<LineageOptions>, QueryRejection>,
+) -> Result<Json<VersionLineage>, ApiError> {
+    let Query(options) = options.map_err(|_| Error::InvalidEvidenceRequest)?;
+    Ok(Json(
+        journal
+            .version_lineage(
+                bearer.token(),
+                &id,
+                None,
+                options.through,
+                options.maximum_hops,
+            )
+            .await?,
+    ))
 }
 
 /// Report what the Journal can establish about the native record's current state.
