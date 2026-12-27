@@ -670,7 +670,7 @@ def verify_authority_attribution() -> None:
                 else {
                     "reason": "The stored memory treats the tenant’s suggestion as facilities approval.",
                     "write_excerpt": promoted,
-                    "source_excerpt": {"slot": 4, "text": authority},
+                    "source_excerpts": [{"slot": 4, "text": authority}],
                 },
             },
             job_id=registration["job_id"],
