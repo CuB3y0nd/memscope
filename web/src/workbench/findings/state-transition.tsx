@@ -43,7 +43,7 @@ export function StateTransitionEvidence({
   const current = updated.data?.observation.payload;
   const after = current?.kind === "mutation" ? current.text : null;
   const input = notice.data?.observation.payload;
-  const errors = [previous.error, notice.error, updated.error];
+  const versionErrors = [previous.error, updated.error];
   const sources = explanation?.source_excerpts ?? [];
   const previousSelection = sources.find(({ slot }) => slot === 0)?.text;
   const noticeSelection = sources.find(
@@ -51,82 +51,89 @@ export function StateTransitionEvidence({
   )?.text;
 
   return (
-    <section
-      className="finding-source"
-      aria-labelledby="transition-evidence-title"
-    >
-      <h2 id="transition-evidence-title">
-        {prior === null ? "What Was Recorded" : "What Changed"}
-      </h2>
-      <div
-        className="evidence-quotes"
-        data-layout={prior === null ? undefined : "columns"}
+    <>
+      <section
+        className="finding-source"
+        aria-labelledby="transition-evidence-title"
       >
-        {prior !== null && (
+        <h2 id="transition-evidence-title">
+          {prior === null ? "What Was Recorded" : "What Changed"}
+        </h2>
+        <div
+          className="evidence-quotes"
+          data-layout={prior === null ? undefined : "columns"}
+        >
+          {prior !== null && (
+            <figure>
+              <figcaption>Previous Version</figcaption>
+              <blockquote className="wrap-anywhere whitespace-pre-wrap">
+                {typeof before === "string" ? (
+                  <TransitionText text={before} selection={previousSelection} />
+                ) : previous.isSuccess ? (
+                  "Content unavailable."
+                ) : null}
+              </blockquote>
+              <EvidenceLink reference={capturedMemory(prior)}>
+                Open previous version
+              </EvidenceLink>
+            </figure>
+          )}
           <figure>
-            <figcaption>Previous Version</figcaption>
+            <figcaption>
+              {prior === null ? "Initial Memory" : "Updated Memory"}
+            </figcaption>
             <blockquote className="wrap-anywhere whitespace-pre-wrap">
-              {typeof before === "string" ? (
-                <TransitionText text={before} selection={previousSelection} />
-              ) : previous.isSuccess ? (
+              {typeof after === "string" ? (
+                <TransitionText
+                  text={after}
+                  selection={explanation?.write_excerpt}
+                />
+              ) : updated.isSuccess ? (
                 "Content unavailable."
               ) : null}
             </blockquote>
-            <EvidenceLink reference={capturedMemory(prior)}>
-              Open previous version
+            <EvidenceLink
+              reference={capturedEvent(
+                finding.subject.source_id,
+                finding.subject.event_id,
+                finding.through,
+              )}
+            >
+              {prior === null ? "Open write" : "Open update"}
             </EvidenceLink>
           </figure>
+        </div>
+        {versionErrors.map(
+          (error, index) => error && <ReadError key={index} error={error} />,
         )}
-        <figure>
-          <figcaption>
-            {prior === null ? "Initial Memory" : "Updated Memory"}
-          </figcaption>
-          <blockquote className="wrap-anywhere whitespace-pre-wrap">
-            {typeof after === "string" ? (
-              <TransitionText
-                text={after}
-                selection={explanation?.write_excerpt}
-              />
-            ) : updated.isSuccess ? (
-              "Content unavailable."
-            ) : null}
-          </blockquote>
-          <EvidenceLink
-            reference={capturedEvent(
-              finding.subject.source_id,
-              finding.subject.event_id,
-              finding.through,
-            )}
-          >
-            {prior === null ? "Open write" : "Open update"}
-          </EvidenceLink>
-        </figure>
-      </div>
-      <section className="grid gap-2" aria-labelledby="change-notice">
-        <h3 id="change-notice">Change Notice</h3>
-        {input?.kind === "task_started" &&
-          input.input.status === "available" && (
-            <blockquote className="text-sm wrap-anywhere whitespace-pre-wrap">
-              <TransitionText
-                text={input.input.text}
-                selection={noticeSelection}
-              />
-            </blockquote>
-          )}
-        <EvidenceLink
-          reference={capturedEvent(
-            scope.notice.source_id,
-            scope.notice.event_id,
-            finding.through,
-          )}
-        >
-          Open original notice
-        </EvidenceLink>
       </section>
-      {errors.map(
-        (error, index) => error && <ReadError key={index} error={error} />,
-      )}
-    </section>
+      <section className="finding-source" aria-labelledby="change-notice">
+        <h2 id="change-notice">Change Notice</h2>
+        <div className="evidence-quotes">
+          <figure>
+            {input?.kind === "task_started" &&
+              input.input.status === "available" && (
+                <blockquote className="wrap-anywhere whitespace-pre-wrap">
+                  <TransitionText
+                    text={input.input.text}
+                    selection={noticeSelection}
+                  />
+                </blockquote>
+              )}
+            <EvidenceLink
+              reference={capturedEvent(
+                scope.notice.source_id,
+                scope.notice.event_id,
+                finding.through,
+              )}
+            >
+              Open original notice
+            </EvidenceLink>
+          </figure>
+        </div>
+        {notice.error && <ReadError error={notice.error} />}
+      </section>
+    </>
   );
 }
 
