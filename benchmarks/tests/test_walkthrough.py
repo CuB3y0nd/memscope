@@ -27,6 +27,7 @@ from benchmarks.runner.model_recording import record_model_calls
 from benchmarks.runner.restored.responses import LIVE_TASK_SECONDS
 from benchmarks.scenarios import FAMILIES, Scenario, catalog
 from benchmarks.scenarios.simulation import _questions, simulate
+from benchmarks.walkthrough import __main__ as walkthrough
 from benchmarks.walkthrough import traffic as walkthrough_traffic
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
 from benchmarks.walkthrough.retry import (
@@ -34,6 +35,58 @@ from benchmarks.walkthrough.retry import (
     available_retries,
     held_questions,
 )
+
+
+@pytest.mark.parametrize(
+    ("codex", "kimi", "credit_limit", "call_limit", "model", "efforts"),
+    [
+        (True, False, "5", 0, "gpt-6.1-terra", ("medium", "medium")),
+        (False, True, "0", 24, "kimi-code/kimi-for-coding", ("high", "low")),
+        (True, True, "5", 24, "gpt-6.1-terra", ("medium", "medium")),
+    ],
+)
+def test_walkthrough_defaults_follow_connected_providers(
+    monkeypatch: pytest.MonkeyPatch,
+    codex: bool,
+    kimi: bool,
+    credit_limit: str,
+    call_limit: int,
+    model: str,
+    efforts: tuple[str, str],
+) -> None:
+    """Provision budgets only for available providers and keep operator edits."""
+    monkeypatch.delenv("MEMSCOPE_ANALYST_IMAGE", raising=False)
+    monkeypatch.delenv("MEMSCOPE_KIMI_IMAGE", raising=False)
+    if codex:
+        monkeypatch.setenv("MEMSCOPE_ANALYST_IMAGE", "codex-image")
+    if kimi:
+        monkeypatch.setenv("MEMSCOPE_KIMI_IMAGE", "kimi-image")
+    budget: dict[str, object] = {
+        "revision": "1",
+        "allow_credits": False,
+        "analyst": {"model": "gpt-6.1-terra", "reasoning": "medium"},
+        "reviewer": {"model": "gpt-6.1-terra", "reasoning": "medium"},
+    }
+    owner = Mock()
+    owner.api.return_value = {"budget": budget.copy()}
+
+    walkthrough._enable(owner)
+
+    owner.api.assert_called_with(
+        "operations/budget",
+        {
+            **budget,
+            "credit_limit": credit_limit,
+            "allow_credits": codex,
+            "unpriced_call_limit": call_limit,
+            "analyst": {"model": model, "reasoning": efforts[0]},
+            "reviewer": {"model": model, "reasoning": efforts[1]},
+        },
+    )
+    owner.reset_mock()
+    owner.api.return_value = {"budget": {**budget, "revision": "2"}}
+    walkthrough._enable(owner)
+    owner.api.assert_called_once_with("operations")
 
 
 def test_simulator_cannot_add_an_invented_price_as_a_new_user_fact() -> None:
