@@ -8,7 +8,8 @@ import {
 import { lazy, Suspense, useRef } from "react";
 import { useReviewQueue } from "../checks/pending/queue";
 import { ReviewLink } from "../checks/pending/link";
-import { findingHeadline, groupedReview } from "../evidence/finding-title";
+import { FindingConcernTag } from "../evidence/finding-concern-tag";
+import { findingHeadline } from "../evidence/finding-title";
 import { useFindingEvidence } from "./findings/use-evidence";
 import { readJournal } from "../journal/client";
 import { findingDetail } from "../journal/evidence/finding";
@@ -107,17 +108,14 @@ export function Workbench({
       ? review.data?.conversation
       : undefined;
   let title = traces ? "Traces" : inbox ? "Findings" : "Overview";
+  let concernCount = 0;
   if (finding) {
     const publication = detail.data?.explanation;
+    concernCount = (publication?.concerns?.length ?? 0) + 1;
     title = detail.isSuccess
       ? findingHeadline(
           detail.data.finding.subject_kind,
-          publication
-            ? groupedReview(
-                publication.reason,
-                publication.concerns?.length ?? 0,
-              )
-            : null,
+          publication?.reason ?? null,
         )
       : "Finding";
   }
@@ -130,9 +128,12 @@ export function Workbench({
               Back to findings
             </Link>
           )}
-          <h1 id="workbench-title" ref={heading} tabIndex={-1}>
-            {title}
-          </h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h1 id="workbench-title" ref={heading} tabIndex={-1}>
+              {title}
+            </h1>
+            <FindingConcernTag count={concernCount} />
+          </div>
         </div>
         {traces && (
           <nav className="trace-destinations" aria-label="Trace views">

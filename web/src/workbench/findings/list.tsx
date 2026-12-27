@@ -8,7 +8,8 @@ import { findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
 import { subjectKey, useFindingInbox } from "../../evidence/finding-inbox";
 import { statusGroups, useFindingStages } from "./status";
-import { findingHeadline } from "../../evidence/finding-title";
+import { FindingConcernTag } from "../../evidence/finding-concern-tag";
+import { findingHeadline, findingLabel } from "../../evidence/finding-title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
@@ -157,7 +158,7 @@ export function FindingList({
                     )}
                     {group.map(({ item, stage }) => {
                       const finding = findingPath(item);
-                      const title = findingHeadline(
+                      const { title, concerns } = findingLabel(
                         item.subject_kind,
                         item.summary,
                       );
@@ -171,9 +172,12 @@ export function FindingList({
                             >
                               {title}
                             </Link>
-                            <span className="finding-type record-preview">
-                              {item.check_name}
-                            </span>
+                            <div className="finding-type flex min-w-0 items-center gap-x-2 gap-y-1 flex-wrap">
+                              <span className="record-preview">
+                                {item.check_name}
+                              </span>
+                              <FindingConcernTag count={concerns} />
+                            </div>
                           </td>
                           <td className="finding-status">
                             {item.has_comparison ? (

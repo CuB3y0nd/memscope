@@ -16,7 +16,10 @@ import type { RunEvidence } from "../src/journal/evidence/run";
 import type { OverviewData } from "../src/journal/overview";
 import type { Operations } from "../src/journal/operations";
 import { taskInputPreview } from "../src/evidence/task-input.ts";
-import { groupedReview } from "../src/evidence/finding-title.ts";
+import {
+  findingHeadline,
+  groupedReview,
+} from "../src/evidence/finding-title.ts";
 import { prepareRecordedCheck } from "./checks.ts";
 import { sources, reference, versionsFrom, type Playback } from "./playback.ts";
 import type {
@@ -497,31 +500,35 @@ export function journal(
       const day = url.searchParams.get("day");
       const zone = url.searchParams.get("zone");
       return {
-        checks: results.flatMap((check) =>
-          check.outcome !== "not_applicable" &&
-          day === daily(zone, Date.parse(check.checked_at))
-            ? [
-                {
-                  id: check.check_id,
-                  name: check.check_name,
-                  subject_kind: "mutation",
-                  preview:
-                    findings
-                      .find(({ entry }) => entry.check_id === check.check_id)
-                      ?.entry.summary?.split("\n")[0] ??
-                    (
-                      events.find(
-                        ({ observation }) =>
-                          observation.event_id === check.subject.event_id,
-                      )?.observation.payload as { text?: string } | undefined
-                    )?.text ??
-                    null,
-                  checked_at: check.checked_at,
-                  outcome: check.outcome,
-                },
-              ]
-            : [],
-        ),
+        checks: results.flatMap((check) => {
+          if (
+            check.outcome === "not_applicable" ||
+            day !== daily(zone, Date.parse(check.checked_at))
+          )
+            return [];
+          const finding = findings.find(
+            ({ entry }) => entry.check_id === check.check_id,
+          )?.entry;
+          const payload = events.find(
+            ({ source_id, observation }) =>
+              source_id === check.subject.source_id &&
+              observation.event_id === check.subject.event_id,
+          )?.observation.payload;
+          return [
+            {
+              id: check.check_id,
+              name: check.check_name,
+              subject_kind: "mutation",
+              preview: finding?.summary
+                ? findingHeadline(finding.subject_kind, finding.summary)
+                : payload?.kind === "mutation"
+                  ? payload.text
+                  : null,
+              checked_at: check.checked_at,
+              outcome: check.outcome,
+            },
+          ];
+        }),
         next: null,
       };
     }

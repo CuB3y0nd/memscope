@@ -251,11 +251,28 @@ test.describe("frontend demo", () => {
           .getByRole("navigation", { name: "Workbench", exact: true })
           .getByRole("link", { name: "Findings", exact: true })
           .click();
-        await workbench
-          .getByRole("link", {
-            name: /^2 concerns · Collection changed (?:to|into) a display$/,
-          })
-          .click();
+        const groupedFinding = workbench.getByRole("link", {
+          name: /^Collection changed (?:to|into) a display$/,
+        });
+        const groupedRow = workbench
+          .getByRole("row")
+          .filter({ has: groupedFinding });
+        const singleRow = workbench.getByRole("row").filter({ has: finding });
+        await expect(
+          groupedRow.getByText("2 concerns", { exact: true }),
+        ).toBeVisible();
+        await expect(singleRow.locator(".finding-concern-tag")).toHaveCount(0);
+        await groupedFinding.click();
+        const heading = workbench.locator(".workbench-header");
+        await expect(
+          heading.getByRole("heading", {
+            level: 1,
+            name: /^Collection changed (?:to|into) a display$/,
+          }),
+        ).toBeVisible();
+        await expect(
+          heading.getByText("2 concerns", { exact: true }),
+        ).toBeVisible();
         const comparison = workbench.getByRole("article", {
           name: "Verified memory replacement",
         });
