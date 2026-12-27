@@ -86,9 +86,13 @@ async fn admit(request: Request, database: &str, provider: &str) -> Result<Turn,
     })
 }
 
-/// Keep the configured Kimi aliases available when Codex is absent.
+/// Advertise models only for providers configured by the local launcher.
 pub(super) async fn refresh(database: &str) -> Result<Value, Failure> {
-    let mut models = kimi::catalog();
+    let mut models = if env::var_os("MEMSCOPE_KIMI_IMAGE").is_some() {
+        kimi::catalog()
+    } else {
+        Vec::new()
+    };
     if env::var_os("MEMSCOPE_ANALYST_IMAGE").is_some()
         && let Ok(codex) = codex::catalog().await
     {

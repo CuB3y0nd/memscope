@@ -112,7 +112,7 @@ Mem0, and local inference through llama.cpp.
   pnpm, and uv. Use the [pinned development tools](CONTRIBUTING.md#contribute-to-memscope).
 - Install `llama-server` from llama.cpp and place the three pinned GGUF
   files in `~/.local/share/llama.cpp/models/`. [Model downloads](examples/benchmark-agent/README.md#before-you-begin)
-- Install Kimi Code CLI and run `kimi login`. Codex CLI with a ChatGPT login is optional if you also want Codex profiles. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
+- Sign in to Codex CLI with ChatGPT or sign in to Kimi Code CLI with `kimi login`. Either account is sufficient. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
 
 #### Start a Conversation
 
@@ -124,11 +124,12 @@ the REPLAY link, the Workbench link, and a temporary access token.
 ```
 
 1. Open **Workbench** and sign in with the printed token. Under **Settings →
-   Models and Budget**, choose the Analyst model, including **Kimi K3.1 Pro**, and
-   its reasoning effort independently of the Reviewer.
+   Models and Budget**, choose the model and reasoning effort independently
+   for the Analyst and Reviewer.
 2. Open **REPLAY**, choose a conversation, and select **Start simulation**.
    This authorizes online review of selected evidence using the saved profiles.
-   The demo starts with **5 estimated Credits** and **24 unpriced Kimi calls**.
+   The demo starts with **5 estimated Credits** for Codex or **24 unpriced
+   calls** for Kimi, depending on the connected accounts.
    A request already in progress can exceed its boundary.
 3. Follow the conversation in **REPLAY** and open **Traces** in Workbench.
    If a **Finding** appears, open it to review the evidence and any proposed
