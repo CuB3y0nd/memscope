@@ -52,7 +52,7 @@ const archive = z.object({
     z.object({
       at: z.number(),
       analyst: z.boolean(),
-      recheck: z.boolean(),
+      recheck: z.uuid().nullable(),
       tokens: z.tuple([z.int(), z.int(), z.int()]).nullable(),
       elapsed: z.int(),
       credits: z.string().nullable(),
@@ -77,13 +77,15 @@ const archive = z.object({
         .optional(),
     }),
   ),
-  retry: z.object({
-    id: z.string(),
-    html: z.string(),
-    events: z.array(retainedEvent),
-    readyMs: z.int().nonnegative(),
-    elapsedMs: z.int().nonnegative(),
-  }),
+  retry: z
+    .object({
+      id: z.string(),
+      html: z.string(),
+      events: z.array(retainedEvent),
+      readyMs: z.int().nonnegative(),
+      elapsedMs: z.int().nonnegative(),
+    })
+    .nullable(),
 });
 
 /** An archived Finding and the timestamps of its investigation receipts. */

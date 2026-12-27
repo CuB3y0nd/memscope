@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Event } from "../src/journal/evidence/event";
-import type { RepairApproval } from "../src/journal/evidence/experiment";
+import type {
+  ExperimentReport,
+  RepairApproval,
+} from "../src/journal/evidence/experiment";
 import type { FindingDetail } from "../src/journal/evidence/finding";
 import type { Version } from "../src/journal/evidence/memory";
 import type { RecordedFinding, ReplayCase } from "./scenarios.ts";
@@ -86,10 +89,11 @@ export function createPlayback(scenario: ReplayCase) {
     return playedAtAnchor + (now - anchor) * rate;
   }
 
-  const targetId = randomUUID();
+  const id = randomUUID();
   const due = clock(scenario);
   const records = scenario.findings.map((finding) => ({
     ...finding,
+    targetId: randomUUID(),
     at: due(finding.entry.id),
     readyAt: due(finding.entry.id + "/comparison"),
     proposalAt: due(finding.entry.id + "/proposal"),
@@ -101,19 +105,31 @@ export function createPlayback(scenario: ReplayCase) {
   let retriedAt: number | undefined;
   const finalTurn = scenario.turns.at(-1);
   const endAt = finalTurn ? due(finalTurn.result) : 0;
-  const retryOrigin = scenario.retry.events.find(
+  const recordedRetry = scenario.retry;
+  const repeated = scenario.turns.find(
+    ({ hold }) => hold?.canRetry && hold.id === recordedRetry?.id,
+  );
+  const retryFinding = records.find(
+    ({ entry, recheck }) =>
+      recheck?.state === "verified" &&
+      repeated?.hold?.findings.includes(entry.id),
+  );
+  const retryOrigin = recordedRetry?.events.find(
     ({ observation }) => observation.payload.kind === "task_started",
   );
-  if (!retryOrigin) throw new Error("The retry recording has no task start");
-  const retryStartedAt = timestamp(retryOrigin.received_at);
-  const retryEvents = scenario.retry.events.map((event) => ({
-    event,
-    at:
-      scenario.retry.readyMs +
-      Math.max(0, timestamp(event.received_at) - retryStartedAt),
-  }));
+  if (recordedRetry && !retryOrigin)
+    throw new Error("The retry recording has no task start");
+  const retryStartedAt = retryOrigin ? timestamp(retryOrigin.received_at) : 0;
+  const retryEvents = recordedRetry
+    ? recordedRetry.events.map((event) => ({
+        event,
+        at:
+          recordedRetry.readyMs +
+          Math.max(0, timestamp(event.received_at) - retryStartedAt),
+      }))
+    : [];
   const retryEnd = Math.max(
-    scenario.retry.elapsedMs,
+    recordedRetry?.elapsedMs ?? 0,
     ...retryEvents.map(({ at }) => at),
   );
 
@@ -160,9 +176,8 @@ export function createPlayback(scenario: ReplayCase) {
     const played: Turn[] = [];
     const retryComplete =
       retriedAt !== undefined && elapsed >= retriedAt + retryEnd;
-    const verified = records.some(
-      (finding) => approval(finding, elapsed)?.state === "verified",
-    );
+    const verified =
+      retryFinding && approval(retryFinding, elapsed)?.state === "verified";
     for (const { prompt, html, input, result, hold } of scenario.turns) {
       if (elapsed < due(input)) break;
       played.push({ role: "user", text: prompt });
@@ -192,17 +207,14 @@ export function createPlayback(scenario: ReplayCase) {
         ...(retry ? { retry } : {}),
       });
     }
-    const repeated = scenario.turns.find(
-      ({ hold }) => hold?.id === scenario.retry.id,
-    );
-    if (retriedAt !== undefined && repeated)
+    if (retriedAt !== undefined && repeated && recordedRetry)
       played.push(
-        { role: "user", text: repeated.prompt, retry_of: scenario.retry.id },
+        { role: "user", text: repeated.prompt, retry_of: recordedRetry.id },
         {
           role: "retry_reply",
-          id: scenario.retry.id,
+          id: recordedRetry.id,
           state: retryComplete ? "complete" : "running",
-          html: scenario.retry.html,
+          html: recordedRetry.html,
         },
       );
     return {
@@ -213,24 +225,31 @@ export function createPlayback(scenario: ReplayCase) {
           ? "running"
           : "complete",
       turns: played,
-      review_finished:
-        verified ||
-        records.every(
-          ({ entry, recheck }) =>
-            !recheck || decisions.get(entry.id)?.value === "decline",
-        ),
+      review_finished: records.every((finding) => {
+        if (elapsed < finding.readyAt) return false;
+        const state = approval(finding, elapsed)?.state;
+        return (
+          !finding.recheck ||
+          decisions.get(finding.entry.id)?.value === "decline" ||
+          state === "verified" ||
+          state === "failed"
+        );
+      }),
     };
   }
 
   return {
     scenario,
-    targetId,
+    id,
     records,
     due,
     approval,
     progress,
     status,
     elapsed,
+    get rate() {
+      return rate;
+    },
     setRate(next: PlaybackRate) {
       const now = performance.now();
       playedAtAnchor = elapsed(now);
@@ -253,22 +272,37 @@ export function createPlayback(scenario: ReplayCase) {
       return scenario.checks.filter(({ check_id }) => elapsed >= due(check_id));
     },
     usage(elapsed: number) {
-      const rechecked = records.some(
-        (finding) => approval(finding, elapsed)?.state === "verified",
+      const rechecked = new Set(
+        records.flatMap((finding) => {
+          const state = approval(finding, elapsed)?.state;
+          return state === "verified" || state === "failed"
+            ? [finding.entry.id]
+            : [];
+        }),
       );
       return scenario.usage.filter(({ recheck }, index) =>
-        recheck ? rechecked : elapsed >= due("usage/" + String(index)),
+        recheck
+          ? rechecked.has(recheck)
+          : elapsed >= due("usage/" + String(index)),
       );
     },
     declined(finding: RecordedFinding) {
       return decisions.get(finding.entry.id)?.value === "decline";
     },
-    decide(referenceId: string, value: Decision["value"], elapsed: number) {
+    decide(
+      reference: ExperimentReport["reference"],
+      targetId: string,
+      value: Decision["value"],
+      elapsed: number,
+    ) {
       const finding = records.find(
-        ({ comparison }) => comparison?.reference.id === referenceId,
+        ({ comparison }) =>
+          comparison?.reference.id === reference.id &&
+          comparison.reference.revision === reference.revision,
       );
       if (
         !finding?.recheck ||
+        finding.targetId !== targetId ||
         !finding.repairTiming ||
         elapsed < finding.readyAt ||
         decisions.has(finding.entry.id)
@@ -283,12 +317,11 @@ export function createPlayback(scenario: ReplayCase) {
     },
     retry(id: string, elapsed: number) {
       if (
-        scenario.retry.id !== id ||
+        recordedRetry?.id !== id ||
         elapsed < endAt ||
         retriedAt !== undefined ||
-        !records.some(
-          (finding) => approval(finding, elapsed)?.state === "verified",
-        )
+        !retryFinding ||
+        approval(retryFinding, elapsed)?.state !== "verified"
       )
         return false;
       retriedAt = elapsed;

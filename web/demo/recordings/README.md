@@ -12,12 +12,14 @@ checks, comparisons, and repair receipts.
 | Cedar    | 2026-12-26 |
 
 Conversation output matches the application transcript and Journal. Each
-comparison and any subsequent recheck come from the same run. Kestrel
-includes passed comparisons for the dispatch hold and Birch collection.
-The dispatch repair was applied, rechecked, and retried in that run. At 1×,
+comparison and subsequent recheck come from the same run. REPLAY and
+Workbench follow the same clock, including when the speed changes. At 1×,
 the playback follows the recorded timing. Apply and Retry start their
 recorded stages when clicked. The full runner makes those calls when
 someone runs `./scripts/demo` instead.
+
+Kestrel records an application and recheck for each of its two tested
+changes. The Workbench opens each comparison and repair independently.
 
 To update a clip, use `benchmarks.walkthrough.export_preview` with the
 scenario key, a completed local run directory, and the destination JSON.

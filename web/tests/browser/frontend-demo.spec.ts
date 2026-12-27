@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import kestrel from "../../demo/recordings/kestrel.json" with { type: "json" };
+import { replayCases } from "../../demo/scenarios.ts";
 
 const baseUrl = process.env["MEMSCOPE_PREVIEW_URL"];
+const kestrel = replayCases.dispatch;
 
 test.describe("frontend demo", () => {
   test.describe.configure({ mode: "serial", timeout: 340_000 });
@@ -33,7 +34,18 @@ test.describe("frontend demo", () => {
     const firstPrompt = page.locator("#log .operator").first();
     await expect(firstPrompt).toBeVisible();
     const prompt = await firstPrompt.innerText();
-    for (const rate of ["1.5", "2", "2.5"]) {
+    const [workbench] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.getByRole("link", { name: "Workbench ↗" }).click(),
+    ]);
+    await workbench.goto(base + "/traces?trace=tasks");
+    const visibleSpeed = workbench.getByLabel("Playback speed");
+    await expect(visibleSpeed).toHaveText("Playback 1×");
+    const task = workbench.getByRole("listitem").filter({
+      has: workbench.getByRole("link", { name: prompt, exact: true }),
+    });
+    await expect(task.getByText("No recorded result")).toBeVisible();
+    for (const rate of ["1.5", "2", "1", "2.5"]) {
       const changed = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/demo/speed",
         { timeout: 5000 },
@@ -43,22 +55,16 @@ test.describe("frontend demo", () => {
       await expect(speed).toBeEnabled();
       const state = await request.get(base + "/status");
       expect(await state.json()).toMatchObject({ rate: Number(rate) });
+      await expect(visibleSpeed).toHaveText(`Playback ${rate}×`);
     }
     await page.reload();
     await expect(speed).toHaveValue("2.5");
     await expect(firstPrompt).toHaveText(prompt);
 
-    const [workbench] = await Promise.all([
-      page.waitForEvent("popup"),
-      page.getByRole("link", { name: "Workbench ↗" }).click(),
-    ]);
-    await workbench.goto(base + "/traces?trace=tasks");
-    await expect(
-      workbench.getByRole("link", { name: prompt, exact: true }),
-    ).toBeVisible();
     await expect(page.locator("#log .markdown").first()).toBeVisible({
       timeout: 25_000,
     });
+    await expect(task.getByText("completed", { exact: true })).toBeVisible();
     const [first] = kestrel.turns;
     if (!first) throw new Error("Missing Kestrel conversation");
     const receipt = (position: string) => {
@@ -99,7 +105,7 @@ test.describe("frontend demo", () => {
   ];
 
   for (const scenario of cases) {
-    test(`${scenario.title} goes from finding to verified repair and retry`, async ({
+    test(`${scenario.title} plays recorded repairs and available retries`, async ({
       page,
       request,
       context,
@@ -163,37 +169,48 @@ test.describe("frontend demo", () => {
       });
       await expect(apply).toBeEnabled({ timeout: 90_000 });
       await apply.click();
+      const failedDispatch =
+        scenario.title === "Kestrel" &&
+        kestrel.findings.find(({ entry }) =>
+          entry.summary?.startsWith(scenario.finding + "\n"),
+        )?.recheck?.state === "failed";
       await expect(
         workbench
           .getByRole("region", { name: "Repair application" })
-          .getByText("Repair verified", { exact: true }),
+          .getByText(
+            failedDispatch ? "Repair could not be verified" : "Repair verified",
+            {
+              exact: true,
+            },
+          ),
       ).toBeVisible({ timeout: 45_000 });
-      await page
-        .getByRole("button", { name: "Retry question" })
-        .click({ timeout: 20_000 });
-      await expect(
-        page.getByText(scenario.question, { exact: true }),
-      ).toHaveCount(2);
-      await expect(page.getByText("Retried", { exact: true })).toBeVisible({
-        timeout: 15_000,
-      });
-      await expect(
-        page
-          .locator('#log li[id^="retry-"] .markdown')
-          .getByText(scenario.reply, { exact: true }),
-      ).toBeVisible();
-      await workbench.goto(base + "/traces?trace=tasks");
-      const tasks = workbench.getByRole("region", { name: "Recorded tasks" });
-      const retry = tasks
-        .getByRole("link", { name: scenario.question, exact: true })
-        .and(workbench.locator('a[href*="source=retry_"]'));
-      await retry.click();
-      const inspector = workbench.getByRole("complementary", {
-        name: "Evidence Inspector",
-      });
-      await expect(
-        inspector.getByText(/[1-9] linked to model input/).first(),
-      ).toBeVisible();
+      const retryButton = page.getByRole("button", { name: "Retry question" });
+      if (scenario.title === "Kestrel" && !kestrel.retry) {
+        await expect(retryButton).toHaveCount(0);
+      } else {
+        await retryButton.click({ timeout: 20_000 });
+        await expect(
+          page.getByText(scenario.question, { exact: true }),
+        ).toHaveCount(2);
+        await expect(page.getByText("Retried", { exact: true })).toBeVisible({
+          timeout: 15_000,
+        });
+        await expect(
+          page.locator('#log li[id^="retry-"] .markdown'),
+        ).toContainText(scenario.reply);
+        await workbench.goto(base + "/traces?trace=tasks");
+        const tasks = workbench.getByRole("region", { name: "Recorded tasks" });
+        const retry = tasks
+          .getByRole("link", { name: scenario.question, exact: true })
+          .and(workbench.locator('a[href*="source=retry_"]'));
+        await retry.click();
+        const inspector = workbench.getByRole("complementary", {
+          name: "Evidence Inspector",
+        });
+        await expect(
+          inspector.getByText(/[1-9] linked to model input/).first(),
+        ).toBeVisible();
+      }
       await workbench.goto(base + "/workbench");
       const outcome = workbench.getByRole("region", {
         name: "Outcome",
@@ -225,14 +242,18 @@ test.describe("frontend demo", () => {
         workbench.getByRole("region", { name: "Finding summary" }),
       ).toBeVisible();
       if (scenario.title === "Kestrel") {
+        await expect(
+          workbench.getByRole("heading", {
+            name: "Other Findings on This Write",
+          }),
+        ).toHaveCount(0);
         await workbench
           .getByRole("navigation", { name: "Workbench", exact: true })
           .getByRole("link", { name: "Findings", exact: true })
           .click();
         await workbench
           .getByRole("link", {
-            name: "Collection changed into a display",
-            exact: true,
+            name: /^Collection changed (?:to|into) a display$/,
           })
           .click();
         const comparison = workbench.getByRole("article", {
@@ -254,8 +275,20 @@ test.describe("frontend demo", () => {
             .getByRole("region", { name: "Normal task" })
             .getByText("Passed", { exact: true }),
         ).toHaveCount(2);
+        const collectionApply = comparison.getByRole("button", {
+          name: "Apply",
+          exact: true,
+        });
+        await collectionApply.click();
         await expect(
-          comparison.getByRole("button", { name: "Apply" }),
+          comparison
+            .getByRole("region", { name: "Repair application" })
+            .getByText("Repair verified", { exact: true }),
+        ).toBeVisible({ timeout: 60_000 });
+        await expect(
+          workbench.getByRole("heading", {
+            name: "Other Findings on This Write",
+          }),
         ).toHaveCount(0);
       }
       await page

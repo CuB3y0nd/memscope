@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
+import { journal } from "../../demo/journal.ts";
 import { createPlayback } from "../../demo/playback.ts";
 import { replayCases } from "../../demo/scenarios.ts";
+import { findingInbox } from "../../src/journal/evidence/finding.ts";
 
 function receiptMs(received: string) {
   return Date.parse(received.replace(" ", "T") + "Z");
@@ -66,12 +68,17 @@ test.each(Object.values(replayCases))(
   },
 );
 
-test.each(Object.values(replayCases))(
+test.each(Object.values(replayCases).filter(({ retry }) => retry !== null))(
   "$title releases the archived recheck receipt and reply after Apply",
   (scenario) => {
+    const retry = scenario.retry;
+    if (!retry) throw new Error("Expected a recorded retry");
     const run = createPlayback(scenario);
+    const original = scenario.turns.find(({ hold }) => hold?.id === retry.id);
     const finding = run.records.find(
-      ({ recheck }) => recheck?.state === "verified",
+      ({ entry, recheck }) =>
+        recheck?.state === "verified" &&
+        original?.hold?.findings.includes(entry.id),
     );
     const comparison = finding?.comparison;
     const timing = finding?.repairTiming;
@@ -81,10 +88,12 @@ test.each(Object.values(replayCases))(
       ...scenario.turns.map(({ result }) => run.due(result)),
       finding.readyAt,
     );
-    const question = scenario.retry.id;
+    const question = retry.id;
     expect(run.usage(end + 60_000).some(({ recheck }) => recheck)).toBe(false);
     expect(run.retry(question, end + 60_000)).toBe(false);
-    expect(run.decide(comparison.reference.id, "approve", end)).toBe(true);
+    expect(
+      run.decide(comparison.reference, finding.targetId, "approve", end),
+    ).toBe(true);
     expect(run.approval(finding, end + timing.commitMs - 1)?.state).toBe(
       "applying",
     );
@@ -102,17 +111,99 @@ test.each(Object.values(replayCases))(
     expect(run.usage(verifiedAt).some(({ recheck }) => recheck)).toBe(true);
     expect(run.retry(question, verifiedAt)).toBe(true);
     expect(
-      run.status(verifiedAt + scenario.retry.elapsedMs - 1).turns.at(-1),
+      run.status(verifiedAt + retry.elapsedMs - 1).turns.at(-1),
     ).toMatchObject({
       role: "retry_reply",
       state: "running",
     });
     expect(
-      run.status(verifiedAt + scenario.retry.elapsedMs + 1000).turns.at(-1),
+      run.status(verifiedAt + retry.elapsedMs + 1000).turns.at(-1),
     ).toMatchObject({
       role: "retry_reply",
       state: "complete",
-      html: scenario.retry.html,
+      html: retry.html,
     });
   },
 );
+
+test("preview Findings for an observed write use the exact source and event", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.dispatch);
+    now.mockReturnValue(Math.max(...run.records.map(({ at }) => at)) + 1);
+    const inbox = new URL("http://127.0.0.1/v1/findings");
+    const all = findingInbox.parse(journal(inbox, run)).findings;
+    expect(all.length).toBeGreaterThan(1);
+    const [selected] = all;
+    if (!selected) throw new Error("Missing a recorded Finding");
+    inbox.search = new URLSearchParams(selected.subject).toString();
+    const scoped = findingInbox.parse(journal(inbox, run)).findings;
+    expect(scoped.map(({ id }) => id)).toEqual([selected.id]);
+    inbox.searchParams.set("source_id", "another-source");
+    expect(findingInbox.parse(journal(inbox, run)).findings).toEqual([]);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("a verified Birch repair cannot unlock Kestrel's held reply", () => {
+  const run = createPlayback(replayCases.dispatch);
+  const held = run.scenario.turns.find(
+    ({ hold }) => hold?.findings.length,
+  )?.hold;
+  const dispatch = run.records.find(({ entry }) =>
+    held?.findings.includes(entry.id),
+  );
+  const collection = run.records.find(
+    ({ entry }) => !held?.findings.includes(entry.id),
+  );
+  if (
+    !held ||
+    !dispatch?.comparison ||
+    !dispatch.repairTiming ||
+    !collection?.comparison ||
+    !collection.repairTiming
+  )
+    throw new Error("Expected a protected question and two recorded repairs");
+  const end = Math.max(
+    ...run.scenario.turns.map(({ result }) => run.due(result)),
+    dispatch.readyAt,
+    collection.readyAt,
+  );
+  const reference = collection.comparison.reference;
+  const wrongRevision = {
+    ...reference,
+    revision: String(Number(reference.revision) + 1),
+  };
+  expect(run.decide(reference, dispatch.targetId, "approve", end)).toBe(false);
+  expect(run.decide(wrongRevision, collection.targetId, "approve", end)).toBe(
+    false,
+  );
+  expect(run.decide(reference, collection.targetId, "approve", end)).toBe(true);
+  const afterCollection = end + collection.repairTiming.verifiedMs;
+  expect(run.approval(collection, afterCollection)?.state).toBe("verified");
+  expect(run.status(afterCollection).review_finished).toBe(false);
+  expect(run.retry(held.id, afterCollection)).toBe(false);
+  expect(
+    run
+      .usage(afterCollection)
+      .some(({ recheck }) => recheck === collection.entry.id),
+  ).toBe(true);
+  expect(
+    run
+      .usage(afterCollection)
+      .some(({ recheck }) => recheck === dispatch.entry.id),
+  ).toBe(false);
+
+  expect(
+    run.decide(
+      dispatch.comparison.reference,
+      dispatch.targetId,
+      "approve",
+      afterCollection,
+    ),
+  ).toBe(true);
+  const afterDispatch = afterCollection + dispatch.repairTiming.verifiedMs;
+  expect(run.status(afterDispatch).review_finished).toBe(true);
+  expect(run.retry(held.id, afterDispatch)).toBe(run.scenario.retry !== null);
+});

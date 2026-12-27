@@ -120,11 +120,19 @@ def meter(root: Path) -> list[dict[str, Any]]:
             if complete and credit_rates
             else None
         )
+        subject = receipt["subject"]
+        finding = None
+        if subject["kind"] == "recheck":
+            folder = path.parent.parent
+            application = read(folder / "target/receipt.json")
+            if application["application_id"] != subject["application_id"]:
+                raise ValueError("The recheck usage does not match its repair")
+            finding = read(folder / "finding.json")["id"]
         measured.append(
             {
                 "at": path.stat().st_mtime,
-                "analyst": receipt["subject"]["kind"] == "investigation",
-                "recheck": receipt["subject"]["kind"] == "recheck",
+                "analyst": subject["kind"] == "investigation",
+                "recheck": finding,
                 "tokens": tokens if complete else None,
                 "elapsed": int(receipt["elapsed_ms"]) if terminal else 0,
                 "credits": price(uncached, prices),
@@ -134,6 +142,41 @@ def meter(root: Path) -> list[dict[str, Any]]:
             }
         )
     return measured
+
+
+def recorded_retry(
+    root: Path, through: str
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Export a completed retry only when the running Target recorded one."""
+    paths = list(root.glob("retry_*/retry.json"))
+    if not paths:
+        return None, None
+    (path,) = paths
+    retry = read(path)
+    execution = read(path.with_name("execution.json"))
+    binding = read(path.with_name("retry-origin.json"))
+    run = retry["run"]
+    question = task_payload({"observation": {"payload": run["start"]}})[
+        "question"
+    ]
+    output = run["result"]["output"]
+    if not isinstance(output, str) or not output:
+        raise ValueError("The application did not answer the retry")
+    events = [
+        clean_event(row)
+        for row in sorted(
+            retry["events"], key=lambda event: int(event["position"])
+        )
+    ]
+    for event in events:
+        event["position"] = str(int(through) + int(event["position"]))
+    return {
+        "id": binding["original"],
+        "events": events,
+        "html": render_answer(output),
+        "readyMs": round(execution["ready_ns"] / 1_000_000),
+        "elapsedMs": round(execution["elapsed_ns"] / 1_000_000),
+    }, question
 
 
 def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
@@ -223,28 +266,14 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
             }
         findings.append(value)
 
-    (retry_path,) = root.glob("retry_*/retry.json")
-    retry = read(retry_path)
-    execution = read(retry_path.with_name("execution.json"))
-    binding = read(retry_path.with_name("retry-origin.json"))
-    retry_run = retry["run"]
-    retry_question = task_payload(
-        {"observation": {"payload": retry_run["start"]}}
-    )["question"]
-    retry_output = retry_run["result"]["output"]
-    if not isinstance(retry_output, str) or not retry_output:
-        raise ValueError("The application did not answer the retry")
-    retry_events = [
-        clean_event(row)
-        for row in sorted(
-            retry["events"], key=lambda event: int(event["position"])
+    retry, retry_question = recorded_retry(root, source["through"])
+    versions = {
+        (event["source_id"], event["observation"]["event_id"]): event.get(
+            "observed_version_id"
         )
-    ]
-    for event in retry_events:
-        event["position"] = str(int(source["through"]) + int(event["position"]))
-
+        for event in events
+    }
     turns = []
-    links: dict[str, tuple[dict[str, Any], str]] = {}
     for user, reply in zip(transcript[::2], transcript[1::2], strict=True):
         if user["role"] != "user" or reply["role"] not in ("assistant", "held"):
             raise ValueError(
@@ -264,42 +293,46 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
         else:
             request_id = task_payload(start)["request_id"]
             hold = read(case / "origin/tasks" / request_id / "held.json")
+            if not hold:
+                raise ValueError(
+                    "The transcript pause does not have a protection receipt"
+                )
+            recalled = {
+                version
+                for event in events
+                if event["observation"]["run_id"]
+                == start["observation"]["run_id"]
+                for version in event.get("recall_versions", [])
+                if version is not None
+            }
             turn["hold"] = {
                 "id": request_id,
                 "reason": reply["text"],
                 "findings": [],
             }
-            links[request_id] = (turn["hold"], start["observation"]["run_id"])
+            verified = []
+            for finding in findings:
+                entry = finding["entry"]
+                subject = entry["subject"]
+                version = versions.get(
+                    (subject["source_id"], subject["event_id"])
+                )
+                if version in recalled:
+                    turn["hold"]["findings"].append(entry["id"])
+                    if finding.get("recheck", {}).get("state") == "verified":
+                        verified.append(entry["id"])
             if (
-                user["text"] == retry_question
-                and request_id == binding["original"]
+                retry
+                and user["text"] == retry_question
+                and request_id == retry["id"]
+                and len(verified) == 1
             ):
                 turn["hold"]["canRetry"] = True
-            if not hold:
-                raise ValueError(
-                    "The transcript pause does not have a protection receipt"
-                )
         turns.append(turn)
 
-    hold, held_run = links[binding["original"]]
-    recalled = {
-        version
-        for event in events
-        if event["observation"]["run_id"] == held_run
-        for version in event.get("recall_versions", [])
-        if version is not None
-    }
-    for finding in findings:
-        subject = finding["entry"]["subject"]["event_id"]
-        write = next(
-            e for e in events if e["observation"]["event_id"] == subject
-        )
-        if write.get("observed_version_id") in recalled:
-            hold["findings"].append(finding["entry"]["id"])
-    verified = [
-        f for f in findings if f.get("recheck", {}).get("state") == "verified"
-    ]
-    if len(verified) != 1 or verified[0]["entry"]["id"] not in hold["findings"]:
+    if retry and not any(
+        turn.get("hold", {}).get("canRetry") for turn in turns
+    ):
         raise ValueError(
             "Could not bind the captured retry to its verified Finding"
         )
@@ -311,13 +344,7 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
         "checks": [artifact["result"] for artifact in check_records.values()],
         "approvals": read(case / "approvals.json")["checks"],
         "usage": meter(root),
-        "retry": {
-            "id": binding["original"],
-            "events": retry_events,
-            "html": render_answer(retry_output),
-            "readyMs": round(execution["ready_ns"] / 1_000_000),
-            "elapsedMs": round(execution["elapsed_ns"] / 1_000_000),
-        },
+        "retry": retry,
     }
 
 

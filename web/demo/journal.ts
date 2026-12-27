@@ -104,7 +104,7 @@ function experiment(
     ...(finding.recheck
       ? {
           repair_offer: {
-            target_id: run.targetId,
+            target_id: finding.targetId,
             target_label: finding.recheck.target_label,
             declined: run.declined(finding),
           },
@@ -427,8 +427,22 @@ export function journal(
         next: null,
       };
     }
-    case "findings":
-      return { findings: findings.map(({ entry }) => entry), truncated: false };
+    case "findings": {
+      const source = url.searchParams.get("source_id");
+      const event = url.searchParams.get("event_id");
+      if ((source === null) !== (event === null))
+        throw new Error("A write requires a source and event");
+      return {
+        findings: findings
+          .map(({ entry }) => entry)
+          .filter(
+            ({ subject }) =>
+              source === null ||
+              (subject.source_id === source && subject.event_id === event),
+          ),
+        truncated: false,
+      };
+    }
     case "checks/approvals":
       return approvals;
     case "checks/pending":
