@@ -10,19 +10,20 @@ no Finding, a Finding with no proposed change or a rejected comparison.
 Use a local Linux host with the [development tools](../../CONTRIBUTING.md),
 Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
-in `~/.local/share/llama.cpp/models/`. Put `llama-server` on PATH. For online
-review, sign in to Codex CLI with ChatGPT, or install Kimi Code CLI and run
-`kimi login` with a membership that includes Kimi Code. Either account is
-sufficient. The launcher builds a pinned image for each connected provider.
-It uses loopback ports 5700 and
-5701. It starts a local model router on port 8080 or validates the pins of an
-existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
+in `~/.local/share/llama.cpp/models/`. Put `llama-server` on PATH. Sign in to
+Codex CLI with ChatGPT to use the default provider. To use Kimi instead,
+install Kimi Code CLI and run `kimi login` with a membership that includes
+Kimi Code. The launcher builds a pinned image for the selected provider.
+It uses loopback ports 5700 and 5701. It starts a local model router on port
+8080 or validates the pins of an existing router. Set `MEMSCOPE_MODEL_PORT`
+to select another loopback port.
 The walkthrough budgets 600 seconds for generation and 30 seconds for
 embedding per frozen input frame, plus 90 seconds for cleanup. This covers both authored updates and generated follow-ups without
 using a shorter fixed total for multi-turn scenarios.
 
 ```sh
-./scripts/demo
+./scripts/demo                  # Codex CLI
+./scripts/demo --provider kimi  # Kimi Code CLI
 ```
 
 Leave the terminal running. Open the printed private REPLAY link in your
@@ -31,17 +32,17 @@ token to open Workbench. Keep both private. Before starting, open
 **Settings → Models and Budget** to inspect the account catalog, role settings,
 deadline and allowance.
 
-**Settings → Models and Budget** lists models for connected providers. You
+**Settings → Models and Budget** lists models for the selected provider. You
 can choose a model and reasoning effort independently for each role. The
 next request uses the exact saved profile for that role.
 
 **Start simulation** authorizes subscription review of selected evidence,
 including original messages, memories and comparison answers. The default is
-**Terra Medium** for both roles when Codex is connected. With only Kimi, the
-demo uses **Kimi K2.8 Preview**, High for the Analyst and Low for the Reviewer.
-A fresh demo grants **5 estimated Credits** for a connected Codex account and
-**24 unpriced calls** for a connected Kimi account. Saved settings take
-precedence. A running turn can exceed its boundary, and an unsettled receipt
+**Terra Medium** for both roles in Codex mode. In Kimi mode, the demo uses
+**Kimi K2.8 Preview**, High for the Analyst and Low for the Reviewer.
+A fresh demo grants **5 estimated Credits** in Codex mode or **24 unpriced
+calls** in Kimi mode. Saved settings take precedence. A running turn can
+exceed its boundary, and an unsettled receipt
 stops further dispatch. For a trial without online review, explicitly save
 disabled settings before starting. Use only material approved for these
 recipients.

@@ -112,7 +112,7 @@ Mem0, and local inference through llama.cpp.
   pnpm, and uv. Use the [pinned development tools](CONTRIBUTING.md#contribute-to-memscope).
 - Install `llama-server` from llama.cpp and place the three pinned GGUF
   files in `~/.local/share/llama.cpp/models/`. [Model downloads](examples/benchmark-agent/README.md#before-you-begin)
-- Sign in to Codex CLI with ChatGPT or sign in to Kimi Code CLI with `kimi login`. Either account is sufficient. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
+- Sign in to Codex CLI with ChatGPT for the default demo. To use Kimi Code CLI, run `kimi login` and select it with `--provider kimi`. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
 
 #### Start a Conversation
 
@@ -120,7 +120,8 @@ Run the launcher from the repository root. It builds the demo and prints
 the REPLAY link, the Workbench link, and a temporary access token.
 
 ```sh
-./scripts/demo
+./scripts/demo                  # Codex CLI
+./scripts/demo --provider kimi  # Kimi Code CLI
 ```
 
 1. Open **Workbench** and sign in with the printed token. Under **Settings →
@@ -129,7 +130,7 @@ the REPLAY link, the Workbench link, and a temporary access token.
 2. Open **REPLAY**, choose a conversation, and select **Start simulation**.
    This authorizes online review of selected evidence using the saved profiles.
    The demo starts with **5 estimated Credits** for Codex or **24 unpriced
-   calls** for Kimi, depending on the connected accounts.
+   calls** for Kimi, depending on the selected provider.
    A request already in progress can exceed its boundary.
 3. Follow the conversation in **REPLAY** and open **Traces** in Workbench.
    If a **Finding** appears, open it to review the evidence and any proposed
