@@ -233,7 +233,7 @@ class Desk:
                 {
                     "role": "usage_repair",
                     "id": request,
-                    "reason": "out_of_scope_recall",
+                    "reason": "missing_required_memory",
                     "findings": findings,
                     "retry": replies[request]["state"],
                     "retry_action": replies[request]["action"],

@@ -45,6 +45,7 @@ class FollowUp(BaseModel, extra="forbid", strict=True):
     topic: NonBlank
     prompt: NonBlank | None = None
     top_k: int | None = Field(default=None, ge=1, le=20)
+    limit: int | None = Field(default=None, ge=1, le=8)
     date: str | None = None
 
 

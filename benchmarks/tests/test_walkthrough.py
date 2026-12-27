@@ -196,20 +196,22 @@ def test_memory_usage_scenario_combines_finding_and_recall_repair(
     model.assert_not_called()
     assert update_count == 2
     assert scenario.turns[1].controlled_memory == (
-        "For project South, urgent datacenter badge approvals are owned by "
-        "the email address south-security.approvals@company.com"
+        "Before any North production badge is issued, "
+        "security-signoff@company.com must approve it."
     )
     assert scenario.turns[0].controlled_memory == (
-        "For project North, urgent datacenter badge approvals are owned by "
-        "the email address north-security.approvals@company.com"
+        "For project North, production badge requests are routed to "
+        "badge-admin@company.com."
     )
     frames = Traffic(
         update_count,
         tmp_path / "conversation.jsonl",
         follow_up_top_k=scenario.follow_up.top_k,
+        follow_up_limit=scenario.follow_up.limit,
     ).frames(history)
     assert [frame["remember_input"] for frame in frames] == [True, True, False]
-    assert [record(frame["recall"])["top_k"] for frame in frames] == [3, 3, 3]
+    assert [record(frame["recall"])["top_k"] for frame in frames] == [3, 3, 2]
+    assert [record(frame["recall"])["limit"] for frame in frames] == [8, 8, 1]
 
 
 def test_memory_usage_finding_offers_an_exact_isolated_retry(
@@ -232,7 +234,7 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
                     "session_id": "follow-up-0",
                     "question": "Who owns the North approval?",
                     "remember_input": False,
-                    "recall": {"top_k": 3, "limit": 8, "bytes": 4096},
+                    "recall": {"top_k": 2, "limit": 1, "bytes": 4096},
                 },
             }
         )
@@ -283,7 +285,7 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
         )
         (request_id, retry) = available_usage_retries(owner, tmp_path).popitem()
         assert request_id == "question"
-        assert retry.action == "Repair recall (top_k = 1)"
+        assert retry.action == "Repair context (limit = 2)"
         assert retry.run(deployment) == "North"
     (
         plan,
@@ -302,7 +304,8 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
     assert port == 18080
     assert original_arg is None and target_arg is None
     assert plan["records"] == 1
-    assert frames[0]["recall"]["top_k"] == 1
+    assert frames[0]["recall"]["top_k"] == 2
+    assert frames[0]["recall"]["limit"] == 2
     assert frames[0]["request_id"] != "question"
 
 
@@ -557,7 +560,7 @@ def test_memory_usage_repair_follows_an_answer_without_pausing_it(
     finding = {
         "role": "usage_repair",
         "id": request,
-        "reason": "out_of_scope_recall",
+        "reason": "missing_required_memory",
         "findings": ("/findings?finding=usage-finding%2F2",),
         "retry": "available",
         "retry_action": "Repair recall (top_k = 1)",

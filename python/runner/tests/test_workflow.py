@@ -186,13 +186,17 @@ def test_memory_usage_review_settles_the_core_admitted_subject(
                 "holds": False,
                 "witnesses": [],
                 "basis": "South is outside the North question's project scope.",
+                "usage_highlights": {
+                    "request_excerpt": "North",
+                    "memory_excerpts": [{"slot": 0, "text": "South"}],
+                },
             }
         ],
     }
     with (
         patch("memscope_runner.workflow.usage.check", return_value=pending),
         patch(
-            "memscope_runner.workflow.usage.assess_requests",
+            "memscope_runner.workflow.usage.assess_usage_requests",
             return_value=[decision],
         ) as review,
         patch(
@@ -208,11 +212,22 @@ def test_memory_usage_review_settles_the_core_admitted_subject(
     }
     verified = settle.call_args.args[2]
     assert verified == {
-        **decision,
+        "request_sha256": "digest",
+        "decisions": [
+            {
+                "holds": False,
+                "witnesses": [],
+                "basis": "South is outside the North question's project scope.",
+            }
+        ],
         "publication": {
             "reason": "South is outside the North question's project scope.",
             "write_excerpt": None,
             "source_excerpt": None,
+            "usage": {
+                "request_excerpt": "North",
+                "memory_excerpts": [{"slot": 0, "text": "South"}],
+            },
         },
     }
     assert review_worker.results == [{"outcome": "violated"}]
@@ -237,7 +252,7 @@ def test_memory_usage_review_failure_settles_inconclusive_before_stopping(
         patch.object(review_worker, "_pending", return_value=[item]),
         patch.object(review_worker, "_open", return_value=("job", report)),
         patch(
-            "memscope_runner.workflow.usage.assess_requests",
+            "memscope_runner.workflow.usage.assess_usage_requests",
             side_effect=Stopped("provider failed"),
         ),
         patch(
@@ -258,6 +273,49 @@ def test_memory_usage_review_failure_settles_inconclusive_before_stopping(
         ],
     }
     assert review_worker.results == [{"outcome": "inconclusive"}]
+
+
+def test_usage_review_preserves_literal_highlights(tmp_path: Path) -> None:
+    """Keep reviewer-selected passages attached to their submitted memory slot."""
+    report = tmp_path / "usage.json"
+    report.write_text(
+        json.dumps(
+            {
+                "pending": {
+                    "request_sha256": "digest",
+                    "requests": [
+                        {
+                            "kind": "satisfies",
+                            "criterion": "Check context",
+                            "actual": "request and memories",
+                            "evidence": [],
+                        }
+                    ],
+                }
+            }
+        )
+    )
+
+    def judge(values: list[Row]) -> Row:
+        assert values[0]["key"] == 0
+        return {
+            "items": [
+                {
+                    "key": 0,
+                    "status": "fail",
+                    "witnesses": [],
+                    "why": "The request needs all approvals. Security sign-off was recalled but omitted.",
+                    "request_highlight": "all approvals",
+                    "memory_highlights": [{"slot": 0, "text": "badge-admin"}],
+                }
+            ]
+        }
+
+    (result,) = assess((report,), judge)
+    assert record(items(result["decisions"])[0])["usage_highlights"] == {
+        "request_excerpt": "all approvals",
+        "memory_excerpts": [{"slot": 0, "text": "badge-admin"}],
+    }
 
 
 def test_blind_review_preserves_bindings_and_requires_real_citations(

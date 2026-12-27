@@ -149,9 +149,12 @@ An observation date can resolve a relative reference in the source.
 It cannot establish the date of an event mentioned without a time link.
 An enrolled Memory Usage check drains up to eight pending model requests with
 the same blind semantic-review protocol. Each original job retains its own
-subject and result. A violation publishes the first failed review basis as its
-Finding explanation without write or source excerpts. Older results use that
-stored basis when no explicit publication exists. If the provider turn fails,
+subject and result. A violation publishes a two-or-three-sentence explanation
+of the request requirement, recalled-versus-submitted discrepancy and behavior
+consequence, without inferring unseen facts. It can also publish literal request
+and submitted-memory highlights whose text and slots Core verifies against the
+frozen operands. Older results use the first failed basis when no explicit
+publication exists. If the provider turn fails,
 the worker settles each opened job as inconclusive with an unavailable-review
 basis before stopping the replay; it does not leave pending work or publish a
 Finding without a semantic decision. No write-repair investigation starts from

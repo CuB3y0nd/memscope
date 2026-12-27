@@ -49,8 +49,9 @@ uv run --project examples/benchmark-agent --locked --no-env-file python -c \
   simulator produces an open question in a fresh, read-only session. An
   optional exact `prompt` preserves an existing benchmark's trigger verbatim
   instead of generating another question. Optional `top_k` sets only the
-  follow-up's native recall depth from 1 through 20, leaving stored memories
-  and authored updates unchanged.
+  follow-up's native recall depth from 1 through 20. Optional `limit` caps
+  how many ranked fragments enter the model request from 1 through 8.
+  Stored memories and authored updates remain unchanged.
 
 Dates use `YYYY-MM-DD` and are separate from Journal timestamps. Follow-up
 dates default to the last session's date when supplied. Keep the actual

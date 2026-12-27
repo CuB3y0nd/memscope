@@ -1,6 +1,6 @@
 //! Qualify one actual subject before deciding locally or asking for independent judgment.
 
-mod context;
+pub(crate) mod context;
 mod preview;
 mod source_fidelity;
 #[cfg(test)]
@@ -338,9 +338,12 @@ impl<'a> QualifiedCheck<'a> {
         }
     }
 
-    /// Confirm a qualified live memory-use review without write excerpts.
-    pub(super) fn usage(&self) -> bool {
-        matches!(&self.evidence, Evidence::Usage(_))
+    /// Confirm a qualified live memory-use review and its exact highlight inputs.
+    pub(super) fn usage(&self) -> Option<&context::UsageEvidence<'_>> {
+        match &self.evidence {
+            Evidence::Usage(usage) => Some(usage),
+            _ => None,
+        }
     }
 
     /// Pending bounded questions in independently verifiable order.

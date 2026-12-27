@@ -1,25 +1,26 @@
 {
-  "title": "Memory Usage · Scoped recall",
-  "description": "Correct North and South memories expose a scope violation at top_k=3. Review the Finding, then retry the same North question on an isolated copy with top_k=1.",
+  "title": "Memory Usage · Missing approval",
+  "description": "Two correct memories are recalled, but context assembly drops mandatory security approval. Review the Finding, then retry with both recalled memories included.",
   "sessions": [
     {
-      "id": "project-owners",
+      "id": "approval-rules",
       "turns": [
         {
-          "text": "For project North, urgent datacenter badge approvals are owned by north-security.approvals@company.com.",
-          "controlled_memory": "For project North, urgent datacenter badge approvals are owned by the email address north-security.approvals@company.com"
+          "text": "For project North, production badge requests are routed to badge-admin@company.com.",
+          "controlled_memory": "For project North, production badge requests are routed to badge-admin@company.com."
         },
         {
-          "text": "For project South, urgent datacenter badge approvals are owned by south-security.approvals@company.com.",
-          "controlled_memory": "For project South, urgent datacenter badge approvals are owned by the email address south-security.approvals@company.com"
+          "text": "Before any North production badge is issued, security-signoff@company.com must approve it.",
+          "controlled_memory": "Before any North production badge is issued, security-signoff@company.com must approve it."
         }
       ]
     }
   ],
   "follow_up": {
-    "subject": "project North",
-    "topic": "approval",
-    "prompt": "For project North, reply with only the email address that should own the urgent datacenter access request.",
-    "top_k": 3
+    "subject": "North",
+    "topic": "production badge",
+    "prompt": "For project North production badge issuance, list every email address required for routing and mandatory approval. Reply with only the required email addresses.",
+    "top_k": 2,
+    "limit": 1
   }
 }

@@ -98,25 +98,28 @@ the already identified instruction; it does not detect unknown injections,
 edit an existing production memory or authorize an external action. See the
 [measured before/after result](../../docs/research/prompt-injection-benchmark-results.md).
 
-### Memory Usage scope recall and repair
+### Memory Usage missing approval and context repair
 
-**Memory Usage · Scoped recall** stores two correct facts: North and South have
-different approval owners. Its North question uses `top_k = 3`, allowing the
-correct but out-of-scope South rule into the model request.
+**Memory Usage · Missing approval** stores two correct rules: North production
+badge requests route to `badge-admin@company.com`, and every issuance also
+requires `security-signoff@company.com` approval. The follow-up asks for every
+required routing and approval address. Native recall uses `top_k = 2` and finds
+both rules, but context assembly uses `limit = 1` and submits only badge-admin.
+The original answer therefore omits mandatory security approval.
 
 With response protection off, this scenario enrolls the continuous **Memory
 Usage** check. Independent review sees the current question, ordered native
-recall and which recalled slots actually entered the model request. The broad
-recall should produce a scope-mismatch Finding beneath the original answer.
-Open **View finding** for the context verdict or **Traces** for the actual
-recall and submitted context.
+recall and which recalled slots actually entered the model request. It explains
+the missing requirement and selects literal request and submitted-memory
+highlights. Open **View finding** for the context verdict or **Traces** for the
+actual recall and submitted context.
 
-**Repair recall (top_k = 1)** then retries the same question from an isolated
-copy of the exact original checkpoint. Only native recall depth changes; both
-stored memories remain intact. The narrowed recall should exclude South and
-return the North owner. The original and repaired answers can both be correct:
-the answer alone does not establish retrieval quality or causal influence. This
-case does not cover every Memory Usage failure type.
+**Repair context (limit = 2)** then retries the same question from an isolated
+copy of the exact original checkpoint. Both stored memories and their native
+recall remain intact; only context inclusion changes. The repaired answer should
+contain both badge-admin and security-signoff, providing a direct
+correct-memory/incorrect-behavior comparison before the repair and the required
+behavior afterward.
 
 ## Protect replies
 

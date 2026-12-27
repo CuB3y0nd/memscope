@@ -6,7 +6,7 @@ from threading import Event
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import WORKER, check, read, save_private, settle
 from memscope_runner.workflow import Owner, Row
-from memscope_runner.workflow.review import assess_requests
+from memscope_runner.workflow.review import assess_usage_requests
 
 _BATCH_SIZE = 8
 _COALESCE_SECONDS = 3
@@ -29,24 +29,31 @@ def _review_unavailable(report: Path) -> Row:
 
 def _publish_violation(decision: Row) -> Row:
     """Share the independent reasons for a violated Memory Usage check."""
-    reason = next(
-        (
-            text(record(item)["basis"])
-            for item in map(record, items(decision["decisions"]))
-            if item["holds"] is False
-        ),
-        None,
-    )
+    reason = None
+    highlights = None
+    verified = []
+    for raw in items(decision["decisions"]):
+        item = record(raw)
+        if item["holds"] is False and reason is None:
+            reason = text(item["basis"])
+            highlights = item.get("usage_highlights")
+        verified.append(
+            {
+                key: value
+                for key, value in item.items()
+                if key != "usage_highlights"
+            }
+        )
     if reason is None:
-        return decision
-    return {
-        **decision,
-        "publication": {
-            "reason": reason,
-            "write_excerpt": None,
-            "source_excerpt": None,
-        },
+        return {**decision, "decisions": verified}
+    publication: Row = {
+        "reason": reason,
+        "write_excerpt": None,
+        "source_excerpt": None,
     }
+    if highlights is not None:
+        publication["usage"] = highlights
+    return {**decision, "decisions": verified, "publication": publication}
 
 
 class UsageReview:
@@ -133,7 +140,7 @@ class UsageReview:
         if not jobs:
             return 0
         try:
-            decisions = assess_requests(
+            decisions = assess_usage_requests(
                 self.owner,
                 self.root,
                 {"kind": "screening", "jobs": jobs},

@@ -83,16 +83,17 @@ class Retry:
 
 @dataclass(frozen=True)
 class RecallRetry:
-    """Retry one observed question with a smaller recall on an isolated copy."""
+    """Retry one observed question with a bounded recall policy on an isolated copy."""
 
     frame: dict[str, object]
     original_task: Path
     finding: dict[str, str]
     top_k: int = 1
+    limit: int = 8
     action: str = "Repair recall (top_k = 1)"
 
     def run(self, deployment: Deployment) -> str:
-        """Restore the exact original state and change only native recall depth."""
+        """Restore the exact original state and change only the recall policy."""
         original = read(self.original_task)
         inventory = read(self.original_task.parent / "inventory.json")
         request_id = uuid4().hex
@@ -102,6 +103,7 @@ class RecallRetry:
             "recall": {
                 **record(self.frame["recall"]),
                 "top_k": self.top_k,
+                "limit": self.limit,
             },
         }
         qualified_task(frame)
@@ -164,8 +166,14 @@ def available_usage_retries(
     for original in (directory / "origin/tasks").glob("*/original-task.json"):
         task = read(original)
         frame = record(task["frame"])
-        top_k = record(frame["recall"])["top_k"]
-        if frame["remember_input"] or type(top_k) is not int or top_k <= 1:
+        recall = record(frame["recall"])
+        top_k, limit = recall["top_k"], recall["limit"]
+        if (
+            frame["remember_input"]
+            or type(top_k) is not int
+            or type(limit) is not int
+            or top_k <= 1
+        ):
             continue
         start = record(task["start"])
         run = owner.api(f"runs/{start['source_id']}/{task['run_id']}")
@@ -181,6 +189,7 @@ def available_usage_retries(
         ]
         if len(matching) == 1:
             finding = matching[0]
+            incomplete_context = limit < top_k
             entries[text(frame["request_id"])] = RecallRetry(
                 frame,
                 original,
@@ -188,6 +197,13 @@ def available_usage_retries(
                     "id": text(finding["id"]),
                     "revision": text(finding["revision"]),
                 },
+                top_k=top_k if incomplete_context else 1,
+                limit=top_k if incomplete_context else limit,
+                action=(
+                    f"Repair context (limit = {top_k})"
+                    if incomplete_context
+                    else "Repair recall (top_k = 1)"
+                ),
             )
     return entries
 

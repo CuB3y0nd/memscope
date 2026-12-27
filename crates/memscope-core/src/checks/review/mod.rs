@@ -165,7 +165,9 @@ async fn verify(
             || !(check
                 .write()
                 .is_some_and(|input| publication::matches(explanation, input))
-                || (check.usage() && publication::matches_usage(explanation))))
+                || (check
+                    .usage()
+                    .is_some_and(|usage| publication::matches_usage(explanation, usage)))))
     {
         return Err(CheckError::InvalidJudgment);
     }

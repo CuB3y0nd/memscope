@@ -1,9 +1,13 @@
 import { z } from "zod";
-import { EvidenceQuote } from "../../evidence/highlighted-text";
+import {
+  EvidenceQuote,
+  HighlightedText,
+} from "../../evidence/highlighted-text";
 import { reviewText } from "../../evidence/finding-title";
 import { useObservation } from "../../evidence/observation";
 import { CapturedValue } from "../../evidence/inspector/content";
 import type { Event } from "../../journal/evidence/event";
+import type { FindingExcerpt } from "../../journal/evidence/finding";
 import { useFindingEvidence } from "./use-evidence";
 import {
   findingPath,
@@ -105,6 +109,7 @@ function ContextComparison({ detail }: { detail: FindingDetail }) {
       {observation.isSuccess && (
         <ContextEvidence
           payload={observation.data.observation.payload}
+          usage={detail.explanation?.usage}
           unavailable={
             BigInt(observation.data.position) > BigInt(through) ||
             observation.data.observation.payload.kind !== "context_use"
@@ -117,9 +122,17 @@ function ContextComparison({ detail }: { detail: FindingDetail }) {
 
 function ContextEvidence({
   payload,
+  usage,
   unavailable,
 }: {
   payload: Event["observation"]["payload"];
+  usage?:
+    | {
+        request_excerpt: string | null;
+        memory_excerpts: { slot: number; text: string }[];
+      }
+    | null
+    | undefined;
   unavailable: boolean;
 }) {
   if (unavailable || payload.kind !== "context_use") {
@@ -131,9 +144,10 @@ function ContextEvidence({
       <figure>
         <figcaption>Current Request</figcaption>
         {request ? (
-          <blockquote className="wrap-anywhere whitespace-pre-wrap">
-            <p>{request}</p>
-          </blockquote>
+          <ContextQuote
+            text={request}
+            highlight={usage?.request_excerpt ?? undefined}
+          />
         ) : (
           <Unknown>The current request text is unavailable.</Unknown>
         )}
@@ -141,14 +155,53 @@ function ContextEvidence({
       <figure>
         <figcaption>Submitted Memories</figcaption>
         {payload.memories.length > 0 ? (
-          payload.memories.map((memory, index) => (
-            <CapturedValue key={index} value={memory.injected} />
-          ))
+          payload.memories.map((memory, index) =>
+            memory.injected.status === "available" ? (
+              <ContextQuote
+                key={index}
+                text={memory.injected.text}
+                highlight={
+                  usage?.memory_excerpts.find(
+                    (excerpt) => excerpt.slot === index,
+                  )?.text
+                }
+              />
+            ) : (
+              <CapturedValue key={index} value={memory.injected} />
+            ),
+          )
         ) : (
           <Unknown>No memory fragments were submitted.</Unknown>
         )}
       </figure>
     </div>
+  );
+}
+
+function ContextQuote({
+  text,
+  highlight,
+}: {
+  text: string;
+  highlight: string | undefined;
+}) {
+  let excerpt: FindingExcerpt | undefined;
+  if (highlight) {
+    const start = text.indexOf(highlight);
+    if (start >= 0 && start === text.lastIndexOf(highlight)) {
+      excerpt = {
+        before: text.slice(0, start),
+        highlight,
+        after: text.slice(start + highlight.length),
+        earlier: false,
+        later: false,
+      };
+    }
+  }
+  return (
+    <blockquote className="wrap-anywhere whitespace-pre-wrap">
+      {excerpt ? <HighlightedText excerpt={excerpt} /> : <p>{text}</p>}
+    </blockquote>
   );
 }
 

@@ -249,6 +249,19 @@ pub struct FindingExplanation {
     pub write_excerpt: Option<String>,
     /// A unique excerpt at its original direct input slot.
     pub source_excerpt: Option<SourceExcerpt>,
+    /// Exact request and submitted-memory selections for a context-use Finding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<UsagePublication>,
+}
+
+/// Reviewer-selected literal passages from the actual memory-use operands.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsagePublication {
+    /// A unique excerpt of the current user request.
+    pub request_excerpt: Option<String>,
+    /// Unique excerpts at zero-based positions in the submitted memory order.
+    pub memory_excerpts: Vec<SourceExcerpt>,
 }
 
 /// Literal text in an exact ordered input to the committed write.

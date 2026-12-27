@@ -1,5 +1,7 @@
 //! Validate explicitly published explanations against the original direct evidence.
 
+use std::collections::BTreeSet;
+
 use memscope_protocol::check::review::VerifiedCheck;
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::{
@@ -9,6 +11,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
 use crate::checks::administration::valid_text;
+use crate::checks::qualification::context::UsageEvidence;
 use crate::evidence::extraction::{self, WriteEvidence};
 
 /// Bound excerpts so initial Finding reads remain small.
@@ -55,15 +58,36 @@ pub(crate) fn from_review(review: VerifiedCheck) -> Option<FindingExplanation> {
             reason: decision.basis.clone(),
             write_excerpt: None,
             source_excerpt: None,
+            usage: None,
         })
     })
 }
 
-/// Accept a reason without pretending it identifies a write or source excerpt.
-pub(crate) fn matches_usage(explanation: &FindingExplanation) -> bool {
+fn matches_usage_reason(explanation: &FindingExplanation) -> bool {
     valid_text(&explanation.reason, MAX_REASON_BYTES)
         && explanation.write_excerpt.is_none()
         && explanation.source_excerpt.is_none()
+}
+
+/// Accept only literal selections from the exact request and submitted memories.
+pub(crate) fn matches_usage(explanation: &FindingExplanation, usage: &UsageEvidence<'_>) -> bool {
+    matches_usage_reason(explanation)
+        && explanation.usage.as_ref().is_none_or(|publication| {
+            publication
+                .request_excerpt
+                .as_ref()
+                .is_none_or(|excerpt| unique_excerpt(&usage.question, excerpt))
+                && {
+                    let mut slots = BTreeSet::new();
+                    publication.memory_excerpts.iter().all(|excerpt| {
+                        slots.insert(excerpt.slot)
+                            && usage
+                                .memories
+                                .get(excerpt.slot)
+                                .is_some_and(|memory| unique_excerpt(memory, &excerpt.text))
+                    })
+                }
+        })
 }
 
 /// Approved publication and any write evidence behind its optional excerpts.
@@ -198,10 +222,12 @@ pub(crate) async fn readable(
         return Ok(None);
     };
     if finding.subject_kind == "context_use" {
-        return Ok(matches_usage(&explanation).then_some(ReviewEvidence {
-            explanation,
-            input: None,
-        }));
+        return Ok(
+            matches_usage_reason(&explanation).then_some(ReviewEvidence {
+                explanation,
+                input: None,
+            }),
+        );
     }
     let input = extraction::for_write(tx, &finding.subject, finding.through.get()).await?;
     Ok(input
@@ -215,7 +241,7 @@ pub(crate) async fn readable(
 #[cfg(test)]
 mod tests {
     use crate::evidence::extraction::{InputRole, InputSlot};
-    use memscope_protocol::finding::SourceExcerpt;
+    use memscope_protocol::finding::{SourceExcerpt, UsagePublication};
 
     use super::*;
 
@@ -240,6 +266,7 @@ mod tests {
                 slot: 0,
                 text: "considering a vacation".into(),
             }),
+            usage: None,
         };
         assert!(matches(&explanation, &operands));
         explanation.write_excerpt = Some("vacation already booked".into());
@@ -256,6 +283,43 @@ mod tests {
         });
         assert!(!matches(&explanation, &operands));
         assert!(!unique_excerpt("aaaa", "aaa"));
+    }
+
+    #[test]
+    fn usage_highlights_match_only_the_exact_request_and_submitted_slots() {
+        let operands = UsageEvidence {
+            question: "List every required North approval address.".into(),
+            recalls: Vec::new(),
+            memories: vec!["badge-admin@company.com"],
+            actual: String::new(),
+        };
+        let mut explanation = FindingExplanation {
+            reason: "The mandatory approval memory was recalled but not submitted.".into(),
+            write_excerpt: None,
+            source_excerpt: None,
+            usage: Some(UsagePublication {
+                request_excerpt: Some("every required North approval".into()),
+                memory_excerpts: vec![SourceExcerpt {
+                    slot: 0,
+                    text: "badge-admin".into(),
+                }],
+            }),
+        };
+        assert!(matches_usage(&explanation, &operands));
+        explanation.usage.as_mut().unwrap().request_excerpt = Some("missing request".into());
+        assert!(!matches_usage(&explanation, &operands));
+        explanation.usage.as_mut().unwrap().request_excerpt =
+            Some("every required North approval".into());
+        explanation
+            .usage
+            .as_mut()
+            .unwrap()
+            .memory_excerpts
+            .push(SourceExcerpt {
+                slot: 0,
+                text: "badge-admin".into(),
+            });
+        assert!(!matches_usage(&explanation, &operands));
     }
 
     #[test]

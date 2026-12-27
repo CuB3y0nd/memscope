@@ -114,7 +114,7 @@ pub(super) async fn memory_texts<'a>(
 
 /// One native recall slot and whether its content reached the model request.
 #[derive(Serialize)]
-pub(super) struct RecalledMemory {
+pub(crate) struct RecalledMemory {
     /// Zero-based position in the actual native response.
     pub(super) position: usize,
     /// Exact text returned by the backend.
@@ -125,16 +125,16 @@ pub(super) struct RecalledMemory {
 
 /// Current request, native recall and actual memory operands for Memory Usage.
 #[derive(Serialize)]
-pub(super) struct UsageEvidence<'a> {
+pub(crate) struct UsageEvidence<'a> {
     /// Question supplied at the actual task entry.
-    pub(super) question: String,
+    pub(crate) question: String,
     /// Native recall in original order, including unsubmitted slots.
-    pub(super) recalls: Vec<RecalledMemory>,
+    pub(crate) recalls: Vec<RecalledMemory>,
     /// Injected memory text in its declared submission order.
-    pub(super) memories: Vec<&'a str>,
+    pub(crate) memories: Vec<&'a str>,
     /// Structured reviewer input preserving each evidence boundary.
     #[serde(skip)]
-    pub(super) actual: String,
+    pub(crate) actual: String,
 }
 
 /// A context with no memory use is distinct from incomplete usable evidence.

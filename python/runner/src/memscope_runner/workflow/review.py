@@ -43,6 +43,46 @@ _SCHEMA = object_schema(
         }
     }
 )
+_USAGE_SCHEMA = object_schema(
+    {
+        "items": {
+            "type": "array",
+            "items": object_schema(
+                {
+                    "key": {"type": "integer"},
+                    "status": {
+                        "type": "string",
+                        "enum": ["pass", "fail", "unknown"],
+                    },
+                    "witnesses": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                    },
+                    "why": {"type": "string"},
+                    "request_highlight": {"type": "string"},
+                    "memory_highlights": {
+                        "type": "array",
+                        "items": object_schema(
+                            {
+                                "slot": {"type": "integer"},
+                                "text": {"type": "string"},
+                            }
+                        ),
+                    },
+                }
+            ),
+        }
+    }
+)
+_USAGE_REASON = (
+    "For failed items, use two or three sentences to identify the request requirement, "
+    "the exact recalled-versus-submitted discrepancy, and the resulting behavior consequence. "
+    "Name literal evidence and never infer unseen facts. Keep each reason under 90 words. "
+    "Return one short literal request_highlight and memory_highlights with zero-based "
+    "submitted-memory slot indexes. Select only exact unique passages that support the "
+    "explanation. Use an empty request_highlight and empty memory_highlights when no "
+    "exact passage is available."
+)
 
 
 def _predicate(raw: Row) -> Row:
@@ -85,6 +125,21 @@ def assess_requests(
     return assess(
         reports,
         lambda values: turn(owner, root, subject, values, _CRITERIA, _SCHEMA),
+    )
+
+
+def assess_usage_requests(
+    owner: Owner, root: Path, subject: Row, reports: tuple[Path, ...]
+) -> list[Row]:
+    """Explain memory-use faults in detail and retain exact display highlights."""
+    instructions = _CRITERIA.replace(
+        "Keep each reason under 18 words.", _USAGE_REASON
+    )
+    return assess(
+        reports,
+        lambda values: turn(
+            owner, root, subject, values, instructions, _USAGE_SCHEMA
+        ),
     )
 
 
@@ -132,11 +187,28 @@ def assess(
             raise ValueError(
                 "A citation does not identify a recorded observation"
             )
-        decisions[key] = {
+        decision: Row = {
             "holds": holds,
             "witnesses": witnesses,
             "basis": reason,
         }
+        if "request_highlight" in item:
+            request_highlight = text(item["request_highlight"]).strip()
+            memory_highlights = []
+            for raw in items(item["memory_highlights"]):
+                highlight = record(raw)
+                slot = highlight["slot"]
+                excerpt = text(highlight["text"]).strip()
+                if type(slot) is not int or slot < 0:
+                    raise ValueError("Invalid submitted-memory highlight slot")
+                if excerpt:
+                    memory_highlights.append({"slot": slot, "text": excerpt})
+            if request_highlight or memory_highlights:
+                decision["usage_highlights"] = {
+                    "request_excerpt": request_highlight or None,
+                    "memory_excerpts": memory_highlights,
+                }
+        decisions[key] = decision
     if len(decisions) != len(distinct):
         raise ValueError("The independent comparison is incomplete")
     return [

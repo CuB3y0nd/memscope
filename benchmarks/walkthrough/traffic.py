@@ -64,6 +64,7 @@ def capture(
         else None,
         update_count=update_count,
         follow_up_top_k=scenario.follow_up.top_k,
+        follow_up_limit=scenario.follow_up.limit,
     )
     with owner.owner():
         prepare(

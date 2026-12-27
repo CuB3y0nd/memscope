@@ -136,6 +136,10 @@ test("shows Memory Usage reasoning with the request and submitted memories", asy
     reason,
     write_excerpt: null,
     source_excerpt: null,
+    usage: {
+      request_excerpt: "west region",
+      memory_excerpts: [{ slot: 0, text: "west region" }],
+    },
   };
   await page.route("**/v1/findings", (route) =>
     route.fulfill({
@@ -166,11 +170,10 @@ test("shows Memory Usage reasoning with the request and submitted memories", asy
   });
   await expect(comparison.getByText("Current Request")).toBeVisible();
   await expect(comparison.getByText("Submitted Memories")).toBeVisible();
-  await expect(
-    comparison.getByText("The deployment uses the west region.", {
-      exact: true,
-    }),
-  ).toHaveCount(2);
+  await expect(comparison.locator("mark")).toHaveText([
+    "west region",
+    "west region",
+  ]);
 });
 
 test("follows a Finding fixture to the original extraction stored in the Journal", async ({

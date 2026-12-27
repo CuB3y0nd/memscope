@@ -68,6 +68,13 @@ const finding = z.strictObject({
   checked_at: z.string(),
 });
 
+const usagePublication = z.strictObject({
+  request_excerpt: z.string().nullable(),
+  memory_excerpts: z.array(
+    z.strictObject({ slot: z.int().nonnegative(), text: z.string() }),
+  ),
+});
+
 /** Read one immutable Finding and whether its supporting check still applies. */
 export const findingDetail = z.strictObject({
   finding,
@@ -79,6 +86,7 @@ export const findingDetail = z.strictObject({
       source_excerpt: z
         .strictObject({ slot: z.int().nonnegative(), text: z.string() })
         .nullable(),
+      usage: usagePublication.nullable().optional(),
     })
     .nullable(),
 });

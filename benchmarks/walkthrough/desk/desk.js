@@ -71,9 +71,9 @@ function renderHeld(item, turn, workbench) {
   title.textContent = usage
     ? {
         available: "Memory usage finding",
-        running: "Repairing recall",
-        complete: "Recall repaired",
-        failed: "Recall repair failed",
+        running: "Repairing context",
+        complete: "Memory use repaired",
+        failed: "Context repair failed",
       }[state]
     : {
         held: "Reply paused",
@@ -86,7 +86,7 @@ function renderHeld(item, turn, workbench) {
   if (paused || usage) {
     const reason = document.createElement("p");
     reason.textContent = usage
-      ? "The reply used a correct but out-of-scope South memory. Repair only the recall depth on an isolated copy; stored memories stay unchanged."
+      ? "The reply omitted mandatory security approval because a recalled memory was not submitted. Repair only context inclusion on an isolated copy; stored memories stay unchanged."
       : {
           memory_review_pending:
             "This reply would use a memory flagged for review.",

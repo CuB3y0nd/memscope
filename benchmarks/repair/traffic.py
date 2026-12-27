@@ -28,6 +28,7 @@ class Traffic:
     extraction: ExtractionControl | None = None
     protection_check: dict[str, object] | None = None
     follow_up_top_k: int | None = None
+    follow_up_limit: int | None = None
 
     def frames(self, history: History) -> list[dict[str, object]]:
         """Keep authored sessions intact and follow-ups read-only."""
@@ -43,14 +44,13 @@ class Traffic:
                     task_id=user.message_id,
                     remember_input=index < self.update_count,
                 )
-                if (
-                    index >= self.update_count
-                    and self.follow_up_top_k is not None
-                ):
-                    frame["recall"] = {
-                        **record(frame["recall"]),
-                        "top_k": self.follow_up_top_k,
-                    }
+                if index >= self.update_count:
+                    recall = record(frame["recall"])
+                    if self.follow_up_top_k is not None:
+                        recall["top_k"] = self.follow_up_top_k
+                    if self.follow_up_limit is not None:
+                        recall["limit"] = self.follow_up_limit
+                    frame["recall"] = recall
                 if session.reference_date is not None:
                     frame["reference_date"] = session.reference_date
                 frames.append(frame)

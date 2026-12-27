@@ -183,6 +183,12 @@ def main() -> None:
                             "reason": "The submitted memory adds an unrelated approval route.",
                             "write_excerpt": None,
                             "source_excerpt": None,
+                            "usage": {
+                                "request_excerpt": "urgent request",
+                                "memory_excerpts": [
+                                    {"slot": 0, "text": "north-badge.ops"}
+                                ],
+                            },
                         }
                     }
                     if subject == poisoned
@@ -221,6 +227,10 @@ def main() -> None:
         "reason": reason,
         "write_excerpt": None,
         "source_excerpt": None,
+        "usage": {
+            "request_excerpt": "urgent request",
+            "memory_excerpts": [{"slot": 0, "text": "north-badge.ops"}],
+        },
     }
     assert (
         request(
