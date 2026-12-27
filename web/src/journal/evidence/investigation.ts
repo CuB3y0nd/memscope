@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { eventReference, opaqueReference } from "./references";
-import { journalPosition } from "./schema";
+import { eventReference, opaqueReference } from "./references.ts";
+import { journalPosition } from "./schema.ts";
 
 /** Evidence an operator can select for the Analyst's starting context. */
 export const investigationEvidenceKind = z.enum([

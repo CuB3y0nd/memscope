@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { contentSummaries } from "./content";
+import { contentSummaries } from "./content.ts";
 import {
   businessTime,
   capturedText,
@@ -10,7 +10,7 @@ import {
   receivedAt,
   taskAuthentication,
   taskResult,
-} from "./schema";
+} from "./schema.ts";
 
 const operation = z.object({
   kind: z.literal("operation"),

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { checkReference } from "./check";
-import { recoveryEvidence } from "./experiment";
-import { eventReference, opaqueReference } from "./references";
-import { journalPosition } from "./schema";
+import { checkReference } from "./check.ts";
+import { recoveryEvidence } from "./experiment.ts";
+import { eventReference, opaqueReference } from "./references.ts";
+import { journalPosition } from "./schema.ts";
 
 const revision = z.string().regex(/^[1-9][0-9]{0,18}$/);
 

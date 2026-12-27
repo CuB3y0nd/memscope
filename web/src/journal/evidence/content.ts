@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { readJournal } from "../client";
-import { journalPosition } from "./schema";
+import { readJournal } from "../client.ts";
+import { journalPosition } from "./schema.ts";
 
 const partNumber = z.int().min(0).max(0xffff_ffff);
 
