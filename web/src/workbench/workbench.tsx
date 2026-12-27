@@ -8,7 +8,7 @@ import {
 import { lazy, Suspense, useRef } from "react";
 import { useReviewQueue } from "../checks/pending/queue";
 import { ReviewLink } from "../checks/pending/link";
-import { findingHeadline } from "../evidence/finding-title";
+import { findingHeadline, groupedReview } from "../evidence/finding-title";
 import { useFindingEvidence } from "./findings/use-evidence";
 import { readJournal } from "../journal/client";
 import { findingDetail } from "../journal/evidence/finding";
@@ -108,10 +108,16 @@ export function Workbench({
       : undefined;
   let title = traces ? "Traces" : inbox ? "Findings" : "Overview";
   if (finding) {
+    const publication = detail.data?.explanation;
     title = detail.isSuccess
       ? findingHeadline(
           detail.data.finding.subject_kind,
-          detail.data.explanation?.reason ?? null,
+          publication
+            ? groupedReview(
+                publication.reason,
+                publication.concerns?.length ?? 0,
+              )
+            : null,
         )
       : "Finding";
   }

@@ -344,16 +344,23 @@ export function versionsFrom(
   events: readonly ReplayCase["events"][number][],
 ): Version[] {
   const ids = new Map(
-    events.map(({ observation, observed_version_id }) => [
-      observation.event_id,
+    events.map(({ source_id, observation, observed_version_id }) => [
+      `${source_id}/${observation.event_id}`,
       observed_version_id,
     ]),
   );
   return events.flatMap(
     ({ source_id, observation, observed_version_id, previousEventId }) => {
       const value = observation.payload;
-      if (!observed_version_id || value.kind !== "mutation") return [];
-      const prior = previousEventId ? ids.get(previousEventId) : undefined;
+      if (
+        !observed_version_id ||
+        (value.kind !== "mutation" && value.kind !== "state_observed") ||
+        value.native_id === null
+      )
+        return [];
+      const prior = previousEventId
+        ? ids.get(`${source_id}/${previousEventId}`)
+        : undefined;
       return [
         {
           source_id,

@@ -26,5 +26,7 @@ scenario key, a completed local run directory, and the destination JSON.
 Run the exporter in the Benchmark Agent environment from the repository
 root with the same Python path as `scripts/demo`. Review the selected
 fixture before publication. The exporter checks the authored scenario and
-joins each recorded reply to its Journal outcome. It bundles the public
-projection and omits model envelopes, private logs, and credentials.
+joins each recorded reply to its Journal outcome. Inspectors can open the
+recorded Benchmark Agent requests and responses, along with complete captured
+attachments from the fictional scenario. Private logs, provider dispatches,
+and credentials stay outside the archive.

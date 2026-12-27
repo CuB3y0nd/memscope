@@ -24,6 +24,16 @@ export function findingHeadline(
   return (summary && reviewText(summary).headline) || findingTitle(subject);
 }
 
+/** Mark a grouped review on the first line while retaining its primary wording. */
+export function groupedReview(
+  reason: string,
+  additionalConcerns: number,
+): string {
+  return additionalConcerns
+    ? `${String(additionalConcerns + 1)} concerns · ${reason}`
+    : reason;
+}
+
 const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
 
 /** Preserve a supplied headline. For prose, use the first complete sentence.

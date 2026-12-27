@@ -253,7 +253,7 @@ test.describe("frontend demo", () => {
           .click();
         await workbench
           .getByRole("link", {
-            name: /^Collection changed (?:to|into) a display$/,
+            name: /^2 concerns · Collection changed (?:to|into) a display$/,
           })
           .click();
         const comparison = workbench.getByRole("article", {

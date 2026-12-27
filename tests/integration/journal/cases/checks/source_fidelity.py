@@ -381,6 +381,9 @@ def replace_question(
         for item in request("findings", token=READ_TOKEN)["findings"]
         if item["check_id"] == checked["check_id"]
     )
+    assert finding["summary"] == "2 concerns · " + publication["reason"], (
+        finding["summary"]
+    )
     verify_compound_proposal(finding, publication)
     request("checks/approvals/revoke", token=READ_TOKEN, body=compound)
 

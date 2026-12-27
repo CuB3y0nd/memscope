@@ -49,7 +49,13 @@ pub(crate) const FINDING_QUERY: &str = "
                 SELECT FROM reviewable_write_sources provenance
                 WHERE provenance.source_id = r.source_id AND provenance.write_event_id = r.event_id
                   AND provenance.extraction_position <= a.through AND provenance.write_position <= a.through
-            ) END THEN a.proof #>> '{verification,publication,reason}' END AS summary
+            ) END THEN
+                CASE WHEN jsonb_array_length(a.proof #> '{verification,publication,concerns}') > 0
+                    THEN concat(jsonb_array_length(a.proof #> '{verification,publication,concerns}') + 1,
+                                ' concerns · ', a.proof #>> '{verification,publication,reason}')
+                    ELSE a.proof #>> '{verification,publication,reason}'
+                END
+            END AS summary
     FROM public_finding_revisions f
     JOIN check_registrations r ON r.registration_id = f.finding_id
     JOIN check_attempts a ON a.attempt_id = f.result ->> 'check_id'

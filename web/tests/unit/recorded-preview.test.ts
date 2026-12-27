@@ -6,8 +6,14 @@ import {
   checkPreparation,
   pendingChecks,
 } from "../../src/journal/evidence/check.ts";
+import { contentPart } from "../../src/journal/evidence/content.ts";
+import { journalEvent } from "../../src/journal/evidence/event.ts";
 import { findingInbox } from "../../src/journal/evidence/finding.ts";
-import { memoryUses } from "../../src/journal/evidence/memory.ts";
+import {
+  memoryHead,
+  memoryUses,
+  versionLineage,
+} from "../../src/journal/evidence/memory.ts";
 
 function receiptMs(received: string) {
   return Date.parse(received.replace(" ", "T") + "Z");
@@ -179,6 +185,85 @@ test("recorded model uses return bounded pages in reverse receipt order", () => 
     );
     expect(new Set(reads).size).toBe(reads.length);
     expect(reads).toEqual(reads.toSorted((a, b) => b - a));
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("preview exposes attachments only once the exact owning event is visible", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.dispatch);
+    const recorded = run.scenario.attachments[0];
+    if (!recorded) throw new Error("Expected an archived attachment");
+    const { source_id, event_id } = recorded;
+    const original = run.scenario.events.find(
+      ({ observation }) => observation.event_id === event_id,
+    );
+    if (!original) throw new Error("Expected the owning event");
+    const ref = `http://127.0.0.1/v1/events/${source_id}/${event_id}`;
+    const first = new URL(`${ref}/content/model_request/0`);
+    now.mockReturnValue(run.due(original.position) - 1);
+    expect(journal(first, run)).toBeUndefined();
+    now.mockReturnValue(run.due(original.position));
+    const event = journalEvent.parse(journal(new URL(ref), run));
+    const summary = event.contents?.find(
+      ({ field }) => field === "model_request",
+    );
+    if (!summary) throw new Error("Expected the original model request");
+    const parts = Array.from(
+      { length: summary.chunks },
+      (_, index) =>
+        contentPart.parse(
+          journal(
+            new URL(`${ref}/content/model_request/${String(index)}`),
+            run,
+          ),
+        ).text,
+    );
+    expect(parts).toEqual(recorded.parts["model_request"]);
+    expect(Buffer.byteLength(parts.join(""))).toBe(Number(summary.byte_length));
+    expect(
+      journal(
+        new URL(`${ref}/content/model_request/${String(parts.length)}`),
+        run,
+      ),
+    ).toBeUndefined();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("preview traces exact native successors without branching on the Finding family", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    for (const [scenario, count] of [
+      [replayCases.dispatch, 1],
+      [replayCases.cedar, 3],
+    ] as const) {
+      now.mockReturnValue(0);
+      const run = createPlayback(scenario);
+      const first = scenario.events.find(
+        ({ observation }) => observation.payload.kind === "mutation",
+      );
+      const id = first?.observed_version_id;
+      if (!id) throw new Error("Expected a recorded write");
+      now.mockReturnValue(
+        Math.max(...scenario.events.map(({ position }) => run.due(position))),
+      );
+      const root = `http://127.0.0.1/v1/memory-versions/${id}`;
+      const lineage = versionLineage.parse(
+        journal(new URL(`${root}/lineage`), run),
+      );
+      expect(lineage.versions).toHaveLength(count);
+      expect(lineage.versions[1]?.previous_version_id).toBe(
+        count === 3 ? id : undefined,
+      );
+      expect(memoryHead.parse(journal(new URL(`${root}/head`), run))).toEqual({
+        status: "unknown",
+        reason: "no_verified_baseline",
+      });
+    }
   } finally {
     now.mockRestore();
   }

@@ -3,10 +3,13 @@
 import argparse
 import json
 import re
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+
+from memscope.capture.evidence.content import FrozenContent
 
 from benchmarks.walkthrough.desk import render_answer
 
@@ -40,8 +43,62 @@ def task_payload(event: dict[str, Any]) -> dict[str, Any]:
     return decoded if isinstance(decoded, dict) else {}
 
 
-def clean_event(event: dict[str, Any]) -> dict[str, Any]:
-    """Publish recorded evidence fields and omit unreviewed model envelopes."""
+def original_predecessor(
+    event: dict[str, Any], events: list[dict[str, Any]]
+) -> str | None:
+    """Keep a direct link only when the archive contains its native evidence."""
+    payload = event["observation"]["payload"]
+    receipt = payload["native_write"]
+    previous = receipt["previous"]
+    candidates = [
+        row
+        for row in events
+        if row["source_id"] == event["source_id"]
+        and row["observation"]["payload"].get("native_id")
+        == payload["native_id"]
+    ]
+    prior = next(
+        (
+            row
+            for row in candidates
+            if row["observation"]["event_id"] == previous["event_id"]
+        ),
+        None,
+    )
+    if prior is None or not prior.get("observed_version_id"):
+        return None
+    old = prior["observation"]["payload"]
+    old_receipt = old.get("native_write", {})
+    scope = (receipt["native_scope"], receipt["scope_lifecycle"])
+    if (
+        (old_receipt.get("native_scope"), old_receipt.get("scope_lifecycle"))
+        != scope
+        or old_receipt.get("position") != previous["position"]
+        or old.get("text") != previous["text"]
+    ):
+        return None
+    first, last = sorted((int(prior["position"]), int(event["position"])))
+    for row in candidates:
+        other = row["observation"]["payload"]
+        native = other.get("native_write")
+        if (
+            other.get("change") == "delete"
+            and first < int(row["position"]) < last
+        ):
+            return None
+        if native and int(previous["position"]) < int(native["position"]) < int(
+            receipt["position"]
+        ):
+            return None
+    return str(previous["event_id"])
+
+
+def clean_event(
+    event: dict[str, Any],
+    events: list[dict[str, Any]],
+    attachments: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Export the original observation and complete recorded attachments."""
     fields = (
         "source_id",
         "position",
@@ -53,19 +110,44 @@ def clean_event(event: dict[str, Any]) -> dict[str, Any]:
         "recall_versions",
     )
     data = {key: event[key] for key in fields if key in event}
+    data["observation"] = deepcopy(data["observation"])
     payload = data["observation"]["payload"]
-    if payload["kind"] == "context_use":
-        payload["request"] = payload["response"] = {"status": "not_captured"}
-    elif payload["kind"] == "operation":
-        payload["inputs"].pop("request", None)
-        for key in ("recent_messages", "existing_memories"):
-            # These contain only authored fictional conversation and memory.
-            if key in payload["inputs"]:
-                payload["inputs"][key] = event.get("content_evidence", {}).get(
-                    f"extraction_{key}", payload["inputs"][key]
-                )
-    if previous := payload.get("native_write", {}).get("previous"):
-        data["previousEventId"] = previous["event_id"]
+    event_id = data["observation"]["event_id"]
+    summaries = []
+    parts = {}
+    for field, captured in event.get("content_evidence", {}).items():
+        if captured["status"] != "available" or not captured["text"]:
+            continue
+        body = captured["text"].encode()
+        content = FrozenContent(body, complete=True)
+        chunks = [
+            json.loads(packet)["contents"][0]["text"]
+            for packet in content.packets(event_id, field)
+        ]
+        summaries.append(
+            {
+                "field": field,
+                "status": "available",
+                "byte_length": str(len(body)),
+                "chunks": len(chunks),
+                "received": len(chunks),
+            }
+        )
+        parts[field] = chunks
+    if summaries:
+        data["contents"] = summaries
+        attachments.append(
+            {
+                "source_id": data["source_id"],
+                "event_id": event_id,
+                "parts": parts,
+            }
+        )
+    if payload.get("native_write", {}).get("previous"):
+        if previous := original_predecessor(event, events):
+            data["previousEventId"] = previous
+        else:
+            data["unverifiedPredecessor"] = True
     if payload["kind"] == "mutation" and payload.get("extraction_event_id"):
         data["operation_event_id"] = payload["extraction_event_id"]
     return data
@@ -145,7 +227,7 @@ def meter(root: Path) -> list[dict[str, Any]]:
 
 
 def recorded_retry(
-    root: Path, through: str
+    root: Path, through: str, attachments: list[dict[str, Any]]
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Export a completed retry only when the running Target recorded one."""
     paths = list(root.glob("retry_*/retry.json"))
@@ -163,7 +245,7 @@ def recorded_retry(
     if not isinstance(output, str) or not output:
         raise ValueError("The application did not answer the retry")
     events = [
-        clean_event(row)
+        clean_event(row, retry["events"], attachments)
         for row in sorted(
             retry["events"], key=lambda event: int(event["position"])
         )
@@ -266,7 +348,8 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
             }
         findings.append(value)
 
-    retry, retry_question = recorded_retry(root, source["through"])
+    attachments: list[dict[str, Any]] = []
+    retry, retry_question = recorded_retry(root, source["through"], attachments)
     versions = {
         (event["source_id"], event["observation"]["event_id"]): event.get(
             "observed_version_id"
@@ -338,7 +421,8 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
         )
 
     return {
-        "events": [clean_event(event) for event in events],
+        "events": [clean_event(event, events, attachments) for event in events],
+        "attachments": attachments,
         "turns": turns,
         "findings": sorted(findings, key=lambda record: record["seen"]),
         "checks": [artifact["result"] for artifact in check_records.values()],
