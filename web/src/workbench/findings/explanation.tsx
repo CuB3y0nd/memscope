@@ -138,7 +138,7 @@ function Concern({
   );
 }
 
-/** Show the published reasoning without repeating the Finding's title. */
+/** Show the short review headline and its published reasoning. */
 export function FindingRationale({
   explanation,
 }: {
@@ -148,14 +148,15 @@ export function FindingRationale({
   return (
     <section className="finding-reason" aria-labelledby="finding-rationale">
       <h2 id="finding-rationale">Why This Was Flagged</h2>
-      {review && review.explanation !== review.headline ? (
-        <p className="finding-rationale">{review.explanation}</p>
+      {review?.headline ? (
+        <>
+          <h3 className="text-ink">{review.headline}</h3>
+          {review.explanation !== review.headline && (
+            <p className="finding-rationale">{review.explanation}</p>
+          )}
+        </>
       ) : (
-        <p className="text-muted">
-          {review
-            ? "The approved check recorded a violation."
-            : "No review explanation was published."}
-        </p>
+        <p className="text-muted">No review explanation was published.</p>
       )}
     </section>
   );

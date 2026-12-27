@@ -71,6 +71,7 @@
     @apply grid gap-1.5;
   }
 
+  .finding-reason h3,
   .finding-source h3 {
     @apply text-sm font-semibold;
   }
