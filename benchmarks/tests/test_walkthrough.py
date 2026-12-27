@@ -24,6 +24,7 @@ from benchmarks.runner.deployment import Journal
 from benchmarks.runner.gateway import CHAT
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.runner.model_recording import record_model_calls
+from benchmarks.runner.restored.responses import LIVE_TASK_SECONDS
 from benchmarks.scenarios import FAMILIES, Scenario, catalog
 from benchmarks.scenarios.simulation import _questions, simulate
 from benchmarks.walkthrough import traffic as walkthrough_traffic
@@ -583,7 +584,7 @@ def test_replay_reader_uses_the_native_task_timeout(tmp_path: Path) -> None:
         repair_traffic.send_frames(
             ["target"], {}, tmp_path, [frame], tmp_path / "conversation.jsonl"
         )
-    assert read.call_args.kwargs["timeout"] == repair_traffic.LIVE_TASK_SECONDS
+    assert read.call_args.kwargs["timeout"] == LIVE_TASK_SECONDS
 
 
 def test_model_recording_waits_for_the_native_model_timeout() -> None:
