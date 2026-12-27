@@ -362,8 +362,8 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(
     summary
       .getByRole("region", { name: "Why This Was Flagged" })
-      .getByRole("heading", { level: 3 }),
-  ).toHaveText(headline);
+      .getByText(headline),
+  ).toHaveCount(0);
   const excerpts = summary.getByRole("region", { name: "Source and Memory" });
   await expect(excerpts.locator("mark")).toHaveText([
     "moved my notebook",
