@@ -511,7 +511,13 @@ stop_server
 "${compose[@]}" exec -T postgres createdb --username memscope protected_transitions
 set_revision_profile qualified
 start_server protected_transitions --native-write-registration "$registration"
-DATABASE_URL="$database_base/protected_transitions" MEMSCOPE_NATIVE_REGISTRATION="$registration" run_smoke checks.state_transition "$registration"
+(
+    cd "$scratch"
+    DATABASE_URL="$database_base/protected_transitions" MEMSCOPE_NATIVE_REGISTRATION="$registration" \
+    PYTHONOPTIMIZE=0 PYTHONPATH="$repository/python/runner/src:$repository/tests/integration/journal:$repository" \
+        uv run --project "$repository/examples/benchmark-agent" --locked --no-env-file \
+        python -m cases.checks.state_transition "$registration"
+)
 if [[ "${1:-}" == --browser ]]; then
     MEMSCOPE_TEST_STATE_TRANSITION=1 pnpm --dir web test:e2e --grep 'uses the shared trigger editor'
 fi
