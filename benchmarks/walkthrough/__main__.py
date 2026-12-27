@@ -24,12 +24,11 @@ from memscope_runner.workflow import Row, Stopped, failure_cause
 from memscope_runner.workflow.coordinator import monitor
 from memscope_runner.workflow.providers.codex.account import account_environment
 from memscope_runner.workflow.providers.kimi import runtime as kimi
-from memscope_runner.workflow.screening import AUTOMATED_MEMORY_CHECKS
 
 from benchmarks.repair.execution import Verification
-from benchmarks.repair.workload import approve_preset
 from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
+from benchmarks.walkthrough import triggers
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.retry import VersionFinding
 from benchmarks.walkthrough.traffic import replay_timeout
@@ -132,21 +131,8 @@ def _launch(
     root.mkdir(mode=0o700)
     owner.connect()
     _enable(owner)
-    source = owner.attempt.capture["backend"]["id"]
-    approvals = []
-    with owner.owner():
-        for preset, name in AUTOMATED_MEMORY_CHECKS.items():
-            approval = approve_preset(
-                WORKER,
-                preset,
-                source,
-                name=name,
-                continuous=True,
-                investigate=not manual_investigation,
-            )
-            dispatch(WORKER, "enroll", approval)
-            approvals.append(approval)
-    save_private(root / "approvals.json", {"checks": approvals})
+    approvals = triggers.enroll(owner, investigate=not manual_investigation)
+    save_private(root / "triggers.json", triggers.capture(owner))
     finished = Event()
     cancel = Event()
 

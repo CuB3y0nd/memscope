@@ -5,7 +5,13 @@ import rates from "../../benchmarks/scenarios/memory-evolution/cedar-runner-rate
 import kestrel from "./recordings/kestrel.json" with { type: "json" };
 import maple from "./recordings/maple.json" with { type: "json" };
 import cedar from "./recordings/cedar.json" with { type: "json" };
-import { checkReference, checkResult } from "../src/journal/evidence/check.ts";
+import {
+  checkApproval,
+  checkResult,
+  checkSources,
+  checkTemplates,
+  registeredDefinition,
+} from "../src/journal/evidence/check.ts";
 import { contentPart } from "../src/journal/evidence/content.ts";
 import { journalEvent } from "../src/journal/evidence/event.ts";
 import { findingExperiments } from "../src/journal/evidence/experiment.ts";
@@ -57,7 +63,13 @@ const archive = z.object({
     }),
   ),
   checks: z.array(checkResult),
-  approvals: z.array(checkReference).length(2),
+  triggers: z.object({
+    templates: checkTemplates,
+    sources: checkSources,
+    approvals: z.array(
+      z.object({ binding: checkApproval, definition: registeredDefinition }),
+    ),
+  }),
   usage: z.array(
     z.object({
       at: z.number(),

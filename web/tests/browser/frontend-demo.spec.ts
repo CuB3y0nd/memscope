@@ -100,6 +100,70 @@ test.describe("frontend demo", () => {
     await page.getByRole("button", { name: "Choose another scenario" }).click();
   });
 
+  test("opens recorded trigger settings in the Workbench editor", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(40_000);
+    const base = baseUrl ?? "";
+    for (const [scenario, { triggers }] of Object.entries(replayCases)) {
+      await request.post(base + "/demo/reset");
+      await page.goto(base + "/checks");
+      await page.getByRole("button", { name: "New check" }).click();
+      const draft = page.getByRole("dialog", { name: "New check" });
+      const preset = draft.getByRole("combobox", { name: "Preset" });
+      await preset.click();
+      await expect(page.getByRole("option")).toHaveText(
+        triggers.templates.map(({ name }) => name),
+      );
+      await page.keyboard.press("Escape");
+      await draft.getByRole("button", { name: "Done" }).click();
+
+      const started = await request.post(base + "/start", {
+        data: { scenario },
+      });
+      expect(started.ok()).toBe(true);
+      for (const { binding, definition } of triggers.approvals) {
+        await page
+          .getByRole("link", { name: binding.name, exact: false })
+          .click();
+        await expect(
+          page.getByText(definition.statement, { exact: true }),
+        ).toBeVisible();
+        await page.getByRole("button", { name: "Edit check" }).click();
+        const editor = page.getByRole("dialog", { name: "Edit check" });
+        const name = editor.getByRole("textbox", { name: "Check name" });
+        const question = editor.getByRole("textbox", {
+          name: "Check question",
+        });
+        await expect(name).toHaveValue(binding.name);
+        await expect(question).toHaveValue(definition.statement);
+        await expect(
+          editor.getByRole("combobox", { name: "Queue a check" }),
+        ).toHaveText("On matching writes after approval");
+        await expect(
+          editor.getByRole("combobox", { name: "Prepare an investigation" }),
+        ).toHaveText("After a check confirms an issue");
+        const evidence = editor.getByRole("checkbox", { checked: true });
+        await expect(evidence).toHaveCount(
+          definition.investigation?.initial_evidence.length ?? 0,
+        );
+        await expect(
+          editor.getByRole("textbox", {
+            name: "Investigation question (optional)",
+          }),
+        ).toHaveValue(definition.investigation?.question ?? "");
+        await question.fill("Draft question for this preview");
+        await editor.getByRole("button", { name: "Done" }).click();
+        await expect(
+          page.getByText(definition.statement, { exact: true }),
+        ).toBeVisible();
+        await page.getByRole("link", { name: "All checks" }).click();
+      }
+    }
+    await request.post(base + "/demo/reset");
+  });
+
   const cases = [
     {
       title: "Kestrel",

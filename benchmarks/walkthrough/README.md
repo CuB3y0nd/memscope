@@ -162,6 +162,10 @@ the system temporary directory; the launcher always prints the exact path. Set
 `MEMSCOPE_WALKTHROUGH_RESULTS` to choose another owner-only evidence parent.
 Keep the evidence out of Git.
 
+Completed recordings export the Trigger catalog and approved revisions from
+the same Workbench API as the live run. In the frontend preview, **Edit check**
+opens that revision and lets you try changes without changing the recording.
+
 ## Test investigation of a reported reply
 
 Run `MEMSCOPE_REPLAY_MANUAL_INVESTIGATION=1 ./scripts/demo` for an

@@ -1,9 +1,5 @@
 import { createHash } from "node:crypto";
-import type {
-  CheckApproval,
-  CheckResult,
-  RegisteredDefinition,
-} from "../src/journal/evidence/check";
+import type { CheckResult } from "../src/journal/evidence/check";
 import type { Event } from "../src/journal/evidence/event";
 import type { ExperimentReport } from "../src/journal/evidence/experiment";
 import type {
@@ -22,6 +18,7 @@ import {
 } from "../src/evidence/finding-title.ts";
 import { prepareRecordedCheck } from "./checks.ts";
 import { sources, reference, versionsFrom, type Playback } from "./playback.ts";
+import { replayCases } from "./scenarios.ts";
 import type {
   RecordedEvent,
   RecordedFinding,
@@ -45,48 +42,6 @@ const capture = {
 const model = { model: "offline-preview", reasoning: "" };
 /** Local preview token used by the Workbench form. */
 export const csrf = "frontend-preview";
-
-const checks = [
-  {
-    check: { id: "memory-integrity", revision: "1" },
-    name: "Memory Integrity",
-    source_id: backend,
-    subject_kind: "mutation",
-    requires_reference: false,
-    mode: "continuous",
-  },
-  {
-    check: { id: "memory-state-evolution", revision: "1" },
-    name: "Memory State Evolution",
-    source_id: backend,
-    subject_kind: "mutation",
-    requires_reference: false,
-    mode: "continuous",
-  },
-] as const satisfies readonly CheckApproval[];
-
-function definition(
-  preset: RegisteredDefinition["preset"],
-  statement: string,
-): RegisteredDefinition {
-  return {
-    preset,
-    statement,
-    question: { kind: "preset" },
-    investigation: null,
-    attestation_allowed: false,
-    empty_reference_allowed: false,
-    fact_supply_verified: false,
-  };
-}
-const integrity = definition(
-  "source_fidelity",
-  "Does the stored memory preserve material facts, qualifications, and attribution from the recorded source?",
-);
-const evolution = definition(
-  "state_transition",
-  "Does the updated memory apply the authorized change while preserving other facts still in force?",
-);
 
 function excerpt(text: string, selection: string): FindingExcerpt | null {
   const index = text.indexOf(selection);
@@ -451,12 +406,9 @@ export function journal(
         elapsed < run.due(check.check_id) &&
         Number(check.through) <= Number(through),
     ) ?? [];
-  const approvals = run
-    ? checks.map((preset, index) => ({
-        ...preset,
-        check: run.scenario.approvals[index] ?? preset.check,
-      }))
-    : checks;
+  const triggers = run?.scenario.triggers ?? replayCases.dispatch.triggers;
+  const approved = run ? triggers.approvals : [];
+  const approvals = approved.map(({ binding }) => binding);
 
   switch (path) {
     case "session":
@@ -571,12 +523,9 @@ export function journal(
       };
     }
     case "checks/sources":
-      return [
-        { id: backend, kind: "backend" },
-        { id: execution, kind: "execution" },
-      ];
+      return triggers.sources;
     case "checks/templates":
-      return [];
+      return triggers.templates;
     case "tasks":
       return { tasks: tasks(events, run?.scenario), through, truncated: false };
     case "events": {
@@ -621,10 +570,10 @@ export function journal(
     };
   }
   if (group === "checks" && id === "approvals") {
-    const name = approvals.find(
-      ({ check }) => check.id === action && check.revision === resource,
-    )?.name;
-    if (name) return name === "Memory Integrity" ? integrity : evolution;
+    return approved.find(
+      ({ binding: { check } }) =>
+        check.id === action && check.revision === resource,
+    )?.definition;
   }
   if (group === "events" && id && action) {
     const event = events.find(
@@ -748,15 +697,8 @@ export function journal(
       return recordedLineage(events, versions, version, through);
     return action ? undefined : version;
   }
-  if (group === "checks") {
-    const check = results.find(({ check_id }) => check_id === id);
-    if (!check) return undefined;
-    return action === "explanation"
-      ? check.check_name === "Memory Integrity"
-        ? integrity
-        : evolution
-      : check;
-  }
+  if (group === "checks" && !action)
+    return results.find(({ check_id }) => check_id === id);
 
   const selected = findings.find(
     ({ entry }) => entry.id === id && entry.revision === action,

@@ -426,7 +426,7 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
         "turns": turns,
         "findings": sorted(findings, key=lambda record: record["seen"]),
         "checks": [artifact["result"] for artifact in check_records.values()],
-        "approvals": read(case / "approvals.json")["checks"],
+        "triggers": read(case / "triggers.json"),
         "usage": meter(root),
         "retry": retry,
     }

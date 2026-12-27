@@ -44,6 +44,8 @@ export function CheckForm({
 }) {
   const csrf = useCsrf();
   const cache = useQueryClient();
+  const recorded =
+    document.querySelector('meta[name="memscope-recorded-preview"]') !== null;
   const [name, setName] = useState(existing?.binding.name ?? template.name);
   const [question, setQuestion] = useState(
     existing?.definition.statement ?? template.statement,
@@ -122,7 +124,7 @@ export function CheckForm({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!valid || busy) return;
+    if (recorded || !valid || busy) return;
     if (submission.current?.key !== key) {
       submission.current = {
         key,
@@ -245,7 +247,10 @@ export function CheckForm({
         </div>
       )}
       <footer className="check-form-actions">
-        {existing && (
+        {recorded && (
+          <p className="text-sm text-muted">Changes here are temporary.</p>
+        )}
+        {!recorded && existing && (
           <button
             type="button"
             className="button quiet text-danger"
@@ -269,15 +274,21 @@ export function CheckForm({
             disabled={busy}
             onClick={close}
           >
-            Cancel
+            {recorded ? "Done" : "Cancel"}
           </button>
-          <button
-            type="submit"
-            className="button primary"
-            disabled={!valid || busy}
-          >
-            {busy ? "Saving…" : existing ? "Approve revision" : "Approve check"}
-          </button>
+          {!recorded && (
+            <button
+              type="submit"
+              className="button primary"
+              disabled={!valid || busy}
+            >
+              {busy
+                ? "Saving…"
+                : existing
+                  ? "Approve revision"
+                  : "Approve check"}
+            </button>
+          )}
         </div>
       </footer>
     </form>

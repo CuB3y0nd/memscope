@@ -316,6 +316,7 @@ export function replayDemo(): Plugin {
     },
     transformIndexHtml() {
       return [
+        { tag: "meta", attrs: { name: "memscope-recorded-preview" } },
         {
           tag: "script",
           children: `
