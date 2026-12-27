@@ -116,7 +116,7 @@ export function LineageCanvas({ children }: { children: ReactNode }) {
       cancelAnimationFrame(frame);
     };
   }, []);
-  const active = hover ?? focused;
+  const active = focused ?? hover;
   function nodeAt(target: EventTarget | null) {
     return target instanceof Element
       ? target.closest<HTMLElement>("[data-node]")?.dataset["node"]

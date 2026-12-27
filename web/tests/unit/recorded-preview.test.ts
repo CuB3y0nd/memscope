@@ -240,6 +240,7 @@ test("preview traces exact native successors without branching on the Finding fa
     for (const [scenario, count] of [
       [replayCases.dispatch, 1],
       [replayCases.cedar, 3],
+      [{ ...replayCases.cedar, category: "integrity" }, 3],
     ] as const) {
       now.mockReturnValue(0);
       const run = createPlayback(scenario);
