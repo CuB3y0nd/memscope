@@ -47,6 +47,9 @@ pub enum AnalystRuntimeError {
     /// The container or attached Docker command exited before the operation completed.
     #[error("Analyst container exited before completing the operation")]
     ContainerExited,
+    /// The guest exited unsuccessfully with bounded, redacted diagnostics.
+    #[error("Analyst container exited before completing the operation: {0}")]
+    ContainerFailed(String),
     /// One App Server operation exceeded the client's deadline.
     #[error("Analyst App Server operation failed")]
     AppServer(#[source] AppServerError),
@@ -159,6 +162,7 @@ impl AnalystRuntime {
             )],
             entrypoint: subscription.map(|_| include_str!("subscription.sh")),
             home_variable: "CODEX_HOME",
+            diagnostics: false,
         };
         self.launch(profile, move |mut attached| async move {
             execute(&mut attached, operation, subscription).await
@@ -207,7 +211,7 @@ impl AnalystRuntime {
             ) {
                 return Err(AnalystRuntimeError::Cancelled);
             }
-            let attached = container::attach(&self.docker, &self.name)?;
+            let attached = container::attach(&self.docker, &self.name, profile.diagnostics)?;
             tokio::select! {
                 biased;
                 _ = cancelled => Err(AnalystRuntimeError::Cancelled),

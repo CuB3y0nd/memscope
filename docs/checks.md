@@ -151,8 +151,11 @@ An enrolled Memory Usage check drains up to eight pending model requests with
 the same blind semantic-review protocol. Each original job retains its own
 subject and result. A violation publishes the first failed review basis as its
 Finding explanation without write or source excerpts. Older results use that
-stored basis when no explicit publication exists. No write-repair investigation
-starts from this context check.
+stored basis when no explicit publication exists. If the provider turn fails,
+the worker settles each opened job as inconclusive with an unavailable-review
+basis before stopping the replay; it does not leave pending work or publish a
+Finding without a semantic decision. No write-repair investigation starts from
+this context check.
 
 A reviewer accepts inferences supported at the precision the write
 claims. A violation needs two unambiguous excerpts that support different

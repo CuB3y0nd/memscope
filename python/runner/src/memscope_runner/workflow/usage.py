@@ -4,12 +4,27 @@ from pathlib import Path
 from threading import Event
 
 from memscope_runner.fields import items, record, text
-from memscope_runner.worker import WORKER, check, save_private, settle
+from memscope_runner.worker import WORKER, check, read, save_private, settle
 from memscope_runner.workflow import Owner, Row
 from memscope_runner.workflow.review import assess_requests
 
 _BATCH_SIZE = 8
 _COALESCE_SECONDS = 3
+
+
+def _review_unavailable(report: Path) -> Row:
+    """Resolve the registered check without inventing a semantic verdict."""
+    pending = record(read(report)["pending"])
+    return {
+        "request_sha256": text(pending["request_sha256"]),
+        "decisions": [
+            {
+                "holds": None,
+                "witnesses": [],
+                "basis": "The independent reviewer did not return a usable decision.",
+            }
+        ],
+    }
 
 
 def _publish_violation(decision: Row) -> Row:
@@ -89,6 +104,21 @@ class UsageReview:
         save_private(path, {"pending": pending})
         return job, path
 
+    def _settle(self, item: Row, job: str, decision: Row) -> None:
+        """Commit one terminal review result before exposing another failure."""
+        result = settle(
+            WORKER,
+            job,
+            _publish_violation(decision),
+            self.root / f"usage-result-{job}.json",
+            database=self.owner.database,
+        )
+        if result["subject"] != item["subject"]:
+            raise ValueError(
+                "Journal returned a different Memory Usage subject"
+            )
+        self.results.append({"outcome": result["outcome"]})
+
     def drain(self, *, cancel: Event) -> int:
         """Review one bounded batch and settle each original job independently."""
         jobs: list[str] = []
@@ -102,25 +132,19 @@ class UsageReview:
             reports.append(report)
         if not jobs:
             return 0
-        decisions = assess_requests(
-            self.owner,
-            self.root,
-            {"kind": "screening", "jobs": jobs},
-            tuple(reports),
-        )
-        for item, job, decision in zip(pending, jobs, decisions, strict=True):
-            result = settle(
-                WORKER,
-                job,
-                _publish_violation(decision),
-                self.root / f"usage-result-{job}.json",
-                database=self.owner.database,
+        try:
+            decisions = assess_requests(
+                self.owner,
+                self.root,
+                {"kind": "screening", "jobs": jobs},
+                tuple(reports),
             )
-            if result["subject"] != item["subject"]:
-                raise ValueError(
-                    "Journal returned a different Memory Usage subject"
-                )
-            self.results.append({"outcome": result["outcome"]})
+        except Exception:
+            for item, job, report in zip(pending, jobs, reports, strict=True):
+                self._settle(item, job, _review_unavailable(report))
+            raise
+        for item, job, decision in zip(pending, jobs, decisions, strict=True):
+            self._settle(item, job, decision)
         return len(jobs)
 
     def monitor(self, done: Event, cancel: Event) -> None:

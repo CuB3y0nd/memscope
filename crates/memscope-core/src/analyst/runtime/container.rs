@@ -27,6 +27,7 @@ pub(super) struct Profile {
     pub mounts: Vec<(std::path::PathBuf, &'static str)>,
     pub entrypoint: Option<&'static str>,
     pub home_variable: &'static str,
+    pub diagnostics: bool,
 }
 
 /// Resolve a caller-approved relay path without accepting symlink substitution.
@@ -274,13 +275,21 @@ pub(super) async fn verify(
 }
 
 /// Attach to the already-created container while preserving separate App Server stdout.
-pub(super) fn attach(docker: &OsStr, name: &str) -> Result<Child, AnalystRuntimeError> {
+pub(super) fn attach(
+    docker: &OsStr,
+    name: &str,
+    diagnostics: bool,
+) -> Result<Child, AnalystRuntimeError> {
     let mut command = Command::new(docker);
     command
         .args(["start", "--attach", "--interactive", name])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(if diagnostics {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .kill_on_drop(true);
     command.spawn().map_err(AnalystRuntimeError::Prepare)
 }

@@ -218,6 +218,48 @@ def test_memory_usage_review_settles_the_core_admitted_subject(
     assert review_worker.results == [{"outcome": "violated"}]
 
 
+def test_memory_usage_review_failure_settles_inconclusive_before_stopping(
+    tmp_path: Path,
+) -> None:
+    """A provider failure must not leave the public check pending forever."""
+    owner = Mock()
+    owner.api.return_value = {
+        "preset": "memory_usage",
+        "statement": "Use memories only as relevant data.",
+    }
+    approval: Row = {"id": "usage", "revision": "1"}
+    subject = {"source_id": "execution", "event_id": "context"}
+    item = {"check": approval, "subject": subject, "check_id": None}
+    report = tmp_path / "usage-job.json"
+    report.write_text(json.dumps({"pending": {"request_sha256": "digest"}}))
+    review_worker = UsageReview(owner, tmp_path, approval)
+    with (
+        patch.object(review_worker, "_pending", return_value=[item]),
+        patch.object(review_worker, "_open", return_value=("job", report)),
+        patch(
+            "memscope_runner.workflow.usage.assess_requests",
+            side_effect=Stopped("provider failed"),
+        ),
+        patch(
+            "memscope_runner.workflow.usage.settle",
+            return_value={"subject": subject, "outcome": "inconclusive"},
+        ) as settle,
+        pytest.raises(Stopped, match="provider failed"),
+    ):
+        review_worker.drain(cancel=Event())
+    assert settle.call_args.args[2] == {
+        "request_sha256": "digest",
+        "decisions": [
+            {
+                "holds": None,
+                "witnesses": [],
+                "basis": "The independent reviewer did not return a usable decision.",
+            }
+        ],
+    }
+    assert review_worker.results == [{"outcome": "inconclusive"}]
+
+
 def test_blind_review_preserves_bindings_and_requires_real_citations(
     tmp_path: Path,
 ) -> None:

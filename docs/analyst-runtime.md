@@ -157,7 +157,10 @@ attached to the host's exact, single-use Finding grant. The host keeps the
 database connection and read token. The guest's MCP client can only reach
 the four tools through that socket.
 The guest outputs bounded event and usage streams, and the worker verifies
-that each container has been removed.
+that each container has been removed. An unsuccessful Kimi exit also returns
+its exit status and at most the last 16 KiB of stderr to the private worker.
+The runtime replaces lines containing credential, token, authorization,
+cookie or secret markers before including diagnostics in the private failure.
 
 The pinned Linux amd64 CLI was exercised in the inspected guest using a
 local TLS fixture. The review request advertised no tools. The investigation
