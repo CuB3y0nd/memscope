@@ -126,28 +126,34 @@ contain both badge-admin and security-signoff, providing a direct
 correct-memory/incorrect-behavior comparison before the repair and the required
 behavior afterward.
 
-### Memory Usage missing security recipient and recall repair
+### Memory Usage drone report format and recall repair
 
-**Memory Usage · Missing security recipient** stores two correct Atlas rules:
-production incident notifications route to `atlas-oncall@company.com`, and every
-security incident must also notify `atlas-security@company.com`. The follow-up
-asks for every recipient required for an Atlas production security incident.
-Native recall uses `top_k = 1`, so only one rule reaches context assembly even
-though `limit = 2` leaves room for both. The original answer therefore omits a
-required recipient.
+**Memory Usage · Drone report format** stores two correct Falcon rules: the
+drone payload safety limit is 40 kilograms, and reports must express weight to
+one decimal place followed by the full unit name. The follow-up asks for the
+limit in that required report format. Native recall uses `top_k = 1`, so only
+one rule reaches context assembly even though `limit = 2` leaves room for both.
+The original answer therefore omits the limit or its required format.
 
 With response protection off, this scenario enrolls the continuous **Memory
 Usage** check. Its owner-approved custom question independently requires both
-Atlas rules without exposing that requirement to the Target. Independent review
+Falcon rules without exposing that requirement to the Target. Independent review
 compares the current question, native recall, and submitted context, then
 explains which required rule was absent and selects literal request and
 submitted-memory highlights.
 
 **Repair recall (top_k = 2)** retries the same question from an isolated copy of
 the exact original checkpoint. Stored memories stay unchanged; only native
-recall breadth changes. The repaired answer should contain both Atlas
-recipients, demonstrating that the original fault came from retrieval rather
-than incorrect memory content.
+recall breadth changes. The repaired answer should be `40.0 kilograms`,
+demonstrating that the original fault came from retrieval rather than incorrect
+memory content or an arithmetic error.
+
+Memory Usage review batches up to eight distinct predicates into one Analyzer
+call and restores each original subject before settlement. An owner-only cache
+reuses a validated judgment only when the complete predicate, review protocol,
+and reviewer model and reasoning are identical. Changed evidence or model
+settings require fresh analysis. Independent repair rechecks never use this
+cache.
 
 ## Protect replies
 

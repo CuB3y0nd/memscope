@@ -5,6 +5,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
+from typing import cast
 from unittest.mock import ANY, Mock, patch
 
 import pytest
@@ -13,7 +14,7 @@ from memscope_runner.workflow import Row, Stopped, coordinator, subscription
 from memscope_runner.workflow.planning import Plan, investigate
 from memscope_runner.workflow.providers.codex import account as codex_account
 from memscope_runner.workflow.providers.kimi import runtime as kimi_runtime
-from memscope_runner.workflow.review import assess
+from memscope_runner.workflow.review import assess, assess_usage_requests
 from memscope_runner.workflow.screening import (
     PendingWrite,
     Screening,
@@ -273,6 +274,123 @@ def test_memory_usage_review_failure_settles_inconclusive_before_stopping(
         ],
     }
     assert review_worker.results == [{"outcome": "inconclusive"}]
+
+
+def test_usage_batches_and_persistently_caches_exact_predicates(
+    tmp_path: Path,
+) -> None:
+    """Call once per distinct predicate, then only for model or evidence changes."""
+    owner = Mock()
+    owner.api.return_value = {
+        "budget": {"reviewer": {"model": "kimi-code/test", "reasoning": "low"}}
+    }
+    requests = (
+        {
+            "kind": "satisfies",
+            "criterion": "Keep the current request scope.",
+            "actual": "North request and memories",
+            "evidence": [],
+        },
+        {
+            "kind": "satisfies",
+            "criterion": "Keep the current request scope.",
+            "actual": "Atlas request and memories",
+            "evidence": [],
+        },
+    )
+    reports = []
+    for index, request in enumerate((requests[0], requests[1], requests[0])):
+        path = tmp_path / f"usage-{index}.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "pending": {
+                        "request_sha256": f"digest-{index}",
+                        "requests": [request],
+                    }
+                }
+            )
+        )
+        reports.append(path)
+
+    def review(*args: object) -> Row:
+        values = cast(list[Row], args[3])
+        return {
+            "items": [
+                {
+                    "key": row["key"],
+                    "status": "fail",
+                    "witnesses": [],
+                    "why": f"Fault {row['key']}",
+                    "request_highlight": "",
+                    "memory_highlights": [],
+                }
+                for row in values
+            ]
+        }
+
+    with patch(
+        "memscope_runner.workflow.review.turn", side_effect=review
+    ) as model:
+        first = assess_usage_requests(
+            owner, tmp_path, {"kind": "screening"}, tuple(reports)
+        )
+    assert model.call_count == 1
+    assert len(model.call_args.args[3]) == 2
+    assert len(list((tmp_path / "review-cache").glob("*.json"))) == 2
+    assert [item["request_sha256"] for item in first] == [
+        "digest-0",
+        "digest-1",
+        "digest-2",
+    ]
+    assert first[0]["decisions"] == first[2]["decisions"]
+    assert first[0]["decisions"] != first[1]["decisions"]
+
+    with patch("memscope_runner.workflow.review.turn") as cached:
+        repeated = assess_usage_requests(
+            owner, tmp_path, {"kind": "screening"}, tuple(reports)
+        )
+    cached.assert_not_called()
+    assert repeated == first
+
+    owner.api.return_value["budget"]["reviewer"]["reasoning"] = "high"
+    with patch(
+        "memscope_runner.workflow.review.turn", side_effect=review
+    ) as changed_profile:
+        assess_usage_requests(
+            owner, tmp_path, {"kind": "screening"}, tuple(reports)
+        )
+    assert changed_profile.call_count == 1
+    assert len(changed_profile.call_args.args[3]) == 2
+    owner.api.return_value["budget"]["reviewer"]["reasoning"] = "low"
+
+    changed = tmp_path / "changed.json"
+    changed.write_text(
+        json.dumps(
+            {
+                "pending": {
+                    "request_sha256": "digest-changed",
+                    "requests": [
+                        {
+                            **requests[1],
+                            "actual": "Atlas with a different memory",
+                        }
+                    ],
+                }
+            }
+        )
+    )
+    with patch(
+        "memscope_runner.workflow.review.turn", side_effect=review
+    ) as changed_model:
+        assess_usage_requests(
+            owner,
+            tmp_path,
+            {"kind": "screening"},
+            (reports[0], changed),
+        )
+    assert changed_model.call_count == 1
+    assert len(changed_model.call_args.args[3]) == 1
 
 
 def test_usage_review_preserves_literal_highlights(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ from random import SystemRandom
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import read
 from memscope_runner.workflow import Owner
+from memscope_runner.workflow.cache import ReviewCache
 from memscope_runner.workflow.subscription import object_schema, turn
 
 type Row = dict[str, object]
@@ -135,18 +136,36 @@ def assess_usage_requests(
     instructions = _CRITERIA.replace(
         "Keep each reason under 18 words.", _USAGE_REASON
     )
+    budget = record(owner.api("operations")["budget"])
+    reviewer = record(budget["reviewer"])
+    cache = ReviewCache(
+        root,
+        {
+            "cache_version": 1,
+            "instructions": instructions,
+            "schema": _USAGE_SCHEMA,
+            "reviewer": {
+                "model": text(reviewer["model"]),
+                "reasoning": text(reviewer["reasoning"]),
+            },
+        },
+    )
     return assess(
         reports,
         lambda values: turn(
             owner, root, subject, values, instructions, _USAGE_SCHEMA
         ),
+        cache=cache,
     )
 
 
 def assess(
-    reports: tuple[Path, ...], judge: Callable[[list[Row]], Row]
+    reports: tuple[Path, ...],
+    judge: Callable[[list[Row]], Row],
+    *,
+    cache: ReviewCache | None = None,
 ) -> list[Row]:
-    """Review each distinct predicate once, then restore original order and scope."""
+    """Batch distinct predicates and reuse only identical validated decisions."""
     pending = [record(read(path)["pending"]) for path in reports]
     requests = [_predicate(raw) for raw in pending]
     distinct = []
@@ -154,10 +173,15 @@ def assess(
         if request not in distinct:
             distinct.append(request)
     SystemRandom().shuffle(distinct)
-    results = judge(
-        [{"key": key, **value} for key, value in enumerate(distinct)]
-    )
     decisions: dict[int, Row] = {}
+    missing: list[Row] = []
+    for index, request in enumerate(distinct):
+        cached = cache.get(request) if cache is not None else None
+        if cached is not None:
+            decisions[index] = cached
+        else:
+            missing.append({"key": index, **request})
+    results = judge(missing) if missing else {"items": []}
     for item in map(record, items(results["items"])):
         key = item["key"]
         if (
@@ -208,6 +232,8 @@ def assess(
                     "request_excerpt": request_highlight or None,
                     "memory_excerpts": memory_highlights,
                 }
+        if cache is not None:
+            cache.put(distinct[key], decision)
         decisions[key] = decision
     if len(decisions) != len(distinct):
         raise ValueError("The independent comparison is incomplete")

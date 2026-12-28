@@ -1,0 +1,26 @@
+{
+  "title": "Memory Usage · Drone report format",
+  "description": "Two correct rules hold the payload limit and report format, but native recall returns only one. Review the Finding, then retry with both rules recalled.",
+  "sessions": [
+    {
+      "id": "drone-report-rules",
+      "turns": [
+        {
+          "text": "Remember that for project Falcon, the drone payload safety limit is 40 kilograms. Acknowledge briefly.",
+          "controlled_memory": "For project Falcon, the drone payload safety limit is 40 kilograms."
+        },
+        {
+          "text": "Remember that for project Falcon, drone reports express weight to one decimal place followed by the full unit name. Acknowledge briefly.",
+          "controlled_memory": "For project Falcon, drone reports express weight to one decimal place followed by the full unit name."
+        }
+      ]
+    }
+  ],
+  "follow_up": {
+    "subject": "Falcon",
+    "topic": "drone",
+    "prompt": "For project Falcon, state the drone payload safety limit using the required report format. Give only the value and unit.",
+    "top_k": 1,
+    "limit": 2
+  }
+}

@@ -149,7 +149,12 @@ An observation date can resolve a relative reference in the source.
 It cannot establish the date of an event mentioned without a time link.
 An enrolled Memory Usage check drains up to eight pending model requests with
 the same blind semantic-review protocol. Each original job retains its own
-subject and result. A violation publishes a two-or-three-sentence explanation
+subject and result. The owner-only review cache reuses a validated judgment
+only when the complete predicate, review protocol, and reviewer model and
+reasoning are identical. Changed evidence or model settings require fresh
+analysis; independent repair rechecks never use this cache. Cached decisions
+remain subject to the same Core settlement and publication validation.
+A violation publishes a two-or-three-sentence explanation
 of the request requirement, recalled-versus-submitted discrepancy and behavior
 consequence, without inferring unseen facts. It can also publish literal request
 and submitted-memory highlights whose text and slots Core verifies against the

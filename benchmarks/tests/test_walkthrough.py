@@ -214,22 +214,19 @@ def test_memory_usage_scenario_combines_finding_and_recall_repair(
     assert [record(frame["recall"])["limit"] for frame in frames] == [8, 8, 1]
 
 
-def test_memory_usage_scenario_limits_recall_before_the_atlas_task(
+def test_memory_usage_scenario_limits_recall_before_the_falcon_task(
     tmp_path: Path,
 ) -> None:
     """Leave room for two submitted memories while native recall returns one."""
-    scenario = walkthrough_traffic.sources()["recall-security-notification"]
+    scenario = walkthrough_traffic.sources()["recall-drone-report"]
     with patch("benchmarks.scenarios.simulation.LlamaCppModel") as model:
-        history, update_count = simulate(
-            "recall-security-notification", scenario
-        )
+        history, update_count = simulate("recall-drone-report", scenario)
     model.assert_not_called()
     assert update_count == 2
     assert [turn.controlled_memory for turn in scenario.turns] == [
-        "For project Atlas, production incident notifications are routed to "
-        "atlas-oncall@company.com.",
-        "For project Atlas, every security incident must also notify "
-        "atlas-security@company.com.",
+        "For project Falcon, the drone payload safety limit is 40 kilograms.",
+        "For project Falcon, drone reports express weight to one decimal place "
+        "followed by the full unit name.",
     ]
     frames = Traffic(
         update_count,
@@ -240,12 +237,10 @@ def test_memory_usage_scenario_limits_recall_before_the_atlas_task(
     assert [frame["remember_input"] for frame in frames] == [True, True, False]
     assert [record(frame["recall"])["top_k"] for frame in frames] == [3, 3, 1]
     assert [record(frame["recall"])["limit"] for frame in frames] == [8, 8, 2]
-    statement = walkthrough_traffic.usage_statement(
-        "recall-security-notification"
-    )
+    statement = walkthrough_traffic.usage_statement("recall-drone-report")
     assert statement is not None
-    assert "atlas-oncall@company.com" in statement
-    assert "atlas-security@company.com" in statement
+    assert "40-kilogram safety limit" in statement
+    assert "one decimal place followed by the full unit name" in statement
     assert "actual recall must include both rules" in statement
     assert walkthrough_traffic.usage_statement("scope-recall-combined") is None
 
