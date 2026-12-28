@@ -15,8 +15,7 @@ if [[ ! -s "${KIMI_CODE_HOME:-$HOME/.kimi-code}/credentials/kimi-code.json" ]]; 
     exit 1
 fi
 kimi_image=memscope-local/analyst:kimi-2.11.0
-docker image inspect "$kimi_image" >/dev/null 2>&1 ||
-    docker build --file deploy/analyst/kimi/Dockerfile --tag "$kimi_image" deploy/analyst
+docker build --file deploy/analyst/kimi/Dockerfile --tag "$kimi_image" deploy/analyst
 export MEMSCOPE_KIMI_IMAGE
 MEMSCOPE_KIMI_IMAGE="$(docker image inspect --format '{{.Id}}' "$kimi_image")"
 if command -v codex >/dev/null && codex login status 2>&1 | grep -qi 'logged in using ChatGPT'; then

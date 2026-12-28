@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=download /kimi /usr/local/bin/kimi
 COPY verify-isolation.sh /usr/local/bin/memscope-analyst-verify
 COPY kimi/policy.toml /etc/kimi/code/policy.toml
+RUN chmod 0644 /etc/kimi/code/policy.toml
 COPY kimi/config.toml kimi/tui.toml kimi/mcp.json kimi/investigator.md kimi/reviewer.md /etc/memscope/
 COPY kimi/entrypoint.sh /usr/local/bin/memscope-kimi-entrypoint
 ENV KIMI_CODE_HOME=/state HOME=/state
