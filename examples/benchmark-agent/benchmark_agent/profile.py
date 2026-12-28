@@ -56,8 +56,13 @@ class ModelProfile(TypedDict):
 
 
 def _load_profile() -> ModelProfile:
-    """Load the profiles included with the application build."""
-    path = Path(__file__).resolve().parents[1] / "model-profile.json"
+    """Load the selected profile or the profiles included with the build."""
+    path = Path(
+        os.environ.get(
+            "MEMSCOPE_MODEL_PROFILE",
+            Path(__file__).resolve().parents[1] / "model-profile.json",
+        )
+    )
     data: object = json.loads(path.read_bytes())
     if not isinstance(data, dict) or set(data) != {
         "extraction",
@@ -82,12 +87,26 @@ def _load_profile() -> ModelProfile:
     return cast(ModelProfile, data)
 
 
+def _unique_models(profile: ModelProfile) -> tuple[Model, ...]:
+    """Share one router preset when extraction and answers use the same model."""
+    models: list[Model] = []
+    for role in ("extraction", "embedding", "answer"):
+        model = profile[role]
+        existing = next(
+            (entry for entry in models if entry["name"] == model["name"]), None
+        )
+        if existing is None:
+            models.append(model)
+        elif any(
+            existing[key] != model[key]
+            for key in ("file", "sha256", "context_tokens")
+        ):
+            raise ValueError(f"Conflicting model presets named {model['name']}")
+    return tuple(models)
+
+
 PROFILE = _load_profile()
-MODELS: tuple[Model, ...] = (
-    PROFILE["extraction"],
-    PROFILE["embedding"],
-    PROFILE["answer"],
-)
+MODELS: tuple[Model, ...] = _unique_models(PROFILE)
 
 
 def model_url(value: str | None = None) -> str:

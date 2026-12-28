@@ -27,12 +27,13 @@ from benchmarks.repair.execution import Verification
 from benchmarks.repair.workload import approve_preset
 from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
+from benchmarks.scenarios import catalog
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.retry import (
     available_retries,
     available_usage_retries,
 )
-from benchmarks.walkthrough.traffic import replay_timeout
+from benchmarks.walkthrough.traffic import replay_timeout, usage_statement
 
 
 def _enable(owner: Journal) -> None:
@@ -124,7 +125,7 @@ def _launch(
     owner.connect()
     _enable(owner)
     memory_usage = (
-        desk.name == "scope-recall-combined" and not desk.protect_replies
+        desk.name in catalog("memory-utilization") and not desk.protect_replies
     )
     with owner.owner():
         approval = approve_preset(
@@ -136,6 +137,7 @@ def _launch(
             name="Memory Usage" if memory_usage else "Memory Integrity",
             continuous=True,
             investigate=not manual_investigation and not memory_usage,
+            statement=usage_statement(desk.name) if memory_usage else None,
         )
         dispatch(WORKER, "enroll", approval)
     save_private(root / "approval.json", approval)

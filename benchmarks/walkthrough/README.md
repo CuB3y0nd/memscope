@@ -9,11 +9,16 @@ no Finding, a Finding with no proposed change or a rejected comparison.
 
 Use a local Linux host with the [development tools](../../CONTRIBUTING.md),
 Docker Engine with Compose and the
-[Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
-in `~/.local/share/llama.cpp/models/`. Put `llama-server` and `kimi` on
+[walkthrough model files](model-profile.json) in
+`~/.local/share/llama.cpp/models/`. Put `llama-server` and `kimi` on
 PATH and run `kimi login` with a membership that includes Kimi Code. The
 script builds a pinned Kimi Code image and uses a temporary copy of the
 current access credential. Rerun `kimi login` if it expires.
+The walkthrough profile shares the pinned Qwen3 4B Instruct model between
+extraction and answers for interactive local runs. Other Benchmark Agent
+experiments retain their default answer model. Set `MEMSCOPE_MODEL_PROFILE`
+to select another pinned local profile for the entire walkthrough and its
+repair images.
 Codex
 with a ChatGPT login is optional. The launcher uses loopback ports 5700 and 5701. It starts a local model router on port 8080 or validates the pins of an
 existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
@@ -120,6 +125,29 @@ recall remain intact; only context inclusion changes. The repaired answer should
 contain both badge-admin and security-signoff, providing a direct
 correct-memory/incorrect-behavior comparison before the repair and the required
 behavior afterward.
+
+### Memory Usage missing security recipient and recall repair
+
+**Memory Usage · Missing security recipient** stores two correct Atlas rules:
+production incident notifications route to `atlas-oncall@company.com`, and every
+security incident must also notify `atlas-security@company.com`. The follow-up
+asks for every recipient required for an Atlas production security incident.
+Native recall uses `top_k = 1`, so only one rule reaches context assembly even
+though `limit = 2` leaves room for both. The original answer therefore omits a
+required recipient.
+
+With response protection off, this scenario enrolls the continuous **Memory
+Usage** check. Its owner-approved custom question independently requires both
+Atlas rules without exposing that requirement to the Target. Independent review
+compares the current question, native recall, and submitted context, then
+explains which required rule was absent and selects literal request and
+submitted-memory highlights.
+
+**Repair recall (top_k = 2)** retries the same question from an isolated copy of
+the exact original checkpoint. Stored memories stay unchanged; only native
+recall breadth changes. The repaired answer should contain both Atlas
+recipients, demonstrating that the original fault came from retrieval rather
+than incorrect memory content.
 
 ## Protect replies
 

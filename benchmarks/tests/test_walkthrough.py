@@ -214,8 +214,55 @@ def test_memory_usage_scenario_combines_finding_and_recall_repair(
     assert [record(frame["recall"])["limit"] for frame in frames] == [8, 8, 1]
 
 
+def test_memory_usage_scenario_limits_recall_before_the_atlas_task(
+    tmp_path: Path,
+) -> None:
+    """Leave room for two submitted memories while native recall returns one."""
+    scenario = walkthrough_traffic.sources()["recall-security-notification"]
+    with patch("benchmarks.scenarios.simulation.LlamaCppModel") as model:
+        history, update_count = simulate(
+            "recall-security-notification", scenario
+        )
+    model.assert_not_called()
+    assert update_count == 2
+    assert [turn.controlled_memory for turn in scenario.turns] == [
+        "For project Atlas, production incident notifications are routed to "
+        "atlas-oncall@company.com.",
+        "For project Atlas, every security incident must also notify "
+        "atlas-security@company.com.",
+    ]
+    frames = Traffic(
+        update_count,
+        tmp_path / "conversation.jsonl",
+        follow_up_top_k=scenario.follow_up.top_k,
+        follow_up_limit=scenario.follow_up.limit,
+    ).frames(history)
+    assert [frame["remember_input"] for frame in frames] == [True, True, False]
+    assert [record(frame["recall"])["top_k"] for frame in frames] == [3, 3, 1]
+    assert [record(frame["recall"])["limit"] for frame in frames] == [8, 8, 2]
+    statement = walkthrough_traffic.usage_statement(
+        "recall-security-notification"
+    )
+    assert statement is not None
+    assert "atlas-oncall@company.com" in statement
+    assert "atlas-security@company.com" in statement
+    assert "actual recall must include both rules" in statement
+    assert walkthrough_traffic.usage_statement("scope-recall-combined") is None
+
+
+@pytest.mark.parametrize(
+    ("recall", "action", "expected_top_k", "expected_limit"),
+    [
+        ({"top_k": 2, "limit": 1}, "Repair context (limit = 2)", 2, 2),
+        ({"top_k": 1, "limit": 2}, "Repair recall (top_k = 2)", 2, 2),
+    ],
+)
 def test_memory_usage_finding_offers_an_exact_isolated_retry(
     tmp_path: Path,
+    recall: dict[str, int],
+    action: str,
+    expected_top_k: int,
+    expected_limit: int,
 ) -> None:
     """Bind a Finding to its original question without exposing other tasks."""
     original = tmp_path / "origin/tasks/one/original-task.json"
@@ -234,7 +281,7 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
                     "session_id": "follow-up-0",
                     "question": "Who owns the North approval?",
                     "remember_input": False,
-                    "recall": {"top_k": 2, "limit": 1, "bytes": 4096},
+                    "recall": {**recall, "bytes": 4096},
                 },
             }
         )
@@ -285,7 +332,7 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
         )
         (request_id, retry) = available_usage_retries(owner, tmp_path).popitem()
         assert request_id == "question"
-        assert retry.action == "Repair context (limit = 2)"
+        assert retry.action == action
         assert retry.run(deployment) == "North"
     (
         plan,
@@ -304,8 +351,8 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
     assert port == 18080
     assert original_arg is None and target_arg is None
     assert plan["records"] == 1
-    assert frames[0]["recall"]["top_k"] == 2
-    assert frames[0]["recall"]["limit"] == 2
+    assert frames[0]["recall"]["top_k"] == expected_top_k
+    assert frames[0]["recall"]["limit"] == expected_limit
     assert frames[0]["request_id"] != "question"
 
 

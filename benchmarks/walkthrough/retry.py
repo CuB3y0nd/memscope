@@ -172,7 +172,8 @@ def available_usage_retries(
             frame["remember_input"]
             or type(top_k) is not int
             or type(limit) is not int
-            or top_k <= 1
+            or top_k < 1
+            or (top_k == 1 and limit == 1)
         ):
             continue
         start = record(task["start"])
@@ -190,6 +191,17 @@ def available_usage_retries(
         if len(matching) == 1:
             finding = matching[0]
             incomplete_context = limit < top_k
+            incomplete_recall = top_k == 1 and limit > 1
+            repair_top_k = 1
+            repair_limit = limit
+            action = "Repair recall (top_k = 1)"
+            if incomplete_context:
+                repair_top_k = top_k
+                repair_limit = top_k
+                action = f"Repair context (limit = {top_k})"
+            elif incomplete_recall:
+                repair_top_k = 2
+                action = "Repair recall (top_k = 2)"
             entries[text(frame["request_id"])] = RecallRetry(
                 frame,
                 original,
@@ -197,13 +209,9 @@ def available_usage_retries(
                     "id": text(finding["id"]),
                     "revision": text(finding["revision"]),
                 },
-                top_k=top_k if incomplete_context else 1,
-                limit=top_k if incomplete_context else limit,
-                action=(
-                    f"Repair context (limit = {top_k})"
-                    if incomplete_context
-                    else "Repair recall (top_k = 1)"
-                ),
+                top_k=repair_top_k,
+                limit=repair_limit,
+                action=action,
             )
     return entries
 

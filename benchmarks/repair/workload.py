@@ -17,8 +17,9 @@ def approve_preset(
     private: bool = False,
     continuous: bool = False,
     investigate: bool = False,
+    statement: str | None = None,
 ) -> dict[str, object]:
-    """Register one owner-selected check on its exact observation source."""
+    """Register an owner-selected check and its optional independent statement."""
     return check(
         binary,
         "approve",
@@ -28,7 +29,9 @@ def approve_preset(
             "name": name
             if name is not None
             else preset.replace("_", " ").capitalize(),
-            "question": {"kind": "preset"},
+            "question": {"kind": "preset"}
+            if statement is None
+            else {"kind": "custom", "text": statement},
             "source_id": source,
             "mode": "continuous" if continuous else "selected",
             "investigation": {

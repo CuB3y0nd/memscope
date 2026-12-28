@@ -1,5 +1,6 @@
 """Build the approved Benchmark Agent without submitting models or user files."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def build_agent_image(scratch: Path) -> str:
-    """Build from the locked Benchmark Agent and return a local image ID."""
+    """Build from the locked agent and selected model profile, returning its image ID."""
     context = scratch / "agent"
     for directory in (
         "examples/benchmark-agent/benchmark_agent",
@@ -29,7 +30,12 @@ def build_agent_image(scratch: Path) -> str:
         "examples/benchmark-agent/run.py",
     ):
         destination = context / file
-        shutil.copyfile(ROOT / file, destination)
+        source = ROOT / file
+        if file.endswith("/model-profile.json") and (
+            configured := os.environ.get("MEMSCOPE_MODEL_PROFILE")
+        ):
+            source = Path(configured)
+        shutil.copyfile(source, destination)
         # Public build inputs must remain readable by the container's non-root user.
         destination.chmod(0o644)
     identity = scratch / "image-id"

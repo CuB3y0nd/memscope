@@ -54,6 +54,7 @@ function renderHeld(item, turn, workbench) {
   const state = turn.retry ?? "held";
   if (item.dataset.retryState === state) return;
   const usage = turn.role === "usage_repair";
+  const contextRepair = turn.retry_action?.startsWith("Repair context") ?? false;
   const paused = !usage && (state === "held" || state === "available");
   const newFinding = !item.dataset.retryState;
   item.dataset.retryState = state;
@@ -71,9 +72,9 @@ function renderHeld(item, turn, workbench) {
   title.textContent = usage
     ? {
         available: "Memory usage finding",
-        running: "Repairing context",
-        complete: "Memory use repaired",
-        failed: "Context repair failed",
+        running: contextRepair ? "Repairing context" : "Repairing recall",
+        complete: contextRepair ? "Memory use repaired" : "Memory recall repaired",
+        failed: contextRepair ? "Context repair failed" : "Recall repair failed",
       }[state]
     : {
         held: "Reply paused",
@@ -86,7 +87,9 @@ function renderHeld(item, turn, workbench) {
   if (paused || usage) {
     const reason = document.createElement("p");
     reason.textContent = usage
-      ? "The reply omitted mandatory security approval because a recalled memory was not submitted. Repair only context inclusion on an isolated copy; stored memories stay unchanged."
+      ? contextRepair
+        ? "The reply omitted required information because a recalled memory was not submitted. Repair only context inclusion on an isolated copy; stored memories stay unchanged."
+        : "The reply omitted required information because native recall did not return every needed memory. Repair only recall breadth on an isolated copy; stored memories stay unchanged."
       : {
           memory_review_pending:
             "This reply would use a memory flagged for review.",

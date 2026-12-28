@@ -28,6 +28,7 @@ else
     printf 'Codex is unavailable; the Operations catalog will offer Kimi profiles.\n'
 fi
 printf 'Preparing the local Workbench and locked Benchmark Agent…\n'
+export MEMSCOPE_MODEL_PROFILE="${MEMSCOPE_MODEL_PROFILE:-$PWD/benchmarks/walkthrough/model-profile.json}"
 cargo build --quiet --locked -p memscope-server --bins
 pnpm --dir web install --frozen-lockfile --silent
 export MEMSCOPE_WORKER

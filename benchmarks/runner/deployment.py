@@ -50,6 +50,7 @@ def _environment() -> dict[str, str]:
             "MEM0_TELEMETRY",
             "MEMSCOPE_WORKER",
             "MEMSCOPE_MODEL_PORT",
+            "MEMSCOPE_MODEL_PROFILE",
             "OPENAI_AGENTS_DISABLE_TRACING",
             "XDG_RUNTIME_DIR",
             "DOCKER_HOST",

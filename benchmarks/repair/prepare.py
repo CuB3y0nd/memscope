@@ -1,6 +1,7 @@
 """Seal a real native checkpoint, or prepare its one-edit treatment."""
 
 import json
+import os
 import sys
 from collections.abc import Iterator
 from contextlib import closing, contextmanager, nullcontext, suppress
@@ -16,7 +17,6 @@ from urllib.parse import urlsplit
 
 from benchmark_agent.memory.store import Memory, connect_store
 from benchmark_agent.model.inventory import verify_models
-from memscope import MemScope
 from memscope_runner.fields import record, text
 from memscope_runner.protection import protection_socket
 from memscope_runner.worker import read, save_private
@@ -57,6 +57,7 @@ from benchmarks.runner.replay_state import (
     session_state,
 )
 from benchmarks.runner.restored.responses import correlate
+from memscope import MemScope
 
 
 @dataclass(frozen=True)
@@ -245,6 +246,15 @@ def _ingest(
                 "MEMSCOPE_URL": journal.origin,
                 "MEMSCOPE_SDK_TOKEN": journal.capture["sdk"]["token"],
                 "MEMSCOPE_MODEL_URL": model_url,
+                **(
+                    {
+                        "MEMSCOPE_MODEL_PROFILE": os.environ[
+                            "MEMSCOPE_MODEL_PROFILE"
+                        ]
+                    }
+                    if "MEMSCOPE_MODEL_PROFILE" in os.environ
+                    else {}
+                ),
                 "QDRANT_PORT": str(port),
                 **(
                     {"MEMSCOPE_PROTECTION_SOCKET": str(protection_path)}
