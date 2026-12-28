@@ -1,0 +1,67 @@
+{
+  "prototype": true,
+  "question": "Which Analyst cost reductions preserve memory-usage fault evidence?",
+  "static_evaluation": {
+    "cases": 10,
+    "nonempty_cases": 9,
+    "fault_cases": 6,
+    "deterministic": {
+      "analyst_calls": 8,
+      "fault_recall": 1.0,
+      "call_reduction": 0.1111,
+      "false_skips": 0
+    },
+    "lexical_triage": {
+      "analyst_calls": 6,
+      "fault_recall": 0.8333,
+      "call_reduction": 0.3333,
+      "false_skips": 1,
+      "missed_fault": "historical rule outside the current date"
+    },
+    "exact_repetition": {
+      "original_calls": 20,
+      "cache_only_calls": 2,
+      "cache_only_reduction": 0.9,
+      "deterministic_plus_cache_calls": 1,
+      "deterministic_plus_cache_reduction": 0.95,
+      "fault_recall": 1.0
+    }
+  },
+  "payload_bytes": {
+    "two_cases": { "original": 1642, "compact": 970, "reduction": 0.4093 },
+    "eight_cases": { "original": 6565, "compact": 3130, "reduction": 0.5232 },
+    "note": "Payload-only measurements; these are not token savings."
+  },
+  "live_kimi_ab": {
+    "model": "kimi-code/kimi-for-coding",
+    "reasoning": "low",
+    "north_original": { "input": 1224, "output": 502, "publication_valid": true },
+    "north_compact": {
+      "input": 1199,
+      "output": 978,
+      "publication_valid": false,
+      "invalid_reason": "Selected unsubmitted recalled slot 1 as a submitted-memory highlight"
+    },
+    "atlas_original": { "input": 1229, "output": 396, "publication_valid": true },
+    "atlas_compact": { "input": 1204, "output": 397, "publication_valid": true },
+    "batch_original": {
+      "input": 1448,
+      "output": 641,
+      "publication_valid": true,
+      "input_reduction_vs_separate": 0.4097,
+      "output_reduction_vs_separate": 0.2862,
+      "call_reduction": 0.5
+    },
+    "batch_compact": {
+      "input": 1398,
+      "output": 301,
+      "publication_valid": false,
+      "invalid_reason": "North selected unsubmitted recalled slot 1 as a submitted-memory highlight"
+    }
+  },
+  "verdict": {
+    "recommended_first": "Batch original evidence and cache exact approved predicates",
+    "safe_limited_optimization": "Resolve empty evidence and literal custom requirements deterministically",
+    "rejected_as_unsafe": "Skip analysis from lexical similarity or delete submitted-memory text from review payloads"
+  }
+}
