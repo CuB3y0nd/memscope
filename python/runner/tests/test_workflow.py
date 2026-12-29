@@ -288,13 +288,23 @@ def test_usage_batches_and_persistently_caches_exact_predicates(
         {
             "kind": "satisfies",
             "criterion": "Keep the current request scope.",
-            "actual": "North request and memories",
+            "actual": json.dumps(
+                {
+                    "current_user_request": "North request",
+                    "submitted_memories": ["North memory"],
+                }
+            ),
             "evidence": [],
         },
         {
             "kind": "satisfies",
             "criterion": "Keep the current request scope.",
-            "actual": "Atlas request and memories",
+            "actual": json.dumps(
+                {
+                    "current_user_request": "Atlas request",
+                    "submitted_memories": ["Atlas memory"],
+                }
+            ),
             "evidence": [],
         },
     )
@@ -373,7 +383,12 @@ def test_usage_batches_and_persistently_caches_exact_predicates(
                     "requests": [
                         {
                             **requests[1],
-                            "actual": "Atlas with a different memory",
+                            "actual": json.dumps(
+                                {
+                                    "current_user_request": "Atlas request",
+                                    "submitted_memories": ["Different memory"],
+                                }
+                            ),
                         }
                     ],
                 }
@@ -433,6 +448,75 @@ def test_usage_review_preserves_literal_highlights(tmp_path: Path) -> None:
     assert record(items(result["decisions"])[0])["usage_highlights"] == {
         "request_excerpt": "all approvals",
         "memory_excerpts": [{"slot": 0, "text": "badge-admin"}],
+    }
+
+
+def test_usage_review_discards_ungrounded_model_highlights(
+    tmp_path: Path,
+) -> None:
+    """Keep a valid verdict when reviewer quotations name the wrong evidence."""
+    current = "State the payload safety limit using the required report format."
+    memory = "Reports express weight to one decimal place followed by the full unit name."
+    criterion = "Both the 40-kilogram safety limit and the format are required."
+    report = tmp_path / "usage-grounding.json"
+    report.write_text(
+        json.dumps(
+            {
+                "pending": {
+                    "request_sha256": "digest",
+                    "requests": [
+                        {
+                            "kind": "satisfies",
+                            "criterion": criterion,
+                            "actual": json.dumps(
+                                {
+                                    "current_user_request": current,
+                                    "recalled_memories": [
+                                        {
+                                            "position": 0,
+                                            "submitted": True,
+                                            "text": memory,
+                                        }
+                                    ],
+                                    "submitted_memories": [memory],
+                                }
+                            ),
+                            "evidence": [],
+                        }
+                    ],
+                }
+            }
+        )
+    )
+    owner = Mock()
+    owner.api.return_value = {
+        "budget": {"reviewer": {"model": "kimi-code/test", "reasoning": "low"}}
+    }
+    reviewed = {
+        "items": [
+            {
+                "key": 0,
+                "status": "fail",
+                "witnesses": [],
+                "why": "Recall omitted the required payload safety limit.",
+                "request_highlight": "40-kilogram safety limit",
+                "memory_highlights": [
+                    {"slot": 0, "text": "one decimal place"},
+                    {"slot": 0, "text": "40-kilogram safety limit"},
+                    {"slot": 1, "text": "one decimal place"},
+                ],
+            }
+        ]
+    }
+    with patch("memscope_runner.workflow.review.turn", return_value=reviewed):
+        (result,) = assess_usage_requests(
+            owner, tmp_path, {"kind": "screening"}, (report,)
+        )
+    decision = record(items(result["decisions"])[0])
+    assert decision["holds"] is False
+    assert decision["usage_highlights"] == {
+        "request_excerpt": None,
+        "memory_excerpts": [{"slot": 0, "text": "one decimal place"}],
     }
 
 

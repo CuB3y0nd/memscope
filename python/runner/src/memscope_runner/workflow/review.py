@@ -1,5 +1,6 @@
 """Independent review of frozen observations. No proposal, arm names or expected verdicts."""
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from random import SystemRandom
@@ -156,7 +157,21 @@ def assess_usage_requests(
             owner, root, subject, values, instructions, _USAGE_SCHEMA
         ),
         cache=cache,
+        validate_usage_highlights=True,
     )
+
+
+def _usage_sources(actual: str) -> tuple[str, list[str]]:
+    """Read only the request and submitted memories available for highlighting."""
+    usage = record(json.loads(actual))
+    return text(usage["current_user_request"]), [
+        text(memory) for memory in items(usage["submitted_memories"])
+    ]
+
+
+def _unique_excerpt(source: str, excerpt: str) -> bool:
+    """Accept a literal passage only when it identifies one source location."""
+    return bool(excerpt) and source.count(excerpt) == 1
 
 
 def assess(
@@ -164,6 +179,7 @@ def assess(
     judge: Callable[[list[Row]], Row],
     *,
     cache: ReviewCache | None = None,
+    validate_usage_highlights: bool = False,
 ) -> list[Row]:
     """Batch distinct predicates and reuse only identical validated decisions."""
     pending = [record(read(path)["pending"]) for path in reports]
@@ -219,12 +235,22 @@ def assess(
         if "request_highlight" in item:
             request_highlight = text(item["request_highlight"]).strip()
             memory_highlights = []
+            submitted: list[str] = []
+            if validate_usage_highlights:
+                request_source, submitted = _usage_sources(text(actual))
+                if not _unique_excerpt(request_source, request_highlight):
+                    request_highlight = ""
             for raw in items(item["memory_highlights"]):
                 highlight = record(raw)
                 slot = highlight["slot"]
                 excerpt = text(highlight["text"]).strip()
                 if type(slot) is not int or slot < 0:
                     raise ValueError("Invalid submitted-memory highlight slot")
+                if validate_usage_highlights and (
+                    slot >= len(submitted)
+                    or not _unique_excerpt(submitted[slot], excerpt)
+                ):
+                    continue
                 if excerpt:
                     memory_highlights.append({"slot": slot, "text": excerpt})
             if request_highlight or memory_highlights:
