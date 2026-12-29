@@ -9,6 +9,9 @@ import {
 import { comparisonQuery } from "../verification/query";
 import { Verification } from "../verification/verification";
 import { ReadError } from "../../ui/status";
+import { contextRepairList } from "../../journal/evidence/context-repair";
+import { readJournal } from "../../journal/client";
+import { ContextRepairExperiments } from "./context-repair";
 import { FindingEvidence } from "./evidence";
 import { FindingExplanation } from "./explanation";
 import { FindingInvestigation } from "./investigation";
@@ -23,6 +26,16 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
   const comparisons = useQuery({
     ...comparisonQuery(selection),
     enabled: finding.has_comparison,
+  });
+  const contextRepairs = useQuery({
+    queryKey: ["context-repairs", selection],
+    queryFn: ({ signal }) =>
+      readJournal(
+        `findings/${selection}/context-repairs`,
+        contextRepairList,
+        signal,
+      ),
+    enabled: current && finding.subject_kind === "context_use",
   });
   const progress =
     current && !finding.has_comparison ? finding.investigation : null;
@@ -98,6 +111,15 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
             </span>
           )}
         </div>
+        {finding.subject_kind === "context_use" && (
+          <div className="memory-error-alert" role="alert">
+            <strong>Memory usage error</strong>
+            <p>
+              The model received the wrong memory context for this request.
+              Review the isolated recall patch before applying it.
+            </p>
+          </div>
+        )}
         <FindingExplanation detail={detail} />
         {current && proposal.isError && <ReadError error={proposal.error} />}
         {current && proposal.data && (
@@ -147,6 +169,13 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
         </section>
       )}
       <FindingEvidence detail={detail} />
+      {current && finding.subject_kind === "context_use" && (
+        <ContextRepairExperiments
+          selection={selection}
+          result={contextRepairs.data}
+          error={contextRepairs.error}
+        />
+      )}
       {current && (preparation === undefined || preparation === "prepared") && (
         <div className="finding-section">
           <FindingInvestigation key={selection} selection={selection} />

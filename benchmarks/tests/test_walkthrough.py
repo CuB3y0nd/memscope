@@ -604,7 +604,7 @@ def test_memory_usage_repair_follows_an_answer_without_pausing_it(
         "id": request,
         "reason": "missing_required_memory",
         "findings": ("/findings?finding=usage-finding%2F2",),
-        "retry": "available",
+        "retry": "awaiting_decision",
         "retry_action": "Repair recall (top_k = 1)",
     }
     assert desk.snapshot()["turns"] == [
@@ -612,6 +612,8 @@ def test_memory_usage_repair_follows_an_answer_without_pausing_it(
         {"role": "assistant", "html": "<p>The original answer.</p>\n"},
         finding,
     ]
+    assert not desk.request_retry(request)
+    assert desk.approve_retry(request)
     assert desk.request_retry(request)
     assert not desk.request_retry(request)
     identity, queued = desk.retries.get_nowait()

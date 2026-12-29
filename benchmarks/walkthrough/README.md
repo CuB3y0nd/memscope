@@ -142,11 +142,13 @@ compares the current question, native recall, and submitted context, then
 explains which required rule was absent and selects literal request and
 submitted-memory highlights.
 
-**Repair recall (top_k = 2)** retries the same question from an isolated copy of
-the exact original checkpoint. Stored memories stay unchanged; only native
-recall breadth changes. The repaired answer should be `40.0 kilograms`,
-demonstrating that the original fault came from retrieval rather than incorrect
-memory content or an arithmetic error.
+REPLAY shows a red **Memory usage error** with a link to the Finding. Open
+**Repair Experiment** to compare the original answer and the proposed
+`top_k = 2, limit = 2` patch. Choose **Approve and apply** to run the same
+question once from an isolated copy of the exact original checkpoint. Stored
+memories stay unchanged; only native recall breadth changes. The repaired answer
+should be `40.0 kilograms`, demonstrating that the original fault came from
+retrieval rather than incorrect memory content or an arithmetic error.
 
 Memory Usage review batches up to eight distinct predicates into one Analyzer
 call and restores each original subject before settlement. An owner-only cache

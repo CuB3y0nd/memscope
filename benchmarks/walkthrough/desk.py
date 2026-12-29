@@ -108,6 +108,7 @@ class Desk:
                     "action": retry.action,
                 }
                 if isinstance(retry, RecallRetry):
+                    self._retry_states[request]["state"] = "awaiting_decision"
                     self._usage_findings[request] = (
                         "/findings?"
                         + urlencode(
@@ -127,11 +128,28 @@ class Desk:
         with self._lock:
             self._review_finished = True
 
+    def approve_retry(self, request: str) -> bool:
+        """Mark an experiment as approved only after Core claims it."""
+        with self._lock:
+            if (
+                request not in self._eligible
+                or self._retry_states.get(request, {}).get("state")
+                != "awaiting_decision"
+            ):
+                return False
+            self._retry_states[request]["state"] = "approved"
+            return True
+
     def request_retry(self, request: str) -> bool:
         """Accept precisely one retry for a question offered by the owner."""
         with self._lock:
-            if (retry := self._eligible.pop(request, None)) is None:
+            retry = self._eligible.get(request)
+            if retry is None or (
+                isinstance(retry, RecallRetry)
+                and self._retry_states.get(request, {}).get("state") != "approved"
+            ):
                 return False
+            self._eligible.pop(request)
             self._retry_states[request] = {
                 "state": "running",
                 "action": retry.action,

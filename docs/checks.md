@@ -163,7 +163,10 @@ publication exists. If the provider turn fails,
 the worker settles each opened job as inconclusive with an unavailable-review
 basis before stopping the replay; it does not leave pending work or publish a
 Finding without a semantic decision. No write-repair investigation starts from
-this context check.
+this context check. A separate Context Repair Experiment stores the original
+answer and recall settings, the proposed patch, and the isolated result. It
+waits for the operator's explicit approval before one execution. Stored memories
+stay unchanged. Repeated decisions, claims, or completions conflict.
 
 A reviewer accepts inferences supported at the precision the write
 claims. A violation needs two unambiguous excerpts that support different

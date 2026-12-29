@@ -276,7 +276,11 @@ that request. Live warning lead time requires the separate trusted timing
 protocol. [Timing and cost evaluation](research/memory-debugging-experiment.md#time-the-products-first-verified-warning)
 
 A published **Repair Experiment** shows the exact memory change and both
-answers to the same task where the owner shared them. Answers render Markdown
+answers to the same task where the owner shared them. A Context Repair
+Experiment instead shows the original answer and recall settings, the proposed
+`top_k` and `limit` patch, and the repaired answer after approval. Memory Usage
+Findings display a red error alert. Approval is required before the isolated
+recall patch runs; stored memories remain unchanged. Answers render Markdown
 without loading remote media. Tabs switch between the affected task, normal
 task, and independent checks. Each copy shows its recorded outcome. Repair
 approval, a confirmed write, and independent checks of the edited state appear

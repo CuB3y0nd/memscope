@@ -217,7 +217,7 @@ verify_write_review() {
     DATABASE_URL="$database_base/check_settings" run_smoke checks.management
     stop_server
     "${compose[@]}" exec -T postgres createdb --username memscope check_usage
-    start_server check_usage
+    start_server check_usage --allow-repair-decisions
     DATABASE_URL="$database_base/check_usage" run_smoke checks.memory_usage
     stop_server
     start_server check_settings --allow-write-review
@@ -310,7 +310,7 @@ database_base="postgresql://memscope:$password@$database_address"
 
 if [[ "${1:-}" == --memory-usage ]]; then
     "${compose[@]}" exec -T postgres createdb --username memscope check_usage
-    start_server check_usage
+    start_server check_usage --allow-repair-decisions
     DATABASE_URL="$database_base/check_usage" run_smoke checks.memory_usage
     stop_server
     exit 0

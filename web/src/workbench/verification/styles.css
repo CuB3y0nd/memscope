@@ -12,6 +12,19 @@
     @apply text-lg leading-snug;
   }
 
+  .memory-error-alert {
+    @apply grid gap-2 rounded-md border border-danger-border bg-danger-bg p-4 text-danger-ink;
+  }
+
+  .repair-success-alert {
+    @apply grid gap-2 rounded-md border border-accent-border bg-accent-bg p-4 text-accent-ink;
+  }
+
+  .memory-error-alert strong,
+  .repair-success-alert strong {
+    @apply text-sm font-semibold;
+  }
+
   .experiment-result[data-outcome]:not([data-outcome="passed"]) {
     @apply border-rule bg-subtle text-ink;
   }

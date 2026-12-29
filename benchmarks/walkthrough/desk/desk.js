@@ -63,6 +63,7 @@ function renderHeld(item, turn, workbench) {
   note.className = "reply-note";
   note.dataset.paused = String(paused);
   note.dataset.usage = String(usage);
+  note.dataset.state = state;
   if (paused || usage) {
     note.append(byId("reply-alert-icon").content.cloneNode(true));
   }
@@ -72,6 +73,8 @@ function renderHeld(item, turn, workbench) {
   title.textContent = usage
     ? {
         available: "Memory usage finding",
+        awaiting_decision: "Memory usage error",
+        approved: "Repair approved",
         running: contextRepair ? "Repairing context" : "Repairing recall",
         complete: contextRepair ? "Memory use repaired" : "Memory recall repaired",
         failed: contextRepair ? "Context repair failed" : "Recall repair failed",
@@ -232,7 +235,7 @@ async function refresh() {
       (turn) =>
         ((turn.role === "held" && turn.reason === "memory_review_pending") ||
           turn.role === "usage_repair") &&
-        ["available", "running"].includes(turn.retry),
+        ["available", "awaiting_decision", "approved", "running"].includes(turn.retry),
     );
     if (data.state !== "running" && data.review_finished && !retryPending)
       return;

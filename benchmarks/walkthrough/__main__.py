@@ -29,7 +29,13 @@ from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
 from benchmarks.scenarios import catalog
 from benchmarks.walkthrough.desk import Desk, serve
+from benchmarks.walkthrough.experiments import (
+    advance_usage_experiments,
+    complete_usage_experiment,
+    register_usage_experiments,
+)
 from benchmarks.walkthrough.retry import (
+    RecallRetry,
     available_retries,
     available_usage_retries,
 )
@@ -118,7 +124,7 @@ def _launch(
     desk: Desk,
     *,
     manual_investigation: bool,
-) -> None:
+) -> tuple[dict[str, RecallRetry], dict[str, str]]:
     """Enroll an actual trigger and run its normal worker alongside the application."""
     root = desk.directory
     root.mkdir(mode=0o700)
@@ -165,8 +171,12 @@ def _launch(
         finally:
             cancel.set()
             finished.set()
+    usage_retries: dict[str, RecallRetry] = {}
+    experiments: dict[str, str] = {}
     if memory_usage:
-        desk.register_retries(available_usage_retries(owner, root))
+        usage_retries = available_usage_retries(owner, root)
+        experiments = register_usage_experiments(owner, usage_retries)
+        desk.register_retries(usage_retries)
 
     def publish(finding: Row, repair: Path) -> None:
         if desk.protect_replies:
@@ -179,19 +189,36 @@ def _launch(
         between_decisions=lambda: _retry(desk, deployment, wait=False),
     )
     desk.finish_review()
+    return usage_retries, experiments
 
 
-def _retry(desk: Desk, deployment: Deployment, *, wait: bool) -> None:
+def _retry(
+    desk: Desk,
+    deployment: Deployment,
+    *,
+    wait: bool,
+    owner: Journal | None = None,
+    experiments: dict[str, str] | None = None,
+) -> None:
     """Run a queued retry without changing any other Finding's approval."""
     try:
         request, retry = desk.retries.get(block=wait)
     except Empty:
         return
+    experiment = (experiments or {}).get(request)
     try:
-        desk.finish_retry(request, retry.run(deployment))
+        answer = retry.run(deployment)
     except Exception:
         logging.exception("The verified-copy retry did not complete")
+        if owner is not None and experiment is not None:
+            complete_usage_experiment(
+                owner, experiment, False, "The isolated retry did not complete."
+            )
         desk.finish_retry(request, None)
+    else:
+        if owner is not None and experiment is not None:
+            complete_usage_experiment(owner, experiment, True, answer)
+        desk.finish_retry(request, answer)
 
 
 def _walk(root: Path) -> None:
@@ -214,8 +241,10 @@ def _walk(root: Path) -> None:
             flush=True,
         )
         desk.ready.wait()
+        usage_retries: dict[str, RecallRetry] = {}
+        experiments: dict[str, str] = {}
         try:
-            _launch(
+            usage_retries, experiments = _launch(
                 deployment,
                 owner,
                 desk,
@@ -237,7 +266,15 @@ def _walk(root: Path) -> None:
             desk.finish_review()
             print(message, flush=True)
         while True:
-            _retry(desk, deployment, wait=True)
+            advance_usage_experiments(owner, desk, usage_retries, experiments)
+            _retry(
+                desk,
+                deployment,
+                wait=False,
+                owner=owner,
+                experiments=experiments,
+            )
+            sleep(1)
 
 
 def _stop(*_: object) -> None:

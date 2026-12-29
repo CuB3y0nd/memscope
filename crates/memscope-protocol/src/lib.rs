@@ -6,6 +6,7 @@
 mod decimal;
 
 pub mod check;
+pub mod context_repair;
 pub mod coverage;
 pub mod evidence;
 pub mod experiment;

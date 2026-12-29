@@ -255,6 +255,11 @@ button:disabled {
   background: var(--ms-accent-bg);
   color: var(--accent);
 }
+.reply-note[data-usage="true"][data-state="awaiting_decision"],
+.reply-note[data-usage="true"][data-state="approved"] {
+  background: var(--ms-danger-bg);
+  color: var(--ms-danger);
+}
 .reply-icon {
   margin-top: 3px;
 }

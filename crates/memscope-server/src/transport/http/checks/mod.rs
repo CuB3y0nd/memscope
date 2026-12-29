@@ -6,11 +6,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::checks::CheckError;
-use memscope_core::{Journal, experiments::ExperimentError};
+use memscope_core::{
+    Journal,
+    experiments::{ExperimentError, context},
+};
 use memscope_protocol::check::{
     CheckApproval, CheckExplanation, CheckPreparation, CheckRef, CheckRegistration,
     ImportReference, ImportedReference, PrepareCheck, RunCheck,
 };
+use memscope_protocol::context_repair::{ContextRepairDecision, ContextRepairList};
 use memscope_protocol::experiment::{ExperimentRef, RepairDecision};
 use memscope_protocol::finding::FindingRef;
 use memscope_protocol::investigation::InvestigationPreview;
@@ -25,6 +29,14 @@ use super::session::BrowserAccess;
 pub(super) fn router(journal: Journal, access: BrowserAccess) -> Router {
     Router::new()
         .route("/experiments/{id}/{revision}/decision", post(decide_repair))
+        .route(
+            "/findings/{id}/{revision}/context-repairs",
+            get(context_repairs),
+        )
+        .route(
+            "/findings/{id}/{revision}/context-repairs/decision",
+            post(decide_context_repair),
+        )
         .route("/operations/budget", post(set_budget))
         .route("/checks/approvals", get(approvals).post(approve))
         .route("/checks/approvals/{id}/{revision}", get(check_explanation))
@@ -149,8 +161,49 @@ async fn decide_repair(
     Ok(Json(reference))
 }
 
+/// Read the persisted context experiments attached to this Finding.
+async fn context_repairs(
+    operator: Operator,
+    Path(finding): Path<FindingRef>,
+) -> Result<Json<ContextRepairList>, HttpCheckError> {
+    Ok(Json(
+        context::list(&operator.journal, operator.token(), &finding).await?,
+    ))
+}
+
+/// Apply one browser decision to an isolated recall experiment.
+async fn decide_context_repair(
+    operator: Operator,
+    Path(finding): Path<FindingRef>,
+    Json(decision): Json<ContextRepairDecision>,
+) -> Result<Json<ContextRepairList>, HttpCheckError> {
+    if !operator.browser {
+        return Err(HttpCheckError(StatusCode::FORBIDDEN, "browser_required"));
+    }
+    context::decide(&operator.journal, operator.token(), &finding, decision).await?;
+    operator.updates.notify();
+    Ok(Json(
+        context::list(&operator.journal, operator.token(), &finding).await?,
+    ))
+}
+
 /// Serializable authorization and request failure without evidence contents.
 pub(super) struct HttpCheckError(StatusCode, &'static str);
+
+impl From<ExperimentError> for HttpCheckError {
+    /// Map context experiment denials and conflicts to stable operator responses.
+    fn from(error: ExperimentError) -> Self {
+        match error {
+            ExperimentError::Capture(memscope_core::Error::Unauthorized) => {
+                Self(StatusCode::FORBIDDEN, "decision_forbidden")
+            }
+            ExperimentError::Invalid(_) | ExperimentError::Conflict | ExperimentError::NotFound => {
+                Self(StatusCode::CONFLICT, "offer_unavailable")
+            }
+            _ => Self(StatusCode::SERVICE_UNAVAILABLE, "decision_unavailable"),
+        }
+    }
+}
 
 impl From<CheckError> for HttpCheckError {
     /// Report recoverable conflicts and capability gaps explicitly.

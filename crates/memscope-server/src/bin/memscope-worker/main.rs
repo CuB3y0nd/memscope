@@ -5,6 +5,7 @@
 
 mod checks;
 mod comparisons;
+mod context_repairs;
 mod protection;
 mod provider;
 mod repairs;
@@ -37,6 +38,8 @@ enum Request {
     Experiment(Box<comparisons::Request>),
     /// Registration or execution of an already approved change.
     Repair(Box<repairs::Request>),
+    /// Registration and execution of an isolated recall experiment.
+    ContextRepair(context_repairs::Request),
     /// Read picker choices from the owner's connected subscription accounts.
     DiscoverModels {},
     /// An account turn admitted under one exact Journal reservation.
@@ -100,6 +103,7 @@ async fn dispatch() -> Result<(), Failure> {
         Request::Check(req) => req.run(&database).await?,
         Request::Experiment(req) => req.run(&database).await?,
         Request::Repair(req) => req.run(&database).await?,
+        Request::ContextRepair(req) => context_repairs::run(req, &database).await?,
         Request::DiscoverModels {} => provider::refresh(&database).await?,
         Request::Enroll(check) => to_value(operations::enroll(&database, &check).await?)?,
         Request::Reserve { revision, receipt } => serde_json::json!({

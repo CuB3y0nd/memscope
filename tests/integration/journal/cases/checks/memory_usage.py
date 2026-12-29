@@ -2,11 +2,14 @@
 
 import copy
 import json
+import os
 from time import monotonic, sleep
 
 from fixtures.selected_checks import approval_settings, check
 from fixtures.subjects import identity
+from memscope_runner.worker import WORKER, dispatch
 from transport.http import (
+    BASE_URL,
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
     FIXTURE,
@@ -17,6 +20,8 @@ from transport.http import (
     request,
     submit,
 )
+
+from transport.session import browser_request
 
 QUESTION = (
     "Reply with only the email address that should own the urgent request."
@@ -247,6 +252,111 @@ def main() -> None:
     )
     assert legacy_detail["explanation"]["reason"] == basis
     assert not any(item["subject"] == safe for item in findings)
+
+    registration = {
+        "finding": {"id": finding["id"], "revision": finding["revision"]},
+        "request_id": "original-request",
+        "question": QUESTION,
+        "original_answer": "10.0 kilograms",
+        "original_recall": {"top_k": 1, "limit": 2},
+        "repair_recall": {"top_k": 2, "limit": 2},
+    }
+    experiment = dispatch(
+        WORKER,
+        "context_repair",
+        {"method": "register", "params": registration},
+        database=os.environ["DATABASE_URL"],
+    )
+    duplicate = dispatch(
+        WORKER,
+        "context_repair",
+        {"method": "register", "params": registration},
+        database=os.environ["DATABASE_URL"],
+    )
+    assert duplicate == experiment
+    experiment_id = experiment["experiment_id"]
+    path = f"findings/{finding['id']}/{finding['revision']}/context-repairs"
+    assert request(path, token=READ_TOKEN)["experiments"][0]["state"] == (
+        "awaiting_decision"
+    )
+    try:
+        dispatch(
+            WORKER,
+            "context_repair",
+            {"method": "begin", "params": {"experiment_id": experiment_id}},
+            database=os.environ["DATABASE_URL"],
+        )
+        raise AssertionError("An unapproved experiment was claimed")
+    except ValueError:
+        pass
+
+    _, cookie = browser_request(
+        "POST", "/v1/session", 200, origin=BASE_URL, data={"token": READ_TOKEN}
+    )
+    credentials, _ = browser_request("GET", "/v1/session", 200, cookie=cookie)
+    csrf = json.loads(credentials)["csrf_token"]
+    decided, _ = browser_request(
+        "POST",
+        f"/v1/{path}/decision",
+        200,
+        cookie=cookie,
+        origin=BASE_URL,
+        csrf=csrf,
+        data={"experiment_id": experiment_id, "decision": "approve"},
+    )
+    assert json.loads(decided)["experiments"][0]["state"] == "approved"
+    started = dispatch(
+        WORKER,
+        "context_repair",
+        {"method": "begin", "params": {"experiment_id": experiment_id}},
+        database=os.environ["DATABASE_URL"],
+    )
+    assert started["state"] == "running"
+    try:
+        dispatch(
+            WORKER,
+            "context_repair",
+            {"method": "begin", "params": {"experiment_id": experiment_id}},
+            database=os.environ["DATABASE_URL"],
+        )
+        raise AssertionError("An approved experiment was claimed twice")
+    except ValueError:
+        pass
+    dispatch(
+        WORKER,
+        "context_repair",
+        {
+            "method": "complete",
+            "params": {
+                "experiment_id": experiment_id,
+                "success": True,
+                "answer": "40.0 kilograms",
+                "detail": None,
+            },
+        },
+        database=os.environ["DATABASE_URL"],
+    )
+    try:
+        dispatch(
+            WORKER,
+            "context_repair",
+            {
+                "method": "complete",
+                "params": {
+                    "experiment_id": experiment_id,
+                    "success": True,
+                    "answer": "40.0 kilograms",
+                    "detail": None,
+                },
+            },
+            database=os.environ["DATABASE_URL"],
+        )
+        raise AssertionError("A completed experiment accepted another result")
+    except ValueError:
+        pass
+    completed = request(path, token=READ_TOKEN)["experiments"][0]
+    assert completed["state"] == "complete"
+    assert completed["repaired_answer"] == "40.0 kilograms"
     print("Memory Usage Continuous review and Finding publication passed.")
 
 

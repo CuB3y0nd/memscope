@@ -11,6 +11,7 @@ import {
   findingPath,
   type FindingDetail,
 } from "../../src/journal/evidence/finding";
+import type { ContextRepair } from "../../src/journal/evidence/context-repair";
 import {
   completionDefinition,
   credentials,
@@ -174,6 +175,111 @@ test("shows Memory Usage reasoning with the request and submitted memories", asy
     "west region",
     "west region",
   ]);
+});
+
+test("shows a red Memory Usage alert and applies an approved recall experiment", async ({
+  page,
+  request,
+}) => {
+  const { baseUrl, token } = credentials();
+  const context = eventFixture.parse(runObservations.events[0]);
+  const recorded = await request.get(
+    `${baseUrl}/v1/events/${execution}/${context.event_id}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  const stored = journalEvent.parse(await recorded.json());
+  const reason = "Recall omitted the required 40-kilogram safety limit.";
+  const finding: FindingDetail["finding"] = {
+    id: context.event_id,
+    revision: "1",
+    check_id: "browser-usage-check",
+    check: { id: "browser-usage-approval", revision: "1" },
+    check_name: "Memory Usage",
+    subject_kind: "context_use",
+    investigation: null,
+    has_comparison: false,
+    subject: { source_id: stored.source_id, event_id: context.event_id },
+    through: stored.position,
+    checked_at: stored.received_at,
+  };
+  const selection = findingPath(finding);
+  const explanation = {
+    reason,
+    write_excerpt: null,
+    source_excerpt: null,
+    usage: { request_excerpt: "report format", memory_excerpts: [] },
+  };
+  const experiment: ContextRepair = {
+    experiment_id: "55d2a9b0-d6a5-4d55-9066-bb0cf96de4c9",
+    request_id: "original-request",
+    question:
+      "State the payload safety limit using the required report format.",
+    original_answer: "10.0 kilograms",
+    original_recall: { top_k: 1, limit: 2 },
+    repair_recall: { top_k: 2, limit: 2 },
+    state: "awaiting_decision",
+    repaired_answer: null,
+    detail: null,
+  };
+  await page.route("**/v1/findings", (route) =>
+    route.fulfill({
+      json: { findings: [{ ...finding, summary: reason }], truncated: false },
+    }),
+  );
+  await page.route(`**/v1/findings/${selection}`, (route) =>
+    route.fulfill({ json: { finding, current: true, explanation } }),
+  );
+  await page.route(`**/v1/findings/${selection}/evidence`, (route) =>
+    route.fulfill({ contentType: "application/json", body: "null" }),
+  );
+  await page.route(`**/v1/findings/${selection}/proposal`, (route) =>
+    route.fulfill({ contentType: "application/json", body: "null" }),
+  );
+  let current: ContextRepair = experiment;
+  await page.route(`**/v1/findings/${selection}/context-repairs`, (route) =>
+    route.fulfill({ json: { experiments: [current] } }),
+  );
+  await page.route(
+    `**/v1/findings/${selection}/context-repairs/decision`,
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        experiment_id: experiment.experiment_id,
+        decision: "approve",
+      });
+      current = {
+        ...experiment,
+        state: "complete",
+        repaired_answer: "40.0 kilograms",
+      };
+      await route.fulfill({
+        json: {
+          experiments: [current],
+        },
+      });
+    },
+  );
+  await page.goto(`${baseUrl}/findings`);
+  await signIn(page);
+  await page
+    .getByRole("region", { name: "Findings" })
+    .getByRole("link", { name: reason, exact: true })
+    .click();
+  const summary = page.getByRole("region", { name: "Finding summary" });
+  await expect(summary.getByRole("alert")).toContainText("Memory usage error");
+  const repair = page.getByRole("region", { name: "Experiment verification" });
+  await expect(
+    repair.getByRole("heading", { name: "Repair Experiment" }),
+  ).toBeVisible();
+  await expect(repair).toContainText("Approval required");
+  await expect(repair).toContainText("10.0 kilograms");
+  await expect(repair).toContainText("top_k = 1, limit = 2");
+  await expect(repair).toContainText("top_k = 2, limit = 2");
+  await repair.getByRole("button", { name: "Approve and apply" }).click();
+  await expect(repair).toContainText("Repair verified");
+  await expect(repair).toContainText("40.0 kilograms");
+  await expect(
+    repair.getByRole("button", { name: "Approve and apply" }),
+  ).toHaveCount(0);
 });
 
 test("follows a Finding fixture to the original extraction stored in the Journal", async ({
