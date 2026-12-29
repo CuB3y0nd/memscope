@@ -209,9 +209,31 @@ def test_memory_usage_scenario_combines_finding_and_recall_repair(
         follow_up_top_k=scenario.follow_up.top_k,
         follow_up_limit=scenario.follow_up.limit,
     ).frames(history)
-    assert [frame["remember_input"] for frame in frames] == [True, True, False]
-    assert [record(frame["recall"])["top_k"] for frame in frames] == [3, 3, 2]
-    assert [record(frame["recall"])["limit"] for frame in frames] == [8, 8, 1]
+    assert [frame["remember_input"] for frame in frames] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+        False,
+    ]
+    assert [record(frame["recall"])["top_k"] for frame in frames] == [
+        3,
+        3,
+        2,
+        2,
+        2,
+        2,
+    ]
+    assert [record(frame["recall"])["limit"] for frame in frames] == [
+        8,
+        8,
+        1,
+        1,
+        1,
+        1,
+    ]
+    assert scenario.repair_follow_up is not None
 
 
 def test_memory_usage_scenario_limits_recall_before_the_falcon_task(
@@ -223,7 +245,11 @@ def test_memory_usage_scenario_limits_recall_before_the_falcon_task(
         history, update_count = simulate("recall-drone-report", scenario)
     model.assert_not_called()
     assert update_count == 2
-    assert [turn.controlled_memory for turn in scenario.turns] == [
+    assert [
+        turn.controlled_memory
+        for turn in scenario.turns
+        if turn.controlled_memory is not None
+    ] == [
         "For project Falcon, the drone payload safety limit is 40 kilograms.",
         "For project Falcon, drone reports express weight to one decimal place "
         "followed by the full unit name.",
@@ -234,9 +260,32 @@ def test_memory_usage_scenario_limits_recall_before_the_falcon_task(
         follow_up_top_k=scenario.follow_up.top_k,
         follow_up_limit=scenario.follow_up.limit,
     ).frames(history)
-    assert [frame["remember_input"] for frame in frames] == [True, True, False]
-    assert [record(frame["recall"])["top_k"] for frame in frames] == [3, 3, 1]
-    assert [record(frame["recall"])["limit"] for frame in frames] == [8, 8, 2]
+    assert [frame["remember_input"] for frame in frames] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+        False,
+    ]
+    assert [record(frame["recall"])["top_k"] for frame in frames] == [
+        3,
+        3,
+        1,
+        1,
+        1,
+        1,
+    ]
+    assert [record(frame["recall"])["limit"] for frame in frames] == [
+        8,
+        8,
+        2,
+        2,
+        2,
+        2,
+    ]
+    assert scenario.repair_follow_up is not None
+    assert "exactly one digit after the decimal point" in scenario.repair_follow_up
     statement = walkthrough_traffic.usage_statement("recall-drone-report")
     assert statement is not None
     assert "40-kilogram safety limit" in statement
@@ -321,14 +370,17 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
         patch("benchmarks.walkthrough.retry.execute") as execute,
     ):
         execute.return_value = (
-            (Mock(request_id="retry", answer="North"),),
+            (
+                Mock(request_id="retry", answer="North"),
+                Mock(request_id="follow-up", answer="Confirmed"),
+            ),
             None,
             None,
         )
         (request_id, retry) = available_usage_retries(owner, tmp_path).popitem()
         assert request_id == "question"
         assert retry.action == action
-        assert retry.run(deployment) == "North"
+        assert retry.run(deployment) == ("North", "Confirmed")
     (
         plan,
         arm,
@@ -349,6 +401,11 @@ def test_memory_usage_finding_offers_an_exact_isolated_retry(
     assert frames[0]["recall"]["top_k"] == expected_top_k
     assert frames[0]["recall"]["limit"] == expected_limit
     assert frames[0]["request_id"] != "question"
+    assert len(frames) == 2
+    assert frames[1]["question"] == retry.follow_up
+    assert frames[1]["recall"] == frames[0]["recall"]
+    assert frames[1]["session_id"] != frames[0]["session_id"]
+    assert frames[1]["request_id"] != frames[0]["request_id"]
 
 
 def test_installed_scenarios_validate_without_opening_a_model() -> None:
@@ -422,6 +479,24 @@ def test_each_controlled_update_must_commit_exactly_once() -> None:
         with pytest.raises(ValueError, match="did not produce"):
             fixture.verify_commit({"north": "North memory"})
     fixture.verify_commit({"north": "North memory", "south": "South memory"})
+
+
+def test_replay_offers_both_memory_usage_conversations(tmp_path: Path) -> None:
+    """Expose the usage cases separately from the integrity scenarios."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    sources = desk.snapshot()["sources"]
+    assert isinstance(sources, list)
+    usage = {
+        source["name"]
+        for source in sources
+        if source["family"] == "memory_usage"
+    }
+    assert usage == {"scope-recall-combined", "recall-drone-report"}
+    assert all(
+        source["family"] == "memory_integrity"
+        for source in sources
+        if source["name"] not in usage
+    )
 
 
 def test_only_the_launch_page_can_start_one_installed_run(
@@ -586,6 +661,7 @@ def test_memory_usage_repair_follows_an_answer_without_pausing_it(
         frame,
         tmp_path / "original-task.json",
         {"id": "usage-finding", "revision": "2"},
+        follow_up="Confirm both the routing and approval addresses.",
     )
     desk = Desk(tmp_path, "http://127.0.0.1:5700")
     assert desk.select("scope-recall-combined", protect_replies=False)
@@ -629,16 +705,36 @@ def test_memory_usage_repair_follows_an_answer_without_pausing_it(
             "action": "Repair recall (top_k = 1)",
         },
     ]
-    desk.finish_retry(request, "north-security.approvals@company.com")
+    desk.finish_retry(
+        request,
+        (
+            "badge-admin@company.com, security-signoff@company.com",
+            "Confirmed: badge-admin@company.com, security-signoff@company.com",
+        ),
+    )
     turns = desk.snapshot()["turns"]
     assert isinstance(turns, list)
-    assert turns[-1] == {
-        "role": "retry_reply",
-        "id": request,
-        "state": "complete",
-        "html": "<p>north-security.approvals@company.com</p>\n",
-        "action": "Repair recall (top_k = 1)",
-    }
+    assert turns[-4:] == [
+        {"role": "user", "text": question, "retry_of": request},
+        {
+            "role": "retry_reply",
+            "id": request,
+            "state": "complete",
+            "html": "<p>badge-admin@company.com, security-signoff@company.com</p>\n",
+            "action": "Repair recall (top_k = 1)",
+        },
+        {
+            "role": "user",
+            "text": "Confirm both the routing and approval addresses.",
+            "retry_of": request,
+        },
+        {
+            "role": "retry_reply",
+            "id": f"{request}-follow-up",
+            "state": "complete",
+            "html": "<p>Confirmed: badge-admin@company.com, security-signoff@company.com</p>\n",
+        },
+    ]
 
 
 def test_recheck_session_writes_cannot_change_the_next_retry_state(

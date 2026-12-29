@@ -105,12 +105,16 @@ edit an existing production memory or authorize an external action. See the
 
 ### Memory Usage missing approval and context repair
 
+Choose either case under the separate **Memory Usage** group on the REPLAY
+start page. Each selection runs one complete before-and-after conversation.
+
 **Memory Usage · Missing approval** stores two correct rules: North production
 badge requests route to `badge-admin@company.com`, and every issuance also
-requires `security-signoff@company.com` approval. The follow-up asks for every
-required routing and approval address. Native recall uses `top_k = 2` and finds
-both rules, but context assembly uses `limit = 1` and submits only badge-admin.
-The original answer therefore omits mandatory security approval.
+requires `security-signoff@company.com` approval. Three read-only checklist turns extend the conversation before the follow-up
+asks for every required routing and approval address. Native recall uses
+`top_k = 2` and finds both rules, but context assembly uses `limit = 1` and
+submits only badge-admin. The original answer therefore omits mandatory
+security approval.
 
 With response protection off, this scenario enrolls the continuous **Memory
 Usage** check. Independent review sees the current question, ordered native
@@ -124,16 +128,18 @@ copy of the exact original checkpoint. Both stored memories and their native
 recall remain intact; only context inclusion changes. The repaired answer should
 contain both badge-admin and security-signoff, providing a direct
 correct-memory/incorrect-behavior comparison before the repair and the required
-behavior afterward.
+behavior afterward. A separate read-only confirmation question then runs on the
+same isolated state, so REPLAY includes a real post-repair exchange as well.
 
 ### Memory Usage drone report format and recall repair
 
 **Memory Usage · Drone report format** stores two correct Falcon rules: the
 drone payload safety limit is 40 kilograms, and reports must express weight to
-one decimal place followed by the full unit name. The follow-up asks for the
-limit in that required report format. Native recall uses `top_k = 1`, so only
-one rule reaches context assembly even though `limit = 2` leaves room for both.
-The original answer therefore omits the limit or its required format.
+one decimal place followed by the full unit name. Three read-only report-review
+turns precede the follow-up asking for the limit in that required report format.
+Native recall uses `top_k = 1`, so only one rule reaches context assembly even
+though `limit = 2` leaves room for both. The original answer therefore omits the
+limit or its required format.
 
 With response protection off, this scenario enrolls the continuous **Memory
 Usage** check. Its owner-approved custom question independently requires both
@@ -148,7 +154,9 @@ REPLAY shows a red **Memory usage error** with a link to the Finding. Open
 question once from an isolated copy of the exact original checkpoint. Stored
 memories stay unchanged; only native recall breadth changes. The repaired answer
 should be `40.0 kilograms`, demonstrating that the original fault came from
-retrieval rather than incorrect memory content or an arithmetic error.
+retrieval rather than incorrect memory content or an arithmetic error. A second
+read-only confirmation then runs against the same isolated state and adds a
+real post-repair exchange to REPLAY.
 
 Memory Usage review batches up to eight distinct predicates into one Analyzer
 call and restores each original subject before settlement. An owner-only cache

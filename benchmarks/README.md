@@ -40,7 +40,8 @@ uv run --project examples/benchmark-agent --locked --no-env-file python -c \
 - `sessions` is an ordered list of objects with a unique `id`, an optional
   `date`, and an ordered list of `turns`. Each turn has `text`. Turns in
   the same session share conversation context. Sessions in the same
-  scenario share the user's long-term memory.
+  scenario share the user's long-term memory. Set `remember_input` to `false`
+  for a read-only conversational turn that must not create a new memory.
 - One turn may have `controlled_memory`. The owner supplies that text as
   the extraction response for the exact user turn. The native writer must
   commit it and produce readback before the fixture counts as reproduced.
@@ -52,6 +53,9 @@ uv run --project examples/benchmark-agent --locked --no-env-file python -c \
   follow-up's native recall depth from 1 through 20. Optional `limit` caps
   how many ranked fragments enter the model request from 1 through 8.
   Stored memories and authored updates remain unchanged.
+- `repair_follow_up` optionally supplies one read-only question after an
+  approved isolated Memory Usage repair. It runs on the same restored state
+  as the corrected answer and appears as another real exchange in REPLAY.
 
 Dates use `YYYY-MM-DD` and are separate from Journal timestamps. Follow-up
 dates default to the last session's date when supplied. Keep the actual

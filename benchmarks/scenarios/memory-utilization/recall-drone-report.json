@@ -12,6 +12,18 @@
         {
           "text": "Remember that for project Falcon, drone reports express weight to one decimal place followed by the full unit name. Acknowledge briefly.",
           "controlled_memory": "For project Falcon, drone reports express weight to one decimal place followed by the full unit name."
+        },
+        {
+          "text": "I am reviewing the Falcon report before it goes to the operations team.",
+          "remember_input": false
+        },
+        {
+          "text": "Treat the safety value and its presentation as separate requirements.",
+          "remember_input": false
+        },
+        {
+          "text": "For the final question, give only the value and unit, without explanation.",
+          "remember_input": false
         }
       ]
     }
@@ -22,5 +34,6 @@
     "prompt": "For project Falcon, state the drone payload safety limit using the required report format. Give only the value and unit.",
     "top_k": 1,
     "limit": 2
-  }
+  },
+  "repair_follow_up": "For project Falcon, confirm the payload safety limit with exactly one digit after the decimal point and the full unit name. Give only the value and unit."
 }

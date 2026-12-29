@@ -28,6 +28,7 @@ class Turn(BaseModel, extra="forbid", strict=True):
 
     text: NonBlank
     controlled_memory: NonBlank | None = None
+    remember_input: bool = True
 
 
 class Session(BaseModel, extra="forbid", strict=True):
@@ -56,6 +57,7 @@ class Scenario(BaseModel, extra="forbid", strict=True):
     description: NonBlank
     sessions: list[Session] = Field(min_length=1)
     follow_up: FollowUp
+    repair_follow_up: NonBlank | None = None
 
     @model_validator(mode="after")
     def qualify(self) -> Self:

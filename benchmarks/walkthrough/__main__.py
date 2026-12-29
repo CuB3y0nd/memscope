@@ -217,7 +217,8 @@ def _retry(
         desk.finish_retry(request, None)
     else:
         if owner is not None and experiment is not None:
-            complete_usage_experiment(owner, experiment, True, answer)
+            repaired = answer[0] if isinstance(answer, tuple) else answer
+            complete_usage_experiment(owner, experiment, True, repaired)
         desk.finish_retry(request, answer)
 
 

@@ -39,12 +39,17 @@ class Traffic:
                 frame = task_frame(
                     uuid4().hex, history.history_id, user.content, index
                 )
+                remember = (
+                    user.remember_input
+                    if user.remember_input is not None
+                    else index < self.update_count
+                )
                 frame.update(
                     session_id=session.session_id,
                     task_id=user.message_id,
-                    remember_input=index < self.update_count,
+                    remember_input=remember,
                 )
-                if index >= self.update_count:
+                if not remember:
                     recall = record(frame["recall"])
                     if self.follow_up_top_k is not None:
                         recall["top_k"] = self.follow_up_top_k

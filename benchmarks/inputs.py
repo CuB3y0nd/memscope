@@ -13,6 +13,7 @@ class Message:
 
     message_id: str
     content: str
+    remember_input: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,14 @@ class History:
     sessions: tuple[Session, ...]
 
 
+def _remember_input(message: dict[str, object]) -> bool | None:
+    """Read the optional native-write decision without changing old fixtures."""
+    remember = message.get("remember_input")
+    if remember is not None and type(remember) is not bool:
+        raise ValueError("Expected a boolean native-write decision")
+    return remember
+
+
 def read_conversation(path: Path) -> History:
     """Open the frozen execution inputs used to qualify native checkpoints."""
     raw = record(json.loads(path.read_bytes()))
@@ -41,7 +50,11 @@ def read_conversation(path: Path) -> History:
     sessions = []
     for entry in map(record, items(raw["sessions"])):
         messages = tuple(
-            Message(text(message["message_id"]), text(message["content"]))
+            Message(
+                text(message["message_id"]),
+                text(message["content"]),
+                _remember_input(message),
+            )
             for message in map(record, items(entry["messages"]))
         )
         if not messages:

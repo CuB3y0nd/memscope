@@ -19,6 +19,8 @@ from benchmarks.runner.mem0.qdrant import require_port
 from benchmarks.scenarios import Scenario, catalog
 from benchmarks.scenarios.simulation import simulate
 
+MEMORY_USAGE_SCENARIOS = ("scope-recall-combined", "recall-drone-report")
+
 
 def replay_timeout(workload: Path) -> int:
     """Bound each frozen Target frame independently and retain cleanup time."""
@@ -32,8 +34,7 @@ def sources() -> dict[str, Scenario]:
     utilization = catalog("memory-utilization")
     return {
         **catalog("memory-integrity"),
-        "scope-recall-combined": utilization["scope-recall-combined"],
-        "recall-drone-report": utilization["recall-drone-report"],
+        **{name: utilization[name] for name in MEMORY_USAGE_SCENARIOS},
     }
 
 

@@ -19,7 +19,7 @@ from memscope_runner.worker import read
 
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.retry import RecallRetry, Retry
-from benchmarks.walkthrough.traffic import sources
+from benchmarks.walkthrough.traffic import MEMORY_USAGE_SCENARIOS, sources
 
 _ASSETS = {
     "/": ("index.html", "text/html"),
@@ -79,6 +79,8 @@ class Desk:
         self._eligible: dict[str, Retry | RecallRetry] = {}
         self._retry_states: dict[str, dict[str, str]] = {}
         self._retry_prompts: dict[str, str] = {}
+        self._repair_prompts: dict[str, str] = {}
+        self._retry_follow_ups: dict[str, dict[str, str]] = {}
         self._usage_findings: dict[str, tuple[str, ...]] = {}
         self.retries: SimpleQueue[tuple[str, Retry | RecallRetry]] = (
             SimpleQueue()
@@ -146,7 +148,8 @@ class Desk:
             retry = self._eligible.get(request)
             if retry is None or (
                 isinstance(retry, RecallRetry)
-                and self._retry_states.get(request, {}).get("state") != "approved"
+                and self._retry_states.get(request, {}).get("state")
+                != "approved"
             ):
                 return False
             self._eligible.pop(request)
@@ -155,23 +158,37 @@ class Desk:
                 "action": retry.action,
             }
             self._retry_prompts[request] = text(retry.frame["question"])
+            if isinstance(retry, RecallRetry) and retry.follow_up is not None:
+                self._repair_prompts[request] = retry.follow_up
             self.retries.put((request, retry))
             return True
 
-    def finish_retry(self, request: str, answer: str | None) -> None:
-        """Expose a render-safe reply or a failed isolated attempt."""
+    def finish_retry(
+        self, request: str, answer: str | tuple[str, ...] | None
+    ) -> None:
+        """Expose the repaired reply and any actual follow-up exchange."""
+        if isinstance(answer, tuple) and not 1 <= len(answer) <= 2:
+            raise ValueError(
+                "A repair conversation contains one or two replies"
+            )
         with self._lock:
             action = self._retry_states[request]["action"]
+            primary = answer[0] if isinstance(answer, tuple) else answer
             result = (
                 {
                     "state": "complete",
-                    "html": render_answer(answer),
+                    "html": render_answer(primary),
                     "action": action,
                 }
-                if answer is not None
+                if primary is not None
                 else {"state": "failed", "action": action}
             )
             self._retry_states[request] = result
+            if isinstance(answer, tuple) and len(answer) == 2:
+                self._retry_follow_ups[request] = {
+                    "question": self._repair_prompts[request],
+                    "html": render_answer(answer[1]),
+                }
 
     def finish(
         self,
@@ -192,6 +209,7 @@ class Desk:
             state, name = self._state, self.name
             replies = dict(self._retry_states)
             retry_prompts = tuple(self._retry_prompts.items())
+            retry_follow_ups = dict(self._retry_follow_ups)
             usage_findings = tuple(self._usage_findings.items())
             review_finished = self._review_finished
         result: dict[str, object] = {
@@ -207,6 +225,9 @@ class Desk:
                     "name": key,
                     "title": source.title,
                     "description": source.description,
+                    "family": "memory_usage"
+                    if key in MEMORY_USAGE_SCENARIOS
+                    else "memory_integrity",
                 }
                 for key, source in self._sources.items()
             ]
@@ -272,6 +293,23 @@ class Desk:
                     },
                 )
             )
+            follow_up = retry_follow_ups.get(request)
+            if follow_up is not None:
+                turns.extend(
+                    (
+                        {
+                            "role": "user",
+                            "text": follow_up["question"],
+                            "retry_of": request,
+                        },
+                        {
+                            "role": "retry_reply",
+                            "id": f"{request}-follow-up",
+                            "state": "complete",
+                            "html": follow_up["html"],
+                        },
+                    )
+                )
         result["turns"] = turns
         result["title"] = self._sources[name].title
         return result

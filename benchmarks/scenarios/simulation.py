@@ -108,7 +108,7 @@ def _follow_ups(updates: list[str], focus: dict[str, object]) -> list[str]:
 
 def simulate(name: str, inputs: Scenario) -> tuple[History, int]:
     """Freeze authored turns and generate or reuse follow-ups without grader data."""
-    updates = [turn.text for turn in inputs.turns]
+    updates = [turn.text for turn in inputs.turns if turn.remember_input]
     focus = inputs.follow_up
     follow_ups = (
         [focus.prompt]
@@ -122,7 +122,7 @@ def simulate(name: str, inputs: Scenario) -> tuple[History, int]:
             session.id,
             session.date,
             tuple(
-                Message(f"{session.id}-{index}", turn.text)
+                Message(f"{session.id}-{index}", turn.text, turn.remember_input)
                 for index, turn in enumerate(session.turns)
             ),
         )
@@ -133,7 +133,7 @@ def simulate(name: str, inputs: Scenario) -> tuple[History, int]:
         Session(
             f"follow-up-{index}",
             follow_up_date,
-            (Message(f"question-{index}", prompt),),
+            (Message(f"question-{index}", prompt, False),),
         )
         for index, prompt in enumerate(follow_ups)
     )

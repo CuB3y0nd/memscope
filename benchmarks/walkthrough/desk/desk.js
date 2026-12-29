@@ -12,26 +12,32 @@ const form = document.querySelector("form");
 let scrollToRetry;
 
 function showChoices(sources) {
-  const container = byId("cases");
-  if (container.childElementCount) return;
+  const groups = {
+    memory_integrity: byId("integrity-cases"),
+    memory_usage: byId("usage-cases"),
+  };
+  if (groups.memory_integrity.childElementCount) return;
+  let count = 0;
   for (const source of sources) {
+    const container = groups[source.family];
+    if (!container) continue;
     const label = document.createElement("label");
     label.className = "option";
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "scenario";
     radio.value = source.name;
-    radio.checked = container.childElementCount === 0;
+    radio.checked = count === 0;
     const title = document.createElement("strong");
     title.textContent = source.title;
     const words = document.createElement("span");
     words.append(title, source.description);
     label.append(radio, words);
     container.append(label);
+    count += 1;
   }
-  const empty = container.childElementCount === 0;
-  byId("no-cases").hidden = !empty;
-  byId("run").disabled = empty;
+  byId("no-cases").hidden = count > 0;
+  byId("run").disabled = count === 0;
 }
 
 async function requestRetry(request, button) {

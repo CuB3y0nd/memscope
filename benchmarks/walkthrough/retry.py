@@ -14,6 +14,7 @@ from benchmarks.repair.comparison.execution import AppliedTarget, execute
 from benchmarks.runner.deployment import MODEL_PORT, Deployment
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.restored.verification import qualified_task
+from benchmarks.walkthrough.traffic import sources
 
 
 @dataclass(frozen=True)
@@ -91,22 +92,32 @@ class RecallRetry:
     top_k: int = 1
     limit: int = 8
     action: str = "Repair recall (top_k = 1)"
+    follow_up: str | None = None
 
-    def run(self, deployment: Deployment) -> str:
-        """Restore the exact original state and change only the recall policy."""
+    def run(self, deployment: Deployment) -> tuple[str, ...]:
+        """Retry and continue the conversation on the same isolated state."""
         original = read(self.original_task)
         inventory = read(self.original_task.parent / "inventory.json")
         request_id = uuid4().hex
-        frame = {
-            **self.frame,
-            "request_id": request_id,
-            "recall": {
-                **record(self.frame["recall"]),
-                "top_k": self.top_k,
-                "limit": self.limit,
-            },
+        recall = {
+            **record(self.frame["recall"]),
+            "top_k": self.top_k,
+            "limit": self.limit,
         }
+        frame = {**self.frame, "request_id": request_id, "recall": recall}
         qualified_task(frame)
+        frames = [frame]
+        if self.follow_up is not None:
+            follow_up = {
+                **self.frame,
+                "request_id": uuid4().hex,
+                "task_id": "repair-follow-up",
+                "session_id": "repair-follow-up",
+                "question": self.follow_up,
+                "recall": recall,
+            }
+            qualified_task(follow_up)
+            frames.append(follow_up)
         checkpoint = text(original["checkpoint_sha256"])
         plan = {
             "checkpoints": {
@@ -141,16 +152,18 @@ class RecallRetry:
                             ]
                         },
                     },
-                    (frame,),
+                    tuple(frames),
                     None,
                     None,
                 )
-            (run,) = runs
             save_private(
                 owner.directory / "retry-origin.json",
-                {"original": self.frame["request_id"], "retry": run.request_id},
+                {
+                    "original": self.frame["request_id"],
+                    "retry": runs[0].request_id,
+                },
             )
-        return run.answer
+        return tuple(run.answer for run in runs)
 
 
 def available_usage_retries(
@@ -166,6 +179,8 @@ def available_usage_retries(
     for original in (directory / "origin/tasks").glob("*/original-task.json"):
         task = read(original)
         frame = record(task["frame"])
+        scenario = sources().get(text(frame["history_id"]))
+        follow_up = scenario.repair_follow_up if scenario is not None else None
         recall = record(frame["recall"])
         top_k, limit = recall["top_k"], recall["limit"]
         if (
@@ -212,6 +227,7 @@ def available_usage_retries(
                 top_k=repair_top_k,
                 limit=repair_limit,
                 action=action,
+                follow_up=follow_up,
             )
     return entries
 
