@@ -117,8 +117,17 @@ def main() -> None:
         data=edit,
     )
     browser_request("POST", decision, 403, bearer=READ_TOKEN, data=edit)
-    events, _ = browser_request("GET", "/v1/events", 200, cookie=cookie)
-    assert isinstance(json.loads(events)["events"], list)
+    events, _ = browser_request("GET", "/v1/events?limit=1", 200, cookie=cookie)
+    first_page = json.loads(events)
+    assert len(first_page["events"]) == 1
+    continuation = first_page["next_cursor"]
+    assert isinstance(continuation, str)
+    next_page = f"/v1/events?limit=1&after={continuation}"
+    second, _ = browser_request("GET", next_page, 200, cookie=cookie)
+    second_page = json.loads(second)
+    assert len(second_page["events"]) == 1
+    assert second_page["through"] == first_page["through"]
+    assert second_page["events"] != first_page["events"]
     browser_request("GET", "/v1/events/page", 404, cookie=cookie)
     browser_request("GET", "/v1/memories", 404, cookie=cookie)
     browser_request("GET", "/v1/sources", 404, cookie=cookie)
@@ -147,10 +156,22 @@ def main() -> None:
     browser_request("DELETE", session, 403, cookie=cookie, csrf=csrf)
     browser_request("DELETE", session, 403, cookie=cookie, origin=BASE_URL)
     _verify_stream(cookie, csrf)
+    revoked, _ = browser_request("GET", next_page, 401, cookie=cookie)
+    assert json.loads(revoked) == {"error": "unauthorized"}
+    browser_request("GET", next_page, 401, bearer="invalid")
     browser_request("GET", settings, 401, cookie=cookie)
     browser_request("GET", management, 401, cookie=cookie)
     browser_request("GET", session, 401, cookie=cookie)
     browser_request("GET", settings, 200, bearer=READ_TOKEN)
+
+    _, replacement_header = browser_request(
+        "POST", session, 200, origin=BASE_URL, data=login
+    )
+    assert replacement_header is not None
+    replacement = replacement_header.split("; ", 1)[0]
+    assert replacement != cookie
+    continued, _ = browser_request("GET", next_page, 200, cookie=replacement)
+    assert json.loads(continued) == second_page
 
 
 def _verify_stream(cookie: str, csrf: str) -> None:
