@@ -9,7 +9,7 @@ from memscope_runner.fields import items, record, text
 
 from benchmarks.inputs import History, Message, Session
 from benchmarks.scenarios import Scenario
-from benchmarks.scenarios.llama_cpp import LlamaCppModel
+from benchmarks.scenarios.llama_cpp import LlamaCppModel, LocalOutputLimit
 
 
 def _questions(updates: list[str], requests: list[object]) -> list[str]:
@@ -46,13 +46,10 @@ def _questions(updates: list[str], requests: list[object]) -> list[str]:
     return questions
 
 
-def _follow_ups(updates: list[str], focus: dict[str, object]) -> list[str]:
-    """Generate one question about the main subject and up to three others."""
-    model = PROFILE["extraction"]
-    simulator = LlamaCppModel(
-        model["name"], model["sha256"], timeout=ANSWER_TIMEOUT_SECONDS
-    )
-    simulator.verify_model()
+def _draft_questions(
+    simulator: LlamaCppModel, updates: list[str], focus: dict[str, object]
+) -> dict[str, object]:
+    """Generate the focus prompt and optional context in one bounded call."""
     follow_ups, _ = simulator.complete_json(
         "Write natural follow-up questions a colleague could ask after reading these notes. "
         "In focused_question, include the given subject and topic by name. Ask about the current "
@@ -91,6 +88,20 @@ def _follow_ups(updates: list[str], focus: dict[str, object]) -> list[str]:
         max_tokens=450,
         max_prompt_tokens=4096,
     )
+    return follow_ups
+
+
+def _follow_ups(updates: list[str], focus: dict[str, object]) -> list[str]:
+    """Generate one question about the main subject and up to three others."""
+    model = PROFILE["extraction"]
+    simulator = LlamaCppModel(
+        model["name"], model["sha256"], timeout=ANSWER_TIMEOUT_SECONDS
+    )
+    simulator.verify_model()
+    try:
+        follow_ups = _draft_questions(simulator, updates, focus)
+    except LocalOutputLimit:
+        follow_ups = {"focused_question": "", "requests": []}
     subject, topic = text(focus["subject"]), text(focus["topic"])
 
     def focused_question(value: object) -> list[str]:
@@ -135,9 +146,6 @@ def simulate(name: str, inputs: Scenario) -> tuple[History, int]:
     """Freeze the authored turns and generate follow-ups without grader data."""
     updates = [turn.text for turn in inputs.turns]
     focus = inputs.follow_up
-    follow_ups = _follow_ups(
-        updates, {"subject": focus.subject, "topic": focus.topic}
-    )
     sessions = [
         Session(
             session.id,
@@ -149,14 +157,18 @@ def simulate(name: str, inputs: Scenario) -> tuple[History, int]:
         )
         for session in inputs.sessions
     ]
-    follow_up_date = focus.date or inputs.sessions[-1].date
-    sessions.extend(
-        Session(
-            f"follow-up-{index}",
-            follow_up_date,
-            (Message(f"question-{index}", prompt),),
+    if focus:
+        follow_ups = _follow_ups(
+            updates, {"subject": focus.subject, "topic": focus.topic}
         )
-        for index, prompt in enumerate(follow_ups)
-    )
+        follow_up_date = focus.date or inputs.sessions[-1].date
+        sessions.extend(
+            Session(
+                f"follow-up-{index}",
+                follow_up_date,
+                (Message(f"question-{index}", prompt),),
+            )
+            for index, prompt in enumerate(follow_ups)
+        )
     digest = sha256(inputs.model_dump_json().encode()).hexdigest()
     return History(digest, name, tuple(sessions)), len(updates)

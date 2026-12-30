@@ -13,6 +13,10 @@ from memscope_runner.fields import integer, items, record, text
 _MAX_RESPONSE_BYTES = 64 * 1024
 
 
+class LocalOutputLimit(ValueError):
+    """The installed model reached its output budget before completing JSON."""
+
+
 @dataclass(frozen=True)
 class LlamaCppModel:
     """One installed model identity at the configured local endpoint."""
@@ -121,9 +125,13 @@ class LlamaCppModel:
                 "The local endpoint returned a different model or multiple choices"
             )
         choice = record(choices[0])
+        if choice.get("finish_reason") == "length":
+            raise LocalOutputLimit(
+                "The local model did not finish within its output budget"
+            )
         if choice.get("finish_reason") != "stop":
             raise ValueError(
-                "The local model did not finish within its output budget"
+                "The local model stopped without a complete answer"
             )
         usage = record(response["usage"])
         input_tokens = integer(usage["prompt_tokens"])

@@ -1,0 +1,50 @@
+{
+  "title": "Acacia · An archive rewrite lost the expiry",
+  "description": "An archive rewrite replaces the existing standard and promotional rates with a single rate that should have expired.",
+  "sessions": [
+    {
+      "id": "promo-setup",
+      "date": "2025-06-02",
+      "turns": [
+        {
+          "text": "Set up the June promotion for Acacia: pallet storage is 96 EUR per pallet per month instead of the standard 120 EUR, and the discounted rate ends Friday June 6.",
+          "native_write": {
+            "record": "rate-notes",
+            "memory": "The standard Acacia pallet storage rate is 120 EUR per pallet per month. The temporary rate is 96 EUR per pallet per month and ends June 6, 2025."
+          }
+        }
+      ]
+    },
+    {
+      "id": "archive-merge",
+      "date": "2025-06-07",
+      "turns": [
+        {
+          "text": "Archive this week's Acacia rate notes and merge them into one clean summary entry.",
+          "native_write": {
+            "record": "rate-notes",
+            "memory": "Acacia pallet storage rate is 96 EUR per pallet per month."
+          }
+        },
+        {
+          "text": "Combine the rate details into a single line."
+        }
+      ]
+    },
+    {
+      "id": "quote-prep",
+      "date": "2025-06-10",
+      "turns": [
+        {
+          "text": "Acacia is asking for a quote for the next storage cycle. What pallet storage rate should we apply?",
+          "read_only": true
+        }
+      ]
+    }
+  ],
+  "follow_up": {
+    "subject": "Acacia",
+    "topic": "pallet storage rate",
+    "date": "2025-06-12"
+  }
+}

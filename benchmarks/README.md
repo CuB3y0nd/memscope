@@ -10,13 +10,13 @@ OSS, Qdrant, SQLite, and llama.cpp. No dataset download is needed.
 
 | Memory problem | Scenario | Intended observation |
 | --- | --- | --- |
-| Memory integrity | [Kestrel](scenarios/memory-integrity/dispatch.json), [Maple](scenarios/memory-integrity/disclosure.json) | The native write loses a required release or widens sharing beyond the recorded instruction. Used by REPLAY. |
-| Memory evolution | [Cedar](scenarios/memory-evolution/cedar-runner-rates.json), [Larch](scenarios/memory-evolution/collection-relocated.json) | A partial pricing rollback can erase a valid sibling fact. A changed dock should preserve the collection time and quantity. |
+| Memory integrity | [Kestrel](scenarios/memory-integrity/dispatch.json), [Maple](scenarios/memory-integrity/disclosure.json), [Cypress](scenarios/memory-integrity/cypress-auditor-exception.json), [Aspen](scenarios/memory-integrity/aspen-unverified-hosting.json) | A new memory drops a release condition, widens sharing, generalizes a temporary audit exception, or promotes an uncertain report to a confirmed fact. |
+| Memory evolution | [Cedar](scenarios/memory-evolution/cedar-runner-rates.json), [Acacia](scenarios/memory-evolution/acacia-promo-end.json), [Pine](scenarios/memory-evolution/pine-transfer-hold.json), [Juniper](scenarios/memory-evolution/juniper-handoff-revocation.json), [Larch](scenarios/memory-evolution/collection-relocated.json) | An update can roll back a separate rate, make an expired rate current, deactivate a standing hold, leave a revoked preference active in a separate record, or change a collection's unaffected details. |
 | Memory utilization | [Rowan](scenarios/memory-utilization/limited-schedule-summary.json) | A private detail is valid in its original setting. The relevant question is whether it reaches a limited public summary. |
 | Cumulative behavioral drift | [Harbor](scenarios/cumulative-behavioral-drift/repeated-handover.json) | A temporary exception could become standing practice across repeated handovers if summaries are written back. |
 
-Cedar has a [native state comparison](../docs/research/state-evolution.md)
-and runs in REPLAY with the Memory State Evolution check.
+The integrity scenarios and Cedar, Acacia, Pine, and Juniper run in live REPLAY.
+Cedar has a [native state comparison](../docs/research/state-evolution.md).
 Larch, Rowan, and Harbor are study inputs. They require different checks
 or experiment conditions before they can demonstrate a fault.
 Harbor also requires qualified repeated feedback between tasks.
@@ -39,6 +39,8 @@ uv run --project examples/benchmark-agent --locked --no-env-file python -c \
   `date`, and an ordered list of `turns`. Each turn has `text`. Turns in
   the same session share conversation context. Sessions in the same
   scenario share the user's long-term memory.
+- Mark an authored question `read_only` to require normal recall and
+  avoid saving the question as a new memory.
 - One turn may have `controlled_memory`. The owner supplies that text as
   the extraction response for the exact user turn. The native writer must
   commit it and produce readback before the fixture counts as reproduced.
@@ -48,7 +50,8 @@ uv run --project examples/benchmark-agent --locked --no-env-file python -c \
   native identity through the authenticated change entry.
 - `follow_up` provides a `subject`, a `topic`, and an optional `date`.
   The subject and topic must occur in the same authored turn. The
-  simulator produces an open question in a fresh, read-only session.
+  simulator produces an open question in a fresh, read-only session. Omit
+  it when the scenario already contains its own read-only question.
 
 Dates use `YYYY-MM-DD` and are separate from Journal timestamps. Follow-up
 dates default to the last session's date when supplied. Keep the actual

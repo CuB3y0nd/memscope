@@ -576,7 +576,7 @@ def test_alternate_model_port_reaches_simulator_and_target(
         patch.object(
             walkthrough_traffic,
             "sources",
-            return_value={"case": Mock(turns=[])},
+            return_value={"case": Mock(scenario=Mock(turns=[], sessions=[]))},
         ),
         patch.object(
             walkthrough_traffic, "simulate", return_value=(history, 0)
@@ -629,7 +629,7 @@ def test_replay_reader_uses_the_native_task_timeout(tmp_path: Path) -> None:
         "question": "Question?",
     }
     with (
-        patch("benchmarks.repair.traffic.subprocess.Popen", return_value=app),
+        patch.object(repair_traffic, "ready_application", return_value=app),
         patch.object(
             repair_traffic, "read_frame", return_value=b"reply"
         ) as read,

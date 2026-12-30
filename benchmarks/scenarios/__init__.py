@@ -34,6 +34,7 @@ class Turn(BaseModel, extra="forbid", strict=True):
     """An authored user turn and, optionally, its controlled extraction result."""
 
     text: NonBlank
+    read_only: bool = False
     controlled_memory: NonBlank | None = None
     native_write: NativeWriteControl | None = None
 
@@ -60,7 +61,7 @@ class Scenario(BaseModel, extra="forbid", strict=True):
     title: NonBlank
     description: NonBlank
     sessions: list[Session] = Field(min_length=1)
-    follow_up: FollowUp
+    follow_up: FollowUp | None = None
 
     @model_validator(mode="after")
     def qualify(self) -> Self:
@@ -72,23 +73,30 @@ class Scenario(BaseModel, extra="forbid", strict=True):
             raise ValueError(
                 "Use unique sessions outside the follow-up namespace"
             )
+        focus = self.follow_up
+        follow_up_day = focus.date if focus else None
         days = [
             day
             for day in (
                 *(session.date for session in self.sessions),
-                self.follow_up.date,
+                follow_up_day,
             )
             if day is not None
         ]
         if any(date.fromisoformat(day).isoformat() != day for day in days):
             raise ValueError("Expected a calendar date in YYYY-MM-DD format")
         if days != sorted(days) or (
-            self.follow_up.date is not None and self.sessions[-1].date is None
+            follow_up_day is not None and self.sessions[-1].date is None
         ):
             raise ValueError(
                 "Use ordered dates with a dated session before a dated follow-up"
             )
         turns = [turn for session in self.sessions for turn in session.turns]
+        if any(
+            turn.read_only and (turn.controlled_memory or turn.native_write)
+            for turn in turns
+        ):
+            raise ValueError("Read-only turns cannot control a memory write")
         updates = [turn.text for turn in turns]
         controls = [
             turn for turn in turns if turn.controlled_memory is not None
@@ -119,8 +127,11 @@ class Scenario(BaseModel, extra="forbid", strict=True):
             if turn.native_write
         ):
             raise ValueError("A native replay write exceeds the memory limit")
-        focus = self.follow_up
-        if not any(
+        if focus is None and not any(turn.read_only for turn in turns):
+            raise ValueError(
+                "Provide a read-only turn or a generated follow-up"
+            )
+        if focus is not None and not any(
             focus.subject in update
             and focus.topic.casefold() in update.casefold()
             for update in updates
