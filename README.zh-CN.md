@@ -21,16 +21,16 @@
 - **跨会话追查原因。** 在 Workbench 里对照原始输入、记忆的各个版本，以及模型当时收到的内容。也可以让 AI Analyst 接着查，给出补丁建议。
 - **先验证，再批准补丁。** 从同一个状态恢复两份隔离副本，只改其中一份，再把任务各跑一遍。看看问题有没有解决、原本正常的任务还能不能过，再决定是否把补丁用到已登记的测试实例上。
 
-https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
+https://github.com/user-attachments/assets/f787a5e8-f14d-44aa-921f-dab379762719
 
 ## 四类记忆问题
 
-MemScope 目前支持检测记忆完整性受损和记忆状态演变错误。
+打勾的是目前支持检测的问题。
 
-- **记忆完整性受损。** 摘要漏了关键限制，或把没依据的说法写成了事实。对照原文，看哪一步改了原意。
-- **记忆状态演变错误。** 用户已经更正，Agent 还是把旧信息当真。也可能是合并时弄丢了还适用的例外。对照版本，看问题出在哪次更新。
-- **记忆使用错误。** 正确的记忆也可能没被搜到、没送给模型，或用错了地方。对照召回结果和模型输入，看看问题出在哪一步。
-- **累积性行为漂移。** 每次更新单看都说得过去，日积月累，Agent 的做法却变了。它还可能把自己的回答写回记忆，让同一种错误反复出现。对照几个会话的行为，看看这些记忆是怎么累积起来的。
+- [x] **记忆完整性受损。** 摘要漏了关键限制，或把没依据的说法写成了事实。对照原文，看哪一步改了原意。
+- [x] **记忆状态演变错误。** 用户已经更正，Agent 还是把旧信息当真。也可能是合并时弄丢了还适用的例外。对照版本，看问题出在哪次更新。
+- [ ] **记忆使用错误。** 正确的记忆也可能没被搜到、没送给模型，或用错了地方。对照召回结果和模型输入，看看问题出在哪一步。
+- [ ] **累积性行为漂移。** 每次更新单看都说得过去，日积月累，Agent 的做法却变了。它还可能把自己的回答写回记忆，让同一种错误反复出现。对照几个会话的行为，看看这些记忆是怎么累积起来的。
 
 ## 为什么选择 MemScope？
 
@@ -67,18 +67,19 @@ REPLAY 默认以 1× 按录制时的节奏播放。可在 **Speed** 中切到 1.
 
 - 在 Linux 上准备 Docker Engine（含 Compose）、Rust、Node.js、pnpm 和 uv。[开发工具版本](CONTRIBUTING.md#contribute-to-memscope)
 - 安装 llama.cpp 的 `llama-server`，把指定的三个 GGUF 模型文件放到 `~/.local/share/llama.cpp/models/`。[模型下载](examples/benchmark-agent/README.md#before-you-begin)
-- 安装 Kimi Code CLI，运行 `kimi login` 登录。如果还想使用 Codex 模型，可以再安装 Codex CLI 并登录 ChatGPT。[演示准备说明](benchmarks/walkthrough/README.md#start)
+- 默认使用 Codex CLI，请先用 ChatGPT 账号登录。要用 Kimi Code CLI，请先运行 `kimi login`，再用 `--provider kimi` 启动。[演示准备说明](benchmarks/walkthrough/README.md#start)
 
 #### 启动演示
 
 在仓库根目录运行下面的命令。脚本会构建演示，并在终端列出 REPLAY 和 Workbench 的地址，以及临时访问令牌。
 
 ```sh
-./scripts/demo
+./scripts/demo                  # Codex CLI
+./scripts/demo --provider kimi  # Kimi Code CLI
 ```
 
-1. 打开 **Workbench**，用终端里的令牌登录。在 **Settings → Models and Budget** 里可以独立选择 Analyst 和 Reviewer 的模型与 reasoning，其中 Analyst 可以选择 **Kimi K3.1 Pro**。
-2. 在 **REPLAY** 选一段对话，点 **Start simulation**。这一步会用保存的模型配置在线复核选中的证据。演示初始额度为 **5 估算 Credits** 和 **24 次未定价 Kimi 调用**，已经发出的请求仍可能让总用量超出边界。
+1. 打开 **Workbench**，用终端里的令牌登录。在 **Settings → Models and Budget** 里可以分别选择 Analyst 和 Reviewer 的模型与推理强度。
+2. 在 **REPLAY** 选一段对话，点 **Start simulation**。这一步会用保存的模型配置在线复核选中的证据。Codex 模式的初始额度为 **5 估算 Credits**，Kimi 模式为 **24 次未定价调用**。已经发出的请求仍可能让总用量超出边界。
 3. 在 **REPLAY** 看对话，在 Workbench 的 **Traces** 里查观测记录。如果出现 **Finding**，点进去看证据和补丁建议。对照实验通过后，可以点 **Apply**，把补丁应用到已经停止写入的测试实例。
 
 在运行脚本的终端按 Ctrl+C 可以停止演示。[完整演示指南](benchmarks/walkthrough/README.md)

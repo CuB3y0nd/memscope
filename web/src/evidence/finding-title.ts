@@ -21,7 +21,30 @@ export function findingHeadline(
   subject: string,
   summary: string | null,
 ): string {
-  return (summary && reviewText(summary).headline) || findingTitle(subject);
+  return findingLabel(subject, summary).title;
+}
+
+/** Separate the inbox's grouped-review prefix from the display headline. */
+export function findingLabel(subject: string, summary: string | null) {
+  const reason = summary?.trim() ?? "";
+  const group = /^([2-4]) concerns · /u.exec(reason);
+  const title = reviewText(
+    group ? reason.slice(group[0].length) : reason,
+  ).headline;
+  return {
+    title: title || findingTitle(subject),
+    concerns: group ? Number(group[1]) : 0,
+  };
+}
+
+/** Mark a grouped review on the first line while retaining its primary wording. */
+export function groupedReview(
+  reason: string,
+  additionalConcerns: number,
+): string {
+  return additionalConcerns
+    ? `${String(additionalConcerns + 1)} concerns · ${reason}`
+    : reason;
 }
 
 const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });

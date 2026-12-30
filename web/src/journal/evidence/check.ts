@@ -3,9 +3,9 @@ import {
   investigationEvidenceKind,
   investigationSettings,
   type InvestigationSettings,
-} from "./investigation";
-import { eventReference, opaqueReference } from "./references";
-import { journalPosition } from "./schema";
+} from "./investigation.ts";
+import { eventReference, opaqueReference } from "./references.ts";
+import { journalPosition } from "./schema.ts";
 
 const revision = z.string().regex(/^[1-9][0-9]*$/);
 const versionedRef = z.strictObject({ id: opaqueReference, revision });

@@ -3,7 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, CircleAlert, Clock3, ShieldCheck } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useRecentTasks } from "../../evidence/activity/tasks";
-import { findingHeadline } from "../../evidence/finding-title";
+import { FindingConcernTag } from "../../evidence/finding-concern-tag";
+import { findingLabel } from "../../evidence/finding-title";
 import { taskInputPreview } from "../../evidence/task-input";
 import { readJournal } from "../../journal/client";
 import { findingPath } from "../../journal/evidence/finding";
@@ -226,6 +227,10 @@ function Priority({ data }: { data: OverviewData | undefined }) {
       <ul className="dashboard-list priority-findings">
         {prioritized.map(
           ({ entry: item, comparison, awaiting_approval, verified_use }) => {
+            const { title, concerns } = findingLabel(
+              item.subject_kind,
+              item.summary,
+            );
             const stage = comparison
               ? comparisonWorkflow(
                   comparison.outcome,
@@ -240,8 +245,9 @@ function Priority({ data }: { data: OverviewData | undefined }) {
             return (
               <li key={findingPath(item)}>
                 <Link to="/findings" search={{ finding: findingPath(item) }}>
-                  <span className="priority-title">
-                    {findingHeadline(item.subject_kind, item.summary)}
+                  <span className="finding-title-line">
+                    <span className="priority-title">{title}</span>
+                    <FindingConcernTag count={concerns} />
                   </span>
                   <span className="priority-meta">
                     <span className="finding-stage" data-stage={stage.group}>

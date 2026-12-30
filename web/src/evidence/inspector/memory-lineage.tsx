@@ -157,6 +157,11 @@ export function MemoryLineage({
     (capture) => capture.version_id === memory.version_id,
   );
   const selected = captures[selectedIndex];
+  const firstNearby = Math.max(0, selectedIndex - 2);
+  const lastNearby = selectedIndex + 3;
+  const hasOuterVersions =
+    lineage.data?.limited ||
+    (selectedIndex >= 0 && (firstNearby > 0 || lastNearby < captures.length));
   const prior = selected?.previous_version_id ?? undefined;
   const previous = useVersion(prior);
   const predecessorText = previous.data?.text;
@@ -175,40 +180,43 @@ export function MemoryLineage({
           aria-label="Verified version history"
           role="list"
         >
-          {captures.slice(0, Math.max(0, selectedIndex)).map((capture) => (
-            <LinkedRevision
-              key={capture.version_id}
-              capture={capture}
-              title={
-                capture.version_id === prior
-                  ? "Previous version"
-                  : "Earlier version"
-              }
-              anchor={memory.version_id}
-            />
-          ))}
+          {captures
+            .slice(firstNearby, Math.max(0, selectedIndex))
+            .map((capture) => (
+              <LinkedRevision
+                key={capture.version_id}
+                capture={capture}
+                title={
+                  capture.version_id === prior
+                    ? "Previous version"
+                    : "Earlier version"
+                }
+                anchor={memory.version_id}
+              />
+            ))}
           {extractionId && (
             <li
-              className="lineage-node revision-extraction"
+              className="lineage-node"
               data-node="extraction"
               data-kind="extraction"
             >
-              <div className="lineage-label">
-                <FileText size={14} aria-hidden="true" /> Extraction
+              <div className="lineage-node-head">
+                <div className="lineage-label">
+                  <FileText size={14} aria-hidden="true" />
+                  <EvidenceLink reference={capturedEvent(source, extractionId)}>
+                    Open source extraction
+                  </EvidenceLink>
+                </div>
+                <LineageBranch
+                  target={{
+                    kind: "extraction",
+                    source,
+                    event: extractionId,
+                    version: memory.version_id,
+                  }}
+                  label="Explore extraction"
+                />
               </div>
-              <EvidenceLink reference={capturedEvent(source, extractionId)}>
-                Open source extraction
-              </EvidenceLink>
-              <LineageBranch
-                target={{
-                  kind: "extraction",
-                  source,
-                  event: extractionId,
-                  version: memory.version_id,
-                }}
-                label="Explore extraction"
-              />
-
               {input?.status === "available" && input.text && (
                 <p className="line-clamp-2 wrap-anywhere">{input.text}</p>
               )}
@@ -220,19 +228,22 @@ export function MemoryLineage({
             data-node="selected"
             data-from-revision={prior}
             data-from-extraction={extractionId ? "extraction" : undefined}
-            data-wide={related.length === 0}
           >
-            <div className="lineage-label">
-              <Layers2 size={14} aria-hidden="true" />{" "}
-              {prior ? "Verified update" : "Recorded version"}
-            </div>
             <div className="revision-meta">
-              {write ? (
-                <EvidenceLink reference={capturedMemory(memory.version_id)}>
-                  Written version
-                </EvidenceLink>
-              ) : (
-                <h4>Observed version</h4>
+              <div className="lineage-label">
+                <Layers2 size={14} aria-hidden="true" />
+                {write ? (
+                  <EvidenceLink reference={capturedMemory(memory.version_id)}>
+                    Written version
+                  </EvidenceLink>
+                ) : (
+                  <h4>Observed version</h4>
+                )}
+              </div>
+              {prior && (
+                <span className="lineage-verified-version">
+                  Verified update
+                </span>
               )}
               {recordedCapture?.session_id && (
                 <span title={recordedCapture.session_id}>
@@ -247,7 +258,11 @@ export function MemoryLineage({
               </p>
             )}
             {previous.isError && <ReadError error={previous.error} />}
-            {wordingChange && <MemoryDelta {...wordingChange} />}
+            {wordingChange ? (
+              <MemoryDelta {...wordingChange} />
+            ) : (
+              <StoredMemory text={memory.text} />
+            )}
             {wordingChange && (
               <button
                 type="button"
@@ -271,7 +286,7 @@ export function MemoryLineage({
           </li>
           {related.length > 0 && (
             <li
-              className="lineage-node revision-siblings"
+              className="lineage-node"
               data-kind="extraction"
               data-node="siblings"
               data-from-extraction="extraction"
@@ -293,7 +308,7 @@ export function MemoryLineage({
           )}
           {selectedIndex >= 0 &&
             captures
-              .slice(selectedIndex + 1)
+              .slice(selectedIndex + 1, lastNearby)
               .map((capture, index) => (
                 <LinkedRevision
                   key={capture.version_id}
@@ -304,23 +319,21 @@ export function MemoryLineage({
               ))}
         </ol>
         {lineage.isError && <ReadError error={lineage.error} />}
-        {lineage.data?.limited && (
+        {hasOuterVersions && (
           <p className="lineage-node-note">
             Open an outer version to continue along the chain.
           </p>
         )}
-        <RecordedUses id={memory.version_id} />
+        <RecordedUses key={memory.version_id} id={memory.version_id} />
         <RecordState version={memory} compact={Boolean(write)} />
       </LineageNavigator>
-      {wordingChange ? (
+      {wordingChange && (
         <div ref={comparison} tabIndex={-1} className="lineage-comparison">
           <MemoryChange
             {...wordingChange}
             labels={["Before this write", "After this write"]}
           />
         </div>
-      ) : (
-        <StoredMemory text={memory.text} />
       )}
     </section>
   );

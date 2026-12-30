@@ -352,13 +352,20 @@ test("uses the shared trigger editor for state transitions", async ({
   expect(finding.summary).toMatch(/^Hosted rate changed to 9 credits\n/);
   const selection = encodeURIComponent(findingPath(finding));
   await page.goto(`${baseUrl}/findings?finding=${selection}`);
-  const evidence = page.getByRole("region", { name: "What Changed" });
+  const summary = page.getByRole("region", { name: "Finding summary" });
+  const evidence = summary.getByRole("region", { name: "What Changed" });
+  const notice = summary.getByRole("region", { name: "Change Notice" });
   await expect(
     page.getByRole("heading", { name: "Hosted rate changed to 9 credits" }),
   ).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Why This Was Flagged" }),
   ).toContainText("The stored hosted rate contradicts the approved rate.");
+  await expect(summary.getByRole("heading", { level: 2 })).toHaveText([
+    "Why This Was Flagged",
+    "What Changed",
+    "Change Notice",
+  ]);
   await expect(
     evidence.getByRole("link", { name: "Open previous version" }),
   ).toBeVisible();
@@ -366,9 +373,9 @@ test("uses the shared trigger editor for state transitions", async ({
   await expect(evidence.locator("mark")).toHaveText([
     "Hosted rate: 6 credits.",
     "Hosted rate: 9 credits.",
-    "Keep the hosted rate.",
   ]);
-  await expect(
-    evidence.getByRole("region", { name: "Change Notice" }),
-  ).toContainText("Withdraw the proposed surcharge. Keep the hosted rate.");
+  await expect(notice).toContainText(
+    "Withdraw the proposed surcharge. Keep the hosted rate.",
+  );
+  await expect(notice.locator("mark")).toHaveText("Keep the hosted rate.");
 });

@@ -23,12 +23,12 @@ from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Row, Stopped, failure_cause
 from memscope_runner.workflow.coordinator import monitor
 from memscope_runner.workflow.providers.codex.account import account_environment
-from memscope_runner.workflow.screening import AUTOMATED_MEMORY_CHECKS
+from memscope_runner.workflow.providers.kimi import runtime as kimi
 
 from benchmarks.repair.execution import Verification
-from benchmarks.repair.workload import approve_preset
 from benchmarks.runner.deployment import Deployment, Journal, process
 from benchmarks.runner.image import ROOT
+from benchmarks.walkthrough import triggers
 from benchmarks.walkthrough.desk import Desk, serve
 from benchmarks.walkthrough.retry import VersionFinding
 from benchmarks.walkthrough.traffic import replay_timeout
@@ -37,36 +37,45 @@ from benchmarks.walkthrough.traffic import replay_timeout
 def _enable(owner: Journal) -> None:
     """Apply the advertised trial allowance once, unless the operator edited it."""
     budget = record(owner.api("operations")["budget"])
-    if budget["revision"] == "1" and not budget["allow_credits"]:
-        owner.api(
-            "operations/budget",
-            {
-                **budget,
-                "credit_limit": "5",
-                "allow_credits": True,
-                "unpriced_call_limit": 24,
-                "analyst": {
-                    "model": "kimi-code/kimi-for-coding",
-                    "reasoning": "high",
-                },
-                "reviewer": {
-                    "model": "kimi-code/kimi-for-coding",
-                    "reasoning": "low",
-                },
+    if budget["revision"] != "1" or budget["allow_credits"]:
+        return
+    codex_configured = bool(os.environ.get("MEMSCOPE_ANALYST_IMAGE"))
+    kimi_configured = bool(os.environ.get("MEMSCOPE_KIMI_IMAGE"))
+    if not codex_configured and not kimi_configured:
+        raise Stopped("The walkthrough has no signed-in model provider.")
+    budget.update(
+        credit_limit="5" if codex_configured else "0",
+        allow_credits=codex_configured,
+        unpriced_call_limit=24 if kimi_configured else 0,
+    )
+    if not codex_configured:
+        budget.update(
+            analyst={
+                "model": "kimi-code/kimi-for-coding",
+                "reasoning": "high",
+            },
+            reviewer={
+                "model": "kimi-code/kimi-for-coding",
+                "reasoning": "low",
             },
         )
+    owner.api("operations/budget", budget)
 
 
 def _discover_models(owner: Journal) -> None:
     """Read the signed-in catalog once before enabling any paid work."""
-    dispatch(
+    catalog = dispatch(
         WORKER,
         "discover_models",
         {},
         database=owner.database,
-        connections=account_environment(),
+        connections={**account_environment(), **kimi.account_environment()},
         timeout=90,
     )
+    if catalog["count"] == 0:
+        raise Stopped(
+            "No models were found. Check your provider login and restart the walkthrough."
+        )
 
 
 def _replay(owner: Journal, desk: Desk) -> None:
@@ -122,21 +131,8 @@ def _launch(
     root.mkdir(mode=0o700)
     owner.connect()
     _enable(owner)
-    source = owner.attempt.capture["backend"]["id"]
-    approvals = []
-    with owner.owner():
-        for preset, name in AUTOMATED_MEMORY_CHECKS.items():
-            approval = approve_preset(
-                WORKER,
-                preset,
-                source,
-                name=name,
-                continuous=True,
-                investigate=not manual_investigation,
-            )
-            dispatch(WORKER, "enroll", approval)
-            approvals.append(approval)
-    save_private(root / "approvals.json", {"checks": approvals})
+    approvals = triggers.enroll(owner, investigate=not manual_investigation)
+    save_private(root / "triggers.json", triggers.capture(owner))
     finished = Event()
     cancel = Event()
 
@@ -274,6 +270,8 @@ def main() -> None:
         _walk(root)
     except KeyboardInterrupt:
         print("\nWalkthrough stopped.", flush=True)
+    except Stopped as error:
+        raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":

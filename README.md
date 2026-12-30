@@ -32,23 +32,22 @@ Use MemScope to:
   and preserves normal behavior before approving it on a registered test
   instance.
 
-https://github.com/user-attachments/assets/1988f672-d78d-4111-b51f-227e55ffa61e
+https://github.com/user-attachments/assets/f787a5e8-f14d-44aa-921f-dab379762719
 
 ## Four Memory Problems
 
-MemScope currently detects memory integrity violations and memory state
-evolution errors.
+Checked items have detection support.
 
-- **Memory integrity violations.** A summary drops a key restriction, or a
+- [x] **Memory integrity violations.** A summary drops a key restriction, or a
   write treats an unsupported claim as fact. Trace the stored memory back
   to its source to see where the meaning changed.
-- **Memory state evolution errors.** A correction leaves an outdated fact
+- [x] **Memory state evolution errors.** A correction leaves an outdated fact
   active, or a merge erases a still-valid exception. Compare versions to
   find which change left memory in the wrong state.
-- **Memory utilization errors.** A correct memory is missed, dropped from
+- [ ] **Memory utilization errors.** A correct memory is missed, dropped from
   context, or used in the wrong task. Follow what was retrieved, what
   reached the model, and what the agent did with it.
-- **Cumulative behavioral drift.** Individually reasonable updates can
+- [ ] **Cumulative behavioral drift.** Individually reasonable updates can
   add up to a change in behavior. When the agent writes its own outputs
   back into memory, mistakes can compound. Compare behavior across
   sessions and trace the feedback that shaped it.
@@ -112,7 +111,7 @@ Mem0, and local inference through llama.cpp.
   pnpm, and uv. Use the [pinned development tools](CONTRIBUTING.md#contribute-to-memscope).
 - Install `llama-server` from llama.cpp and place the three pinned GGUF
   files in `~/.local/share/llama.cpp/models/`. [Model downloads](examples/benchmark-agent/README.md#before-you-begin)
-- Install Kimi Code CLI and run `kimi login`. Codex CLI with a ChatGPT login is optional if you also want Codex profiles. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
+- Sign in to Codex CLI with ChatGPT for the default demo. To use Kimi Code CLI, run `kimi login` and select it with `--provider kimi`. [Demo prerequisites](benchmarks/walkthrough/README.md#start)
 
 #### Start a Conversation
 
@@ -120,15 +119,17 @@ Run the launcher from the repository root. It builds the demo and prints
 the REPLAY link, the Workbench link, and a temporary access token.
 
 ```sh
-./scripts/demo
+./scripts/demo                  # Codex CLI
+./scripts/demo --provider kimi  # Kimi Code CLI
 ```
 
 1. Open **Workbench** and sign in with the printed token. Under **Settings →
-   Models and Budget**, choose the Analyst model, including **Kimi K3.1 Pro**, and
-   its reasoning effort independently of the Reviewer.
+   Models and Budget**, choose the model and reasoning effort independently
+   for the Analyst and Reviewer.
 2. Open **REPLAY**, choose a conversation, and select **Start simulation**.
    This authorizes online review of selected evidence using the saved profiles.
-   The demo starts with **5 estimated Credits** and **24 unpriced Kimi calls**.
+   The demo starts with **5 estimated Credits** for Codex or **24 unpriced
+   calls** for Kimi, depending on the selected provider.
    A request already in progress can exceed its boundary.
 3. Follow the conversation in **REPLAY** and open **Traces** in Workbench.
    If a **Finding** appears, open it to review the evidence and any proposed

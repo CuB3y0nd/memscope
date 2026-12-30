@@ -6,7 +6,7 @@ import { Loading, ReadError } from "../../ui/status";
 import { EvidenceLink } from "../links";
 
 const unknownHead = {
-  no_verified_baseline: "No verified current snapshot is available.",
+  no_verified_baseline: "No verified snapshot is available.",
   unordered_writes: "The native order of observed versions is unknown.",
   unverified_after_snapshot:
     "Later observations may affect the verified snapshot.",
@@ -30,19 +30,20 @@ export function RecordState({
       ),
   });
 
-  if (
-    compact &&
-    (!head.isSuccess ||
-      (!head.data.snapshot &&
-        !(head.data.status === "unknown" && head.data.deletion)))
-  )
-    return null;
   const related =
     head.isSuccess &&
     Boolean(
       head.data.snapshot ||
       (head.data.status === "unknown" && head.data.deletion),
     );
+  if (
+    !related &&
+    (compact ||
+      (head.isSuccess &&
+        head.data.status === "unknown" &&
+        head.data.reason === "no_verified_baseline"))
+  )
+    return null;
   return (
     <section
       className="lineage-record-state"

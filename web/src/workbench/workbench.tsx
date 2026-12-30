@@ -8,6 +8,7 @@ import {
 import { lazy, Suspense, useRef } from "react";
 import { useReviewQueue } from "../checks/pending/queue";
 import { ReviewLink } from "../checks/pending/link";
+import { FindingConcernTag } from "../evidence/finding-concern-tag";
 import { findingHeadline } from "../evidence/finding-title";
 import { useFindingEvidence } from "./findings/use-evidence";
 import { readJournal } from "../journal/client";
@@ -107,11 +108,14 @@ export function Workbench({
       ? review.data?.conversation
       : undefined;
   let title = traces ? "Traces" : inbox ? "Findings" : "Overview";
+  let concernCount = 0;
   if (finding) {
+    const publication = detail.data?.explanation;
+    concernCount = (publication?.concerns?.length ?? 0) + 1;
     title = detail.isSuccess
       ? findingHeadline(
           detail.data.finding.subject_kind,
-          detail.data.explanation?.reason ?? null,
+          publication?.reason ?? null,
         )
       : "Finding";
   }
@@ -124,9 +128,12 @@ export function Workbench({
               Back to findings
             </Link>
           )}
-          <h1 id="workbench-title" ref={heading} tabIndex={-1}>
-            {title}
-          </h1>
+          <div className="finding-title-line flex-wrap gap-x-2.5">
+            <h1 id="workbench-title" ref={heading} tabIndex={-1}>
+              {title}
+            </h1>
+            <FindingConcernTag count={concernCount} />
+          </div>
         </div>
         {traces && (
           <nav className="trace-destinations" aria-label="Trace views">

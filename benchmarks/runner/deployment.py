@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from httpx import Client
 from memscope import MemScope
-from memscope_runner.fields import record, text
+from memscope_runner.fields import items, record, text
 from memscope_runner.worker import WORKER, read, save_private
 from memscope_runner.workflow import Stopped
 
@@ -126,6 +126,15 @@ class Journal:
         self, route: str, data: dict[str, object] | None = None
     ) -> dict[str, object]:
         """Query or configure this Journal over the same operator API as the UI."""
+        return record(self._request(route, data))
+
+    def api_list(self, route: str) -> list[object]:
+        """Read a collection from the operator API."""
+        return items(self._request(route))
+
+    def _request(
+        self, route: str, data: dict[str, object] | None = None
+    ) -> object:
         with Client(
             base_url=f"{self.url}/v1/",
             trust_env=False,
@@ -141,7 +150,7 @@ class Journal:
             payload = response.json()
             if payload is None:
                 raise Stopped("The requested evidence is unavailable.")
-            return record(payload)
+            return payload
 
     @contextmanager
     def owner(self) -> Iterator[None]:

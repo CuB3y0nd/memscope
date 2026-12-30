@@ -5,7 +5,14 @@ import rates from "../../benchmarks/scenarios/memory-evolution/cedar-runner-rate
 import kestrel from "./recordings/kestrel.json" with { type: "json" };
 import maple from "./recordings/maple.json" with { type: "json" };
 import cedar from "./recordings/cedar.json" with { type: "json" };
-import { checkReference, checkResult } from "../src/journal/evidence/check.ts";
+import {
+  checkApproval,
+  checkResult,
+  checkSources,
+  checkTemplates,
+  registeredDefinition,
+} from "../src/journal/evidence/check.ts";
+import { contentPart } from "../src/journal/evidence/content.ts";
 import { journalEvent } from "../src/journal/evidence/event.ts";
 import { findingExperiments } from "../src/journal/evidence/experiment.ts";
 import {
@@ -13,11 +20,15 @@ import {
   findingInbox,
 } from "../src/journal/evidence/finding.ts";
 import { journalPosition } from "../src/journal/evidence/schema.ts";
+import { eventReference } from "../src/journal/evidence/references.ts";
 import { analystProposal } from "../src/journal/evidence/proposal.ts";
 
 const retainedEvent = z.intersection(
   journalEvent,
-  z.object({ previousEventId: z.uuid().optional() }),
+  z.object({
+    previousEventId: z.uuid().optional(),
+    unverifiedPredecessor: z.boolean().optional(),
+  }),
 );
 const retainedFinding = z.object({
   entry: findingInbox.shape.findings.element,
@@ -46,13 +57,24 @@ const retainedFinding = z.object({
 });
 const archive = z.object({
   events: z.array(retainedEvent),
+  attachments: z.array(
+    eventReference.extend({
+      parts: z.record(z.string(), z.array(contentPart.shape.text)),
+    }),
+  ),
   checks: z.array(checkResult),
-  approvals: z.array(checkReference).length(2),
+  triggers: z.object({
+    templates: checkTemplates,
+    sources: checkSources,
+    approvals: z.array(
+      z.object({ binding: checkApproval, definition: registeredDefinition }),
+    ),
+  }),
   usage: z.array(
     z.object({
       at: z.number(),
       analyst: z.boolean(),
-      recheck: z.boolean(),
+      recheck: z.uuid().nullable(),
       tokens: z.tuple([z.int(), z.int(), z.int()]).nullable(),
       elapsed: z.int(),
       credits: z.string().nullable(),
@@ -77,13 +99,15 @@ const archive = z.object({
         .optional(),
     }),
   ),
-  retry: z.object({
-    id: z.string(),
-    html: z.string(),
-    events: z.array(retainedEvent),
-    readyMs: z.int().nonnegative(),
-    elapsedMs: z.int().nonnegative(),
-  }),
+  retry: z
+    .object({
+      id: z.string(),
+      html: z.string(),
+      events: z.array(retainedEvent),
+      readyMs: z.int().nonnegative(),
+      elapsedMs: z.int().nonnegative(),
+    })
+    .nullable(),
 });
 
 /** An archived Finding and the timestamps of its investigation receipts. */

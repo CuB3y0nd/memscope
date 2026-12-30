@@ -551,7 +551,11 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   showSecondaryConcern = true;
   await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
   const issues = summary.getByRole("region", { name: "Why This Was Flagged" });
-  await expect(issues.getByText("Confirmed", { exact: true })).toBeVisible();
+  await expect(issues.getByRole("heading", { level: 3 })).toHaveText([
+    headline,
+    "Notebook placement is unconfirmed",
+  ]);
+  await expect(issues.getByText("Confirmed", { exact: true })).toHaveCount(0);
   await expect(
     issues.getByText("Needs Evidence", { exact: true }),
   ).toBeVisible();

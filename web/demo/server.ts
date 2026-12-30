@@ -61,6 +61,10 @@ function json(response: ServerResponse, data: unknown, status = 200) {
   response.end(JSON.stringify(data));
 }
 
+function previewEvent(name: string, data: unknown = {}) {
+  return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 async function readJson(
   request: IncomingMessage,
 ): Promise<Record<string, unknown>> {
@@ -98,9 +102,9 @@ export function replayDemo(): Plugin {
   const listeners = new Set<ServerResponse>();
   let observed = "";
 
-  function publish() {
-    for (const client of listeners)
-      client.write("event: changed\ndata: {}\n\n");
+  function publish(name = "changed", data: unknown = {}) {
+    const message = previewEvent(name, data);
+    for (const client of listeners) client.write(message);
   }
 
   async function request(req: IncomingMessage, res: ServerResponse, url: URL) {
@@ -143,7 +147,7 @@ export function replayDemo(): Plugin {
           "Content-Type": "text/event-stream",
           "Cache-Control": "no-cache",
         });
-        res.write(": preview\n\n");
+        res.write(previewEvent("preview-rate", run?.rate ?? null));
         listeners.add(res);
         res.on("close", () => listeners.delete(res));
         return;
@@ -164,8 +168,7 @@ export function replayDemo(): Plugin {
       }
       if (path === "/demo/reset") {
         run = undefined;
-        for (const client of listeners)
-          client.write("event: preview-reset\ndata: {}\n\n");
+        publish("preview-reset");
         publish();
         res.writeHead(303, { Location: "/replay" }).end();
         return;
@@ -182,6 +185,8 @@ export function replayDemo(): Plugin {
           return;
         }
         run.setRate(rate);
+        publish("preview-rate", run.rate);
+        publish();
         json(res, { rate });
         return;
       }
@@ -191,6 +196,8 @@ export function replayDemo(): Plugin {
           return;
         }
         run = createPlayback(replayCases[body.scenario]);
+        publish("preview-rate", run.rate);
+        publish();
         json(res, {});
         return;
       }
@@ -206,22 +213,36 @@ export function replayDemo(): Plugin {
         json(res, journal(url, run, body));
         return;
       }
-      const comparison = /^\/v1\/experiments\/([a-f0-9-]+)\/1\/decision$/.exec(
-        path,
-      )?.[1];
+      if (
+        path === "/v1/checks/prepare" &&
+        req.headers["x-csrf-token"] === csrf
+      ) {
+        const prepared = journal(url, run, body);
+        if (prepared === undefined)
+          json(res, { error: "preview_evidence_not_found" }, 404);
+        else json(res, prepared);
+        return;
+      }
+      const comparison =
+        /^\/v1\/experiments\/([a-f0-9-]+)\/([1-9]\d*)\/decision$/.exec(path);
       if (
         run &&
         comparison &&
+        comparison[1] &&
+        comparison[2] &&
         req.headers["x-csrf-token"] === csrf &&
-        body.target_id === run.targetId &&
+        typeof body.target_id === "string" &&
         (body.decision === "approve" || body.decision === "decline")
       ) {
-        if (!run.decide(comparison, body.decision, run.elapsed())) {
+        const reference = { id: comparison[1], revision: comparison[2] };
+        if (
+          !run.decide(reference, body.target_id, body.decision, run.elapsed())
+        ) {
           json(res, { error: "decision_not_available" }, 409);
           return;
         }
         publish();
-        json(res, { id: comparison, revision: "1" });
+        json(res, reference);
         return;
       }
     }
@@ -236,7 +257,7 @@ export function replayDemo(): Plugin {
         if (!current) return;
         const elapsed = current.elapsed();
         const key = JSON.stringify([
-          current.targetId,
+          current.id,
           current.observe(elapsed).length,
           current.checks(elapsed).length,
           current.usage(elapsed).length,
@@ -295,10 +316,21 @@ export function replayDemo(): Plugin {
     },
     transformIndexHtml() {
       return [
+        { tag: "meta", attrs: { name: "memscope-recorded-preview" } },
         {
           tag: "script",
-          children:
-            "const updates = new EventSource('/v1/updates'); updates.addEventListener('preview-reset', () => {updates.close(); window.location.replace('/workbench');});",
+          children: `
+            const updates = new EventSource('/v1/updates');
+            const speed = document.getElementById('preview-workbench-speed');
+            updates.addEventListener('preview-rate', (event) => {
+              const rate = JSON.parse(event.data);
+              speed.textContent = rate === null ? '' : 'Playback ' + rate + '×';
+              speed.hidden = rate === null;
+            });
+            updates.addEventListener('preview-reset', () => {
+              updates.close();
+              window.location.replace('/workbench');
+            });`,
           injectTo: "body",
         },
         {
@@ -308,7 +340,7 @@ export function replayDemo(): Plugin {
               "display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0.5rem;padding:.35rem .75rem;border-bottom:1px solid var(--ms-accent-border);background:var(--ms-accent-bg);color:var(--ms-accent-ink);font:500 .8rem system-ui",
           },
           children:
-            "Frontend preview · Recorded conversation and evidence &nbsp; <a href='/replay' style='text-decoration:underline'>Replay</a>",
+            "Frontend preview · Recorded conversation and evidence <output id='preview-workbench-speed' aria-label='Playback speed' hidden></output> <a href='/replay' style='text-decoration:underline'>Replay</a>",
           injectTo: "body-prepend",
         },
       ];

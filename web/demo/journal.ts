@@ -1,9 +1,5 @@
 import { createHash } from "node:crypto";
-import type {
-  CheckApproval,
-  CheckResult,
-  RegisteredDefinition,
-} from "../src/journal/evidence/check";
+import type { CheckResult } from "../src/journal/evidence/check";
 import type { Event } from "../src/journal/evidence/event";
 import type { ExperimentReport } from "../src/journal/evidence/experiment";
 import type {
@@ -16,8 +12,18 @@ import type { RunEvidence } from "../src/journal/evidence/run";
 import type { OverviewData } from "../src/journal/overview";
 import type { Operations } from "../src/journal/operations";
 import { taskInputPreview } from "../src/evidence/task-input.ts";
+import {
+  findingHeadline,
+  groupedReview,
+} from "../src/evidence/finding-title.ts";
+import { prepareRecordedCheck } from "./checks.ts";
 import { sources, reference, versionsFrom, type Playback } from "./playback.ts";
-import type { RecordedFinding, ReplayCase } from "./scenarios.ts";
+import { replayCases } from "./scenarios.ts";
+import type {
+  RecordedEvent,
+  RecordedFinding,
+  ReplayCase,
+} from "./scenarios.ts";
 import { recordedUsage } from "./usage.ts";
 
 const { backend, execution } = sources;
@@ -36,48 +42,6 @@ const capture = {
 const model = { model: "offline-preview", reasoning: "" };
 /** Local preview token used by the Workbench form. */
 export const csrf = "frontend-preview";
-
-const checks = [
-  {
-    check: { id: "memory-integrity", revision: "1" },
-    name: "Memory Integrity",
-    source_id: backend,
-    subject_kind: "mutation",
-    requires_reference: false,
-    mode: "continuous",
-  },
-  {
-    check: { id: "memory-state-evolution", revision: "1" },
-    name: "Memory State Evolution",
-    source_id: backend,
-    subject_kind: "mutation",
-    requires_reference: false,
-    mode: "continuous",
-  },
-] as const satisfies readonly CheckApproval[];
-
-function definition(
-  preset: RegisteredDefinition["preset"],
-  statement: string,
-): RegisteredDefinition {
-  return {
-    preset,
-    statement,
-    question: { kind: "preset" },
-    investigation: null,
-    attestation_allowed: false,
-    empty_reference_allowed: false,
-    fact_supply_verified: false,
-  };
-}
-const integrity = definition(
-  "source_fidelity",
-  "Does the stored memory preserve material facts, qualifications, and attribution from the recorded source?",
-);
-const evolution = definition(
-  "state_transition",
-  "Does the updated memory apply the authorized change while preserving other facts still in force?",
-);
 
 function excerpt(text: string, selection: string): FindingExcerpt | null {
   const index = text.indexOf(selection);
@@ -104,7 +68,7 @@ function experiment(
     ...(finding.recheck
       ? {
           repair_offer: {
-            target_id: run.targetId,
+            target_id: finding.targetId,
             target_label: finding.recheck.target_label,
             declined: run.declined(finding),
           },
@@ -185,24 +149,40 @@ function overview(
   };
 }
 
-function tasks(events: Event[]) {
+function tasks(events: Event[], scenario: ReplayCase | undefined) {
+  // The transcript binds each actual conversation turn to its recorded start.
+  // Trusted change notices have their own runs and stay in the evidence history.
+  const starts = new Set(scenario?.turns.map(({ input }) => input));
+  for (const event of scenario?.retry?.events ?? []) {
+    if (event.observation.payload.kind === "task_started")
+      starts.add(event.position);
+  }
   return events
-    .flatMap(({ source_id, observation: { payload, run_id } }) => {
-      if (payload.kind !== "task_started" || !run_id) return [];
-      const result = events.find(
-        ({ observation }) =>
-          observation.run_id === run_id &&
-          observation.payload.kind === "task_result",
-      )?.observation.payload;
-      return [
-        {
-          source_id,
-          run_id,
-          input: payload.input,
-          outcome: result?.kind === "task_result" ? result.outcome : null,
-        },
-      ];
-    })
+    .flatMap(
+      ({
+        position,
+        source_id,
+        observation: { payload, run_id, session_id },
+      }) => {
+        if (!starts.has(position) || payload.kind !== "task_started" || !run_id)
+          return [];
+        const result = events.findLast(
+          (event) =>
+            event.source_id === source_id &&
+            event.observation.run_id === run_id &&
+            event.observation.session_id === session_id &&
+            event.observation.payload.kind === "task_result",
+        )?.observation.payload;
+        return [
+          {
+            source_id,
+            run_id,
+            input: payload.input,
+            outcome: result?.kind === "task_result" ? result.outcome : null,
+          },
+        ];
+      },
+    )
     .reverse();
 }
 
@@ -223,6 +203,7 @@ function runEvidence(
     return undefined;
   const recalls: RunEvidence["recalls"]["searches"] = [];
   const contexts: RunEvidence["contexts"] = [];
+  const tools: RunEvidence["tools"] = [];
   let start: RunEvidence["start"] = null;
   let result: RunEvidence["result"] = null;
   for (const event of records) {
@@ -232,13 +213,32 @@ function runEvidence(
         start = {
           event_id,
           input: payload.input,
+          ...(event.observation.authentication
+            ? { authentication: event.observation.authentication }
+            : {}),
           ...(event.observation.request_context?.business_time
             ? { business_time: event.observation.request_context.business_time }
             : {}),
         };
         break;
       case "task_result":
-        result = { event_id, outcome: payload.outcome, output: payload.output };
+        result = {
+          event_id,
+          outcome: payload.outcome,
+          output: payload.output,
+          ...(event.contents ? { contents: event.contents } : {}),
+        };
+        break;
+      case "operation":
+        if (payload.name === "tool")
+          tools.push({
+            event_id,
+            tool_name: payload.inputs.tool_name,
+            arguments: payload.inputs.arguments,
+            status: payload.status,
+            output: payload.output,
+            ...(event.contents ? { contents: event.contents } : {}),
+          });
         break;
       case "retrieval":
         recalls.push({
@@ -257,6 +257,7 @@ function runEvidence(
           model: payload.model ?? null,
           request: payload.request,
           response: payload.response,
+          ...(event.contents ? { contents: event.contents } : {}),
           mapping_coverage: payload.mapping_coverage,
           memories: payload.memories.map(({ injected, sources }) => ({
             injected,
@@ -298,16 +299,65 @@ function runEvidence(
     result,
     contexts,
     contexts_truncated: false,
-    tools: [],
+    tools,
     tools_truncated: false,
     recalls: { searches: recalls, truncated: false },
   };
 }
 
-function findWritingEvent(events: Event[], version: Version) {
+function findCapture(events: RecordedEvent[], version: Version) {
   return events.find(
-    ({ observation }) => observation.event_id === version.captured_by,
+    ({ source_id, observation }) =>
+      source_id === version.source_id &&
+      observation.event_id === version.captured_by,
   );
+}
+
+function recordedLineage(
+  events: RecordedEvent[],
+  versions: Version[],
+  anchor: Version,
+  through: string,
+) {
+  const chain = [anchor];
+  const scoped = versions.filter(
+    ({ source_id }) => source_id === anchor.source_id,
+  );
+  for (let before = chain[0]?.previous_version_id; before;) {
+    const previous = scoped.find(({ version_id }) => version_id === before);
+    if (!previous || chain.includes(previous)) break;
+    chain.unshift(previous);
+    before = previous.previous_version_id;
+  }
+  for (let after = anchor.version_id; ;) {
+    const next = scoped.filter(
+      ({ previous_version_id }) => previous_version_id === after,
+    );
+    if (next.length !== 1 || !next[0] || chain.includes(next[0])) break;
+    chain.push(next[0]);
+    after = next[0].version_id;
+  }
+  return {
+    through,
+    limited: false,
+    versions: chain.flatMap((item) => {
+      const event = findCapture(events, item);
+      if (!event) return [];
+      return [
+        {
+          version_id: item.version_id,
+          captured_by: reference(event),
+          received_at: event.received_at,
+          session_id: event.observation.session_id,
+          previous_version_id: item.previous_version_id ?? null,
+          unverified_predecessor: Boolean(
+            event.unverifiedPredecessor ||
+            (event.previousEventId && !item.previous_version_id),
+          ),
+        },
+      ];
+    }),
+  };
 }
 
 /** Serve preview evidence using existing Workbench response shapes. */
@@ -317,7 +367,7 @@ export function journal(
   body?: Record<string, unknown>,
 ): unknown {
   const path = url.pathname.slice("/v1/".length);
-  const [group, id, action, resource] = path.split("/");
+  const [group, id, action, resource, field, part] = path.split("/");
   const elapsed = run?.elapsed() ?? 0;
   const events = run?.observe(elapsed) ?? [];
   const through = events.at(-1)?.position ?? "0";
@@ -328,6 +378,12 @@ export function journal(
         finding,
         entry: {
           ...finding.entry,
+          summary: finding.explanation
+            ? groupedReview(
+                finding.explanation.reason,
+                finding.explanation.concerns?.length ?? 0,
+              )
+            : finding.entry.summary,
           has_comparison:
             elapsed >= finding.readyAt && finding.comparison !== null,
           investigation: run.progress(finding, elapsed),
@@ -350,12 +406,9 @@ export function journal(
         elapsed < run.due(check.check_id) &&
         Number(check.through) <= Number(through),
     ) ?? [];
-  const approvals = run
-    ? checks.map((preset, index) => ({
-        ...preset,
-        check: run.scenario.approvals[index] ?? preset.check,
-      }))
-    : checks;
+  const triggers = run?.scenario.triggers ?? replayCases.dispatch.triggers;
+  const approved = run ? triggers.approvals : [];
+  const approvals = approved.map(({ binding }) => binding);
 
   switch (path) {
     case "session":
@@ -399,58 +452,82 @@ export function journal(
       const day = url.searchParams.get("day");
       const zone = url.searchParams.get("zone");
       return {
-        checks: results.flatMap((check) =>
-          check.outcome !== "not_applicable" &&
-          day === daily(zone, Date.parse(check.checked_at))
-            ? [
-                {
-                  id: check.check_id,
-                  name: check.check_name,
-                  subject_kind: "mutation",
-                  preview:
-                    findings
-                      .find(({ entry }) => entry.check_id === check.check_id)
-                      ?.entry.summary?.split("\n")[0] ??
-                    (
-                      events.find(
-                        ({ observation }) =>
-                          observation.event_id === check.subject.event_id,
-                      )?.observation.payload as { text?: string } | undefined
-                    )?.text ??
-                    null,
-                  checked_at: check.checked_at,
-                  outcome: check.outcome,
-                },
-              ]
-            : [],
-        ),
+        checks: results.flatMap((check) => {
+          if (
+            check.outcome === "not_applicable" ||
+            day !== daily(zone, Date.parse(check.checked_at))
+          )
+            return [];
+          const finding = findings.find(
+            ({ entry }) => entry.check_id === check.check_id,
+          )?.entry;
+          const payload = events.find(
+            ({ source_id, observation }) =>
+              source_id === check.subject.source_id &&
+              observation.event_id === check.subject.event_id,
+          )?.observation.payload;
+          return [
+            {
+              id: check.check_id,
+              name: check.check_name,
+              subject_kind: "mutation",
+              preview: finding?.summary
+                ? findingHeadline(finding.subject_kind, finding.summary)
+                : payload?.kind === "mutation"
+                  ? payload.text
+                  : null,
+              checked_at: check.checked_at,
+              outcome: check.outcome,
+            },
+          ];
+        }),
         next: null,
       };
     }
-    case "findings":
-      return { findings: findings.map(({ entry }) => entry), truncated: false };
-    case "checks/approvals":
-      return approvals;
-    case "checks/pending":
+    case "findings": {
+      const source = url.searchParams.get("source_id");
+      const event = url.searchParams.get("event_id");
+      if ((source === null) !== (event === null))
+        throw new Error("A write requires a source and event");
       return {
-        items: pending.map(({ check, subject, through }) => ({
-          check,
-          subject,
-          through,
-          age_seconds: "0",
-          check_id: null,
-        })),
+        findings: findings
+          .map(({ entry }) => entry)
+          .filter(
+            ({ subject }) =>
+              source === null ||
+              (subject.source_id === source && subject.event_id === event),
+          ),
         truncated: false,
       };
-    case "checks/sources":
-      return [
-        { id: backend, kind: "backend" },
-        { id: execution, kind: "execution" },
+    }
+    case "checks/approvals":
+      return approvals;
+    case "checks/prepare":
+      return prepareRecordedCheck(body, approvals, results, events, run);
+    case "checks/pending": {
+      const items = [
+        ...pending.map((item) => ({ ...item, check_id: null })),
+        ...results.filter(({ outcome }) => outcome === "inconclusive"),
       ];
+      return {
+        items: items
+          .slice(0, 50)
+          .map(({ check, subject, through, check_id }) => ({
+            check,
+            subject,
+            through,
+            age_seconds: "0",
+            check_id,
+          })),
+        truncated: items.length > 50,
+      };
+    }
+    case "checks/sources":
+      return triggers.sources;
     case "checks/templates":
-      return [];
+      return triggers.templates;
     case "tasks":
-      return { tasks: tasks(events), through, truncated: false };
+      return { tasks: tasks(events, run?.scenario), through, truncated: false };
     case "events": {
       const source = url.searchParams.get("source_id");
       const limit = Number(url.searchParams.get("limit") ?? "12");
@@ -492,83 +569,136 @@ export function journal(
       gaps: [],
     };
   }
-  if (group === "checks" && id === "approvals" && resource === "1") {
-    const name = approvals.find(({ check }) => check.id === action)?.name;
-    if (name) return name === "Memory Integrity" ? integrity : evolution;
+  if (group === "checks" && id === "approvals") {
+    return approved.find(
+      ({ binding: { check } }) =>
+        check.id === action && check.revision === resource,
+    )?.definition;
   }
   if (group === "events" && id && action) {
-    return events.find(
+    const event = events.find(
       (event) =>
         event.source_id === id && event.observation.event_id === action,
     );
+    if (!resource) return event;
+    if (
+      !event ||
+      resource !== "content" ||
+      !field ||
+      part === undefined ||
+      !/^\d+$/.test(part)
+    )
+      return undefined;
+    const index = Number(part);
+    if (
+      !event.contents?.some(
+        (summary) => summary.field === field && index < summary.chunks,
+      )
+    )
+      return undefined;
+    const attachment = run?.scenario.attachments.find(
+      ({ source_id, event_id }) => source_id === id && event_id === action,
+    );
+    const text = attachment?.parts[field]?.[index];
+    return text === undefined ? undefined : { index, text };
   }
   if (group === "runs" && id && action)
     return runEvidence(events, id, action, through);
   if (group === "memory-versions") {
     const version = versions.find(({ version_id }) => version_id === id);
     if (!version) return undefined;
-    if (action === "head")
-      return { status: "unknown", reason: "no_verified_baseline" };
-    if (action === "uses") {
-      const uses = events.flatMap((event) => {
-        const { payload, run_id, session_id, event_id } = event.observation;
-        if (payload.kind !== "context_use" || !run_id) return [];
-        const matched = payload.memories.some(({ sources }) =>
-          sources.some(
-            (source) =>
-              events.find(
-                ({ observation }) => observation.event_id === source.event_id,
-              )?.recall_versions[source.position] === id,
-          ),
+    if (action === "head") {
+      const event = findCapture(events, version);
+      const payload = event?.observation.payload;
+      if (event && payload?.kind === "state_observed") {
+        const snapshot = {
+          event: reference(event),
+          captured_at: payload.snapshot.captured_at,
+        };
+        const later = events.some(
+          ({ source_id, position, observation: { payload } }) =>
+            source_id === version.source_id &&
+            BigInt(position) > BigInt(event.position) &&
+            (payload.kind === "mutation" ||
+              payload.kind === "state_observed") &&
+            payload.native_id === version.native_id,
         );
-        return matched
-          ? [
-              {
-                source_id: event.source_id,
-                run_id,
-                session_id,
-                context_event_id: event_id,
-                position: event.position,
-                received_at: event.received_at,
-              },
-            ]
-          : [];
-      });
-      return { uses, through, next_cursor: null };
+        return later
+          ? { status: "unknown", reason: "unverified_after_snapshot", snapshot }
+          : { status: "known_at_snapshot", snapshot };
+      }
+      return { status: "unknown", reason: "no_verified_baseline" };
+    }
+    if (action === "uses") {
+      const limit = Number(url.searchParams.get("limit") ?? "20");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+        return undefined;
+      const after = url.searchParams.get("after");
+      const cursor = after?.split(":");
+      const cut = cursor?.[1] ?? through;
+      const before = cursor?.[2];
+      if (
+        cursor &&
+        (cursor.length !== 3 ||
+          cursor[0] !== id ||
+          !/^\d+$/.test(cut) ||
+          !before ||
+          !/^\d+$/.test(before) ||
+          BigInt(cut) > BigInt(through) ||
+          BigInt(before) > BigInt(cut))
+      )
+        return undefined;
+      const uses = events
+        .flatMap((event) => {
+          const { payload, run_id, session_id, event_id } = event.observation;
+          if (
+            payload.kind !== "context_use" ||
+            !run_id ||
+            BigInt(event.position) > BigInt(cut) ||
+            (before !== undefined && BigInt(event.position) >= BigInt(before))
+          )
+            return [];
+          const matched = payload.memories.some(({ sources }) =>
+            sources.some(
+              (source) =>
+                events.find(
+                  ({ source_id, observation }) =>
+                    source_id === source.source_id &&
+                    observation.event_id === source.event_id,
+                )?.recall_versions[source.position] === id,
+            ),
+          );
+          return matched
+            ? [
+                {
+                  source_id: event.source_id,
+                  run_id,
+                  session_id,
+                  context_event_id: event_id,
+                  position: event.position,
+                  received_at: event.received_at,
+                },
+              ]
+            : [];
+        })
+        .reverse();
+      const page = uses.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        uses: page,
+        through: cut,
+        next_cursor:
+          id && last && uses.length > limit
+            ? `${id}:${cut}:${last.position}`
+            : null,
+      };
     }
     if (action === "lineage")
-      return {
-        through,
-        limited: false,
-        versions: versions
-          .filter(({ native_id }) => native_id === version.native_id)
-          .flatMap((item) => {
-            const event = findWritingEvent(events, item);
-            return event
-              ? [
-                  {
-                    version_id: item.version_id,
-                    captured_by: reference(event),
-                    received_at: event.received_at,
-                    session_id: event.observation.session_id,
-                    previous_version_id: item.previous_version_id ?? null,
-                    unverified_predecessor: false,
-                  },
-                ]
-              : [];
-          }),
-      };
+      return recordedLineage(events, versions, version, through);
     return action ? undefined : version;
   }
-  if (group === "checks") {
-    const check = results.find(({ check_id }) => check_id === id);
-    if (!check) return undefined;
-    return action === "explanation"
-      ? check.check_name === "Memory Integrity"
-        ? integrity
-        : evolution
-      : check;
-  }
+  if (group === "checks" && !action)
+    return results.find(({ check_id }) => check_id === id);
 
   const selected = findings.find(
     ({ entry }) => entry.id === id && entry.revision === action,

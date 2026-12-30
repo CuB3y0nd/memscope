@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { comparisonReference, patchEdit } from "./experiment";
-import { linkedEvidenceKind } from "./investigation";
-import { eventReference } from "./references";
-import { journalPosition } from "./schema";
+import { comparisonReference, patchEdit } from "./experiment.ts";
+import { linkedEvidenceKind } from "./investigation.ts";
+import { eventReference } from "./references.ts";
+import { journalPosition } from "./schema.ts";
 
 /** Cited fields come from one recording, the public review or a specific comparison. */
 const origin = z.discriminatedUnion("kind", [

@@ -8,7 +8,8 @@ import { findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
 import { subjectKey, useFindingInbox } from "../../evidence/finding-inbox";
 import { statusGroups, useFindingStages } from "./status";
-import { findingHeadline } from "../../evidence/finding-title";
+import { FindingConcernTag } from "../../evidence/finding-concern-tag";
+import { findingHeadline, findingLabel } from "../../evidence/finding-title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
@@ -157,20 +158,23 @@ export function FindingList({
                     )}
                     {group.map(({ item, stage }) => {
                       const finding = findingPath(item);
-                      const title = findingHeadline(
+                      const { title, concerns } = findingLabel(
                         item.subject_kind,
                         item.summary,
                       );
                       return (
                         <tr key={finding}>
                           <td className="finding-name">
-                            <Link
-                              className="finding-open record-preview"
-                              to="/findings"
-                              search={{ finding }}
-                            >
-                              {title}
-                            </Link>
+                            <div className="finding-title-line">
+                              <Link
+                                className="finding-open record-preview"
+                                to="/findings"
+                                search={{ finding }}
+                              >
+                                {title}
+                              </Link>
+                              <FindingConcernTag count={concerns} />
+                            </div>
                             <span className="finding-type record-preview">
                               {item.check_name}
                             </span>

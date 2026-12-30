@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { checkResult, registeredDefinition, checkReference } from "./check";
-import { opaqueReference } from "./references";
-import { journalPosition, taskResult } from "./schema";
+import { checkResult, registeredDefinition, checkReference } from "./check.ts";
+import { opaqueReference } from "./references.ts";
+import { journalPosition, taskResult } from "./schema.ts";
 
 const outcome = checkResult.shape.outcome;
 

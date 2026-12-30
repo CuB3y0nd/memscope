@@ -2,34 +2,52 @@
 # Start the local, automatic walkthrough from an empty Workbench.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+usage() {
+    printf '%s\n' \
+        'Usage: ./scripts/demo [--provider codex|kimi | --frontend-only]' \
+        'The default provider is codex. See benchmarks/walkthrough/README.md for prerequisites.'
+}
+
 if (( $# == 1 )) && [[ $1 == --frontend-only ]]; then
     exec pnpm --dir web demo
 fi
-if (( $# )); then
-    printf 'Usage: ./scripts/demo [--frontend-only]\nSee benchmarks/walkthrough/README.md for prerequisites.\n' >&2
+if (( $# == 1 )) && [[ $1 == --help ]]; then
+    usage
+    exit 0
+fi
+provider=codex
+if (( $# == 2 )) && [[ $1 == --provider && ( $2 == codex || $2 == kimi ) ]]; then
+    provider=$2
+elif (( $# )); then
+    usage >&2
     exit 2
 fi
-for program in cargo pnpm uv docker llama-server kimi; do
+for program in cargo pnpm uv docker llama-server "$provider"; do
     command -v "$program" >/dev/null || { echo "Missing $program. See benchmarks/walkthrough/README.md" >&2; exit 1; }
 done
 docker compose version >/dev/null
-if [[ ! -s "${KIMI_CODE_HOME:-$HOME/.kimi-code}/credentials/kimi-code.json" ]]; then
-    printf 'Sign in with kimi login before starting the walkthrough. See benchmarks/walkthrough/README.md\n' >&2
-    exit 1
-fi
-kimi_image=memscope-local/analyst:kimi-2.11.0
-docker image inspect "$kimi_image" >/dev/null 2>&1 ||
-    docker build --file deploy/analyst/kimi/Dockerfile --tag "$kimi_image" deploy/analyst
-export MEMSCOPE_KIMI_IMAGE
-MEMSCOPE_KIMI_IMAGE="$(docker image inspect --format '{{.Id}}' "$kimi_image")"
-if command -v codex >/dev/null && codex login status 2>&1 | grep -qi 'logged in using ChatGPT'; then
+unset MEMSCOPE_ANALYST_IMAGE MEMSCOPE_KIMI_IMAGE
+if [[ $provider == codex ]]; then
+    if ! codex login status 2>&1 | grep -qi 'logged in using ChatGPT'; then
+        printf 'Sign in to Codex CLI with ChatGPT before starting the demo.\n' >&2
+        exit 1
+    fi
     analyst=(docker compose --file deploy/analyst/codex/compose.yaml)
     image="$("${analyst[@]}" config --images)"
     docker image inspect "$image" >/dev/null 2>&1 || "${analyst[@]}" build analyst
     export MEMSCOPE_ANALYST_IMAGE
     MEMSCOPE_ANALYST_IMAGE="$(docker image inspect --format '{{.Id}}' "$image")"
 else
-    printf 'Codex is unavailable; the Operations catalog will offer Kimi profiles.\n'
+    if [[ ! -s "${KIMI_CODE_HOME:-$HOME/.kimi-code}/credentials/kimi-code.json" ]]; then
+        printf 'Run kimi login before starting the demo with --provider kimi.\n' >&2
+        exit 1
+    fi
+    kimi_image=memscope-local/analyst:kimi-2.11.0
+    docker image inspect "$kimi_image" >/dev/null 2>&1 ||
+        docker build --file deploy/analyst/kimi/Dockerfile --tag "$kimi_image" deploy/analyst
+    export MEMSCOPE_KIMI_IMAGE
+    MEMSCOPE_KIMI_IMAGE="$(docker image inspect --format '{{.Id}}' "$kimi_image")"
 fi
 printf 'Preparing the local Workbench and locked Benchmark Agent…\n'
 cargo build --quiet --locked -p memscope-server --bins

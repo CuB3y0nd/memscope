@@ -10,20 +10,20 @@ no Finding, a Finding with no proposed change or a rejected comparison.
 Use a local Linux host with the [development tools](../../CONTRIBUTING.md),
 Docker Engine with Compose and the
 [Benchmark Agent model files](../../examples/benchmark-agent/model-profile.json)
-in `~/.local/share/llama.cpp/models/`. Put `llama-server` and `kimi` on
-PATH and run `kimi login` with a membership that includes Kimi Code. The
-script builds a pinned Kimi Code image and uses a temporary copy of the
-current access credential. Rerun `kimi login` if it expires.
-Codex
-with a ChatGPT login is optional. The launcher uses loopback ports 5700 and
-5701. It starts a local model router on port 8080 or validates the pins of an
-existing router. Set `MEMSCOPE_MODEL_PORT` to select another loopback port.
+in `~/.local/share/llama.cpp/models/`. Put `llama-server` on PATH. Sign in to
+Codex CLI with ChatGPT to use the default provider. To use Kimi instead,
+install Kimi Code CLI and run `kimi login` with a membership that includes
+Kimi Code. The launcher builds a pinned image for the selected provider.
+It uses loopback ports 5700 and 5701. It starts a local model router on port
+8080 or validates the pins of an existing router. Set `MEMSCOPE_MODEL_PORT`
+to select another loopback port.
 The walkthrough budgets 600 seconds for generation and 30 seconds for
 embedding per frozen input frame, plus 90 seconds for cleanup. This covers both authored updates and generated follow-ups without
 using a shorter fixed total for multi-turn scenarios.
 
 ```sh
-./scripts/demo
+./scripts/demo                  # Codex CLI
+./scripts/demo --provider kimi  # Kimi Code CLI
 ```
 
 Leave the terminal running. Open the printed private REPLAY link in your
@@ -32,22 +32,20 @@ token to open Workbench. Keep both private. Before starting, open
 **Settings → Models and Budget** to inspect the account catalog, role settings,
 deadline and allowance.
 
-**Settings → Models and Budget** offers the dedicated Kimi aliases and, when signed in,
-the connected Codex account catalog. Choose **Kimi K3.1 Pro** for either role
-and select Low, High or Max reasoning. Saving the Analyst leaves the Reviewer
-unchanged. The next reservation uses the provider, model and effort in that
-exact saved profile.
+**Settings → Models and Budget** lists models for the selected provider. You
+can choose a model and reasoning effort independently for each role. The
+next request uses the exact saved profile for that role.
 
 **Start simulation** authorizes subscription review of selected evidence,
-including original messages, memories and comparison answers. A fresh,
-unmodified exercise selects Kimi K2.8 Preview with High reasoning for the
-Analyst and Low for the Reviewer, then grants **5 estimated Credits** and
-**24 unpriced calls**. An operator's saved settings take precedence. Complete
-Kimi receipts consume the call allowance without inventing a price. Codex uses
-its estimated Credit boundary. A running turn can exceed either boundary, and
-an unsettled receipt stops further dispatch. For a trial without online review,
-explicitly save disabled settings before starting. Use only material approved
-for these recipients.
+including original messages, memories and comparison answers. The default is
+**Terra Medium** for both roles in Codex mode. In Kimi mode, the demo uses
+**Kimi K2.8 Preview**, High for the Analyst and Low for the Reviewer.
+A fresh demo grants **5 estimated Credits** in Codex mode or **24 unpriced
+calls** in Kimi mode. Saved settings take precedence. A running turn can
+exceed its boundary, and an unsettled receipt
+stops further dispatch. For a trial without online review, explicitly save
+disabled settings before starting. Use only material approved for these
+recipients.
 
 ## Choose an input
 
@@ -163,6 +161,10 @@ owner-only directory under `benchmarks/results/` when the filesystem supports
 the system temporary directory; the launcher always prints the exact path. Set
 `MEMSCOPE_WALKTHROUGH_RESULTS` to choose another owner-only evidence parent.
 Keep the evidence out of Git.
+
+Completed recordings export the Trigger catalog and approved revisions from
+the same Workbench API as the live run. In the frontend preview, **Edit check**
+opens that revision and lets you try changes without changing the recording.
 
 ## Test investigation of a reported reply
 
