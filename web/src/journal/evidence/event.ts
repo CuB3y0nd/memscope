@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { contentSummaries } from "./content.ts";
+import { eventReference } from "./references.ts";
 import {
   businessTime,
   capturedText,
@@ -21,6 +22,15 @@ const operation = z.object({
     recent_messages: capturedText,
     existing_memories: capturedText,
     request: capturedText.optional(),
+    recent_message_sources: z
+      .array(
+        eventReference.extend({
+          start: z.int().nonnegative().max(262144),
+          input_at: z.string().max(256),
+        }),
+      )
+      .max(10)
+      .optional(),
   }),
   output: capturedText,
 });

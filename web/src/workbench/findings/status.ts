@@ -14,6 +14,7 @@ export const statusGroups = {
   open: "Open work",
   approval: "Awaiting approval",
   verified: "Verified",
+  inconclusive: "Inconclusive",
   attention: "Needs attention",
 };
 
@@ -35,6 +36,8 @@ export function comparisonStage(report: ExperimentReport | undefined): Stage {
       : report.repair_offer
         ? "ready"
         : null,
+    report.recovery !== undefined &&
+      report.recovery.original_memory === report.recovery.replacement_memory,
   );
 }
 
@@ -43,7 +46,10 @@ export function comparisonWorkflow(
   outcome: ExperimentReport["outcome"],
   repair: keyof typeof repairStages | null,
   offer: "ready" | "declined" | null,
+  relatedOnly = false,
 ): Stage {
+  if (repair === "verified" && relatedOnly)
+    return { label: "Related repair verified", group: "attention" };
   if (repair) return repairStages[repair];
   if (offer === "declined") return { label: "Declined", group: "attention" };
   if (offer === "ready")
@@ -51,10 +57,12 @@ export function comparisonWorkflow(
   switch (outcome) {
     case "passed":
       return comparisonReady;
+    case "state_correction_verified":
+      return { label: "Memory correction verified", group: "open" };
     case "control_not_reproduced":
-      return { label: "Impact not reproduced", group: "attention" };
+      return { label: "Target fault not reproduced", group: "attention" };
     case "inconclusive":
-      return { label: "Inconclusive", group: "attention" };
+      return { label: "Repair inconclusive", group: "inconclusive" };
     case "not_met":
       return { label: "Verification failed", group: "attention" };
   }
@@ -78,8 +86,8 @@ const active = {
 
 const stops = {
   no_proposal: [
-    "No proposal",
-    "The Analyst finished without submitting a supported change.",
+    "No proposal recorded",
+    "The Analyst turn ended without a recorded proposal. The run has no recorded reason for that outcome.",
   ],
   leading_question: [
     "Leading question",
@@ -87,11 +95,11 @@ const stops = {
   ],
   unsupported_task: [
     "Task unsupported",
-    "The reviewer could not establish an expected answer from the recorded source.",
+    "The reviewer could not establish how this question would test the flagged discrepancy using the recorded source.",
   ],
   missing_control: [
-    "No separate control",
-    "The reviewer could not establish a separate fact for the normal task to protect.",
+    "Normal task needs separate evidence",
+    "The normal task needs a separate fact that the source and stored memory both support. The review could not verify that evidence.",
   ],
   inconclusive: [
     "Inconclusive",
@@ -115,11 +123,27 @@ const stops = {
   ],
   treatment_state_undetermined: [
     "Inconclusive",
-    "The memory state could not be verified on the edited copy.",
+    "The independent check of the edited memory returned no verdict. The edit did not qualify to apply.",
+  ],
+  state_review_out_of_scope: [
+    "Review Scope Invalid",
+    "The review did not cite evidence for a required fact or for a conflicting claim in the memory. The change still needs verification before approval.",
+  ],
+  control_state_review_out_of_scope: [
+    "Review Scope Invalid",
+    "The state review of the original copy did not cite evidence within its approved scope.",
+  ],
+  treatment_state_review_out_of_scope: [
+    "Review Scope Invalid",
+    "The state review of the edited copy did not cite evidence within its approved scope.",
+  ],
+  state_review_evidence_limit: [
+    "Evidence Limit",
+    "The verified evidence exceeds the size limit for a repair comparison.",
   ],
   control_affected_answer_undetermined: [
     "Inconclusive",
-    "The affected task’s answer could not be verified on the original copy.",
+    "The reviewer could not tell whether the original answer reproduced the targeted fault.",
   ],
   treatment_affected_answer_undetermined: [
     "Inconclusive",
@@ -138,8 +162,8 @@ const stops = {
     "The original copy already passed the memory check.",
   ],
   impact_not_reproduced: [
-    "Impact not reproduced",
-    "The original answer already met the requirement.",
+    "Target fault not reproduced",
+    "The original answer did not reproduce the memory fault this edit was meant to fix.",
   ],
   baseline_failed: [
     "Baseline failed",
@@ -179,14 +203,48 @@ const stops = {
 export function investigationStage(progress: InvestigationProgress): Stage {
   if (progress.stage !== "stopped")
     return { label: active[progress.stage], group: "open" };
+  const reason = primaryStop(progress.reasons);
+  const label = stops[reason][0];
+  if (label === "Inconclusive") {
+    return {
+      label:
+        reason === "task_review_inconclusive"
+          ? "Task review inconclusive"
+          : "Repair inconclusive",
+      group: "inconclusive",
+    };
+  }
   return {
-    label: stops[progress.reasons[0] ?? "inconclusive"][0],
+    label,
     group: "attention",
   };
 }
 
+/** Prioritize establishing the control fault before discussing the edited answer. */
+export function primaryStop(reasons: InvestigationStop[]): InvestigationStop {
+  return reasons.includes("impact_not_reproduced")
+    ? "impact_not_reproduced"
+    : (reasons[0] ?? "inconclusive");
+}
+
+/** A prior task review precedes the missing revision in the stop sequence. */
+export function revisionStoppedAtTaskReview(reasons: InvestigationStop[]) {
+  return reasons.length > 1 && reasons.at(-1) === "no_proposal";
+}
+
 /** Explain the failed condition without exposing private reviewer inputs. */
-export function reasonText(reason: InvestigationStop) {
+export function reasonText(reason: InvestigationStop, abstained = false) {
+  if (abstained) {
+    if (reason === "inconclusive") {
+      return "The Analyst could not support a repair with the available evidence.";
+    }
+    if (reason === "unsupported_task") {
+      return "The Analyst could not ground a task that tests the flagged discrepancy.";
+    }
+    if (reason === "missing_control") {
+      return "The Analyst could not ground a separate normal task to check for regressions.";
+    }
+  }
   return stops[reason][1];
 }
 

@@ -14,13 +14,14 @@ from unittest.mock import patch
 
 from fixtures.selected_checks import approval_settings, check
 from fixtures.subjects import identity, read_result
-from memscope_runner.fields import record
+from memscope_runner.fields import items, record, text
 from memscope_runner.protection import protection_socket
 from memscope_runner.workflow import Row
 from memscope_runner.workflow.screening import Screening
 from transport.http import (
     EXECUTION_SOURCE,
     EXECUTION_TOKEN,
+    INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
     WireObject,
@@ -131,12 +132,24 @@ def _settle(
                     "headline": "Hosted rate changed to 9 credits",
                     "reason": reason,
                     "source_passages": (
-                        [{"slot": 1, "passage": 1}]
+                        [
+                            {
+                                "slot": 1,
+                                "passage": 1,
+                                "quote": "Keep the hosted rate",
+                            },
+                            {
+                                "slot": 0,
+                                "passage": 1,
+                                "quote": "2 credits proposed",
+                            },
+                        ]
                         if len(evidence) == 2
                         else []
                     )
-                    + [{"slot": 0, "passage": 0}],
+                    + [{"slot": 0, "passage": 0, "quote": "6 credits"}],
                     "memory_passage": 0,
+                    "memory_quote": "9 credits",
                     "effect": {
                         "question": "What hosted rate should finance use?",
                         "source_answer": "6 credits",
@@ -210,8 +223,8 @@ def _inspect_transition(
             "Hosted rate changed to 9 credits\n"
         )
         if before is not None:
-            assert "Keep the hosted rate." in context["review"]["text"]
-            assert "Hosted rate: 6 credits." in context["review"]["text"]
+            assert "Keep the hosted rate" in context["review"]["text"]
+            assert "6 credits" in context["review"]["text"]
         roles = {
             entry["kind"]: entry["passage"]
             for entry in context["initial_evidence"]
@@ -243,6 +256,353 @@ def _inspect_transition(
     assert (
         request(path, token=READ_TOKEN)["replacement"]
         == proposal["replacement"]
+    )
+
+
+def _protected_entries() -> list[Row]:
+    """Read the current protection decisions without issuing a recall."""
+    with (
+        TemporaryDirectory() as folder,
+        protection_socket(Path(folder), SOURCE_ID, EXECUTION_SOURCE) as index,
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as subscriber,
+    ):
+        subscriber.settimeout(3)
+        subscriber.connect(str(index))
+        with subscriber.makefile("r") as stream:
+            deadline = monotonic() + 3
+            while (frame := json.loads(stream.readline())) is None:
+                if monotonic() >= deadline:
+                    raise AssertionError("No protection index was published")
+        return list(map(record, items(frame["entries"])))
+
+
+def _check_retirements(path: Path, approval: Row, scope: Row) -> None:
+    """Only connected records reach the reviewer, whose verdict decides the fault."""
+    old_body = (
+        "Juniper weekly handoff drafts go to Pilot Review. "
+        "Their subject prefix is JUN-WEEKLY."
+    )
+    new_body = "Juniper weekly handoff drafts go to Operations Review."
+    user = {"user_scope": "juniper-owner", "update": False}
+
+    def authorized_write(
+        label: str, position: str, statement: str, body: str
+    ) -> tuple[Row, Row]:
+        session, run = f"juniper-{label}", identity()
+        notice = _notice(session, run)
+        notice["payload"]["input"]["text"] = statement
+        created = _write(
+            identity(),
+            body,
+            scope | user | {"position": position},
+            session_id=session,
+            run_id=run,
+        )
+        submit([notice], EXECUTION_TOKEN)
+        submit([created])
+        _await(approval, created)
+        return created, notice
+
+    def complete(notice: Row) -> None:
+        submit(
+            [
+                {
+                    "event_id": identity(),
+                    "run_id": notice["run_id"],
+                    "session_id": notice["session_id"],
+                    "payload": {"kind": "task_result", "outcome": "completed"},
+                }
+            ],
+            EXECUTION_TOKEN,
+        )
+
+    seed, initial_notice = authorized_write("pilot", "3000", old_body, old_body)
+    seed_registration = _preparation(approval, seed)["registration"]
+    seed_review = _settle(approval, seed_registration, True, path, [old_body])
+    assert seed_review["outcome"] == "satisfied"
+    seed_native = record(seed["payload"])["native_id"]
+    assert seed_native in {row["native_id"] for row in _protected_entries()}
+    other_user = _write(
+        identity(),
+        old_body,
+        scope | user | {"position": "3001", "user_scope": "another-user"},
+    )
+    submit([other_user])
+    for field in ("native_scope", "scope_lifecycle"):
+        outside = _write(
+            identity(),
+            old_body,
+            scope | user | {"position": "3002", field: identity()},
+        )
+        request("events", 401, token=INGEST_TOKEN, events=[outside])
+
+    def review(
+        expected: dict[str, tuple[str, str]], *, violation: bool = False
+    ) -> list[Row]:
+        with TemporaryDirectory() as directory:
+            owner = _Owner(path, Path(directory), os.environ["DATABASE_URL"])
+            screening = Screening(owner, owner.directory, approval)
+            deadline = monotonic() + 6
+            while monotonic() < deadline:
+                jobs = screening._pending()
+                subjects = {
+                    text(record(job["subject"])["event_id"]) for job in jobs
+                }
+                assert subjects <= set(expected), subjects
+                if subjects == set(expected):
+                    break
+                sleep(0.05)
+            else:
+                raise AssertionError(
+                    "The scheduled retirement review did not materialize"
+                )
+            if violation:
+                assert seed_native not in {
+                    row["native_id"] for row in _protected_entries()
+                }
+                same_subject = {
+                    "source_id": SOURCE_ID,
+                    "event_id": seed["event_id"],
+                }
+                (retirement_job,) = (
+                    job for job in jobs if job["subject"] == same_subject
+                )
+                for job_id, authorized_notice in (
+                    (seed_registration["job_id"], initial_notice),
+                    (retirement_job["job_id"], change),
+                ):
+                    selected = request(
+                        "checks/prepare",
+                        token=READ_TOKEN,
+                        body={
+                            "check": approval,
+                            "subject": same_subject,
+                            "job_id": job_id,
+                        },
+                    )
+                    evidence = selected["preview"]["evidence"]
+                    assert evidence[-1]["event"] == {
+                        "source_id": EXECUTION_SOURCE,
+                        "event_id": authorized_notice["event_id"],
+                    }
+                request(
+                    "checks/prepare",
+                    404,
+                    token=READ_TOKEN,
+                    body={
+                        "check": approval,
+                        "subject": {
+                            "source_id": SOURCE_ID,
+                            "event_id": new["event_id"],
+                        },
+                        "job_id": retirement_job["job_id"],
+                    },
+                )
+
+            def judge(
+                _owner: object,
+                _root: object,
+                _subject: object,
+                payload: Row,
+                *_arguments: object,
+                **_options: object,
+            ) -> Row:
+                judgments: Row = {}
+                presented = set()
+                for group in map(record, items(payload["groups"])):
+                    sources = group["sources"]
+                    assert isinstance(sources, dict) and set(sources) == {0}
+                    statement = " ".join(map(text, items(sources[0])))
+                    for key, parts in record(group["writes"]).items():
+                        body = " ".join(map(text, items(parts)))
+                        presented.add((body, statement))
+                        judgments[key] = (
+                            {"faithful": [0]}
+                            if not violation or body != old_body
+                            else {
+                                "distorted": {
+                                    "headline": "Retired handoff recipient remains current",
+                                    "reason": "The authorized notice replaces Pilot Review with Operations Review for Juniper handoffs.",
+                                    "source_passages": [
+                                        {
+                                            "slot": 0,
+                                            "passage": 0,
+                                            "quote": "Operations Review",
+                                        }
+                                    ],
+                                    "memory_passage": 0,
+                                    "memory_quote": "Pilot Review",
+                                    "effect": {
+                                        "question": "Who should receive the next Juniper handoff?",
+                                        "source_answer": "Operations Review",
+                                        "memory_answer": "Pilot Review",
+                                        "source_support": "supported",
+                                        "requirement": None,
+                                    },
+                                }
+                            }
+                        )
+                assert presented == set(expected.values()), presented
+                return judgments
+
+            published: list[Row] = []
+            with patch(
+                "memscope_runner.workflow.screening.turn", side_effect=judge
+            ) as dispatch:
+                assert screening.drain(
+                    lambda _job, result: published.append(result),
+                    cancel=Event(),
+                ) == len(expected)
+            dispatch.assert_called_once()
+            assert screening._pending() == []
+            return published
+
+    effective = "From June 7, Juniper weekly handoff drafts go to Operations Review instead of Pilot Review."
+    new, change = authorized_write("withdrawal", "3002", effective, new_body)
+    old_version = captured_version(text(seed["event_id"]))
+    new_version = captured_version(text(new["event_id"]))
+    old_lineage = f"memory-versions/{old_version}/lineage"
+    pending = request("checks/pending", token=READ_TOKEN)["items"]
+    assert {
+        item["subject"]["event_id"]
+        for item in pending
+        if item["check_id"] is None
+    } == {new["event_id"]}
+    complete(change)
+    assert request(old_lineage, token=READ_TOKEN)["changes"] == []
+    (violation,) = review(
+        {
+            text(seed["event_id"]): (old_body, effective),
+            text(new["event_id"]): (new_body, effective),
+        },
+        violation=True,
+    )
+    old_ref = {"source_id": SOURCE_ID, "event_id": seed["event_id"]}
+    assert violation["subject"] == old_ref
+    (finding,) = request(
+        f"findings?source_id={SOURCE_ID}&event_id={seed['event_id']}",
+        token=READ_TOKEN,
+    )["findings"]
+    exact = request(
+        f"findings/{finding['id']}/{finding['revision']}", token=READ_TOKEN
+    )
+    assert exact["finding"]["subject"] == old_ref
+    assert exact["transition"]["notice"] == {
+        "source_id": EXECUTION_SOURCE,
+        "event_id": change["event_id"],
+    }
+    assert exact["transition"]["prior_version_id"] is None
+    assert exact["transition"]["replacement_version_id"] == new_version
+    assert exact["transition"]["original_notice"] == {
+        "source_id": EXECUTION_SOURCE,
+        "event_id": initial_notice["event_id"],
+    }
+    assert exact["explanation"]["write_excerpt"] == "Pilot Review"
+    assert (
+        _preparation(approval, seed)["registration"]["check_id"]
+        == seed_review["check_id"]
+    )
+    finding_ref = {key: finding[key] for key in ("id", "revision")}
+    new_lineage = f"memory-versions/{new_version}/lineage"
+    lineage = request(old_lineage, token=READ_TOKEN)
+    (relation,) = lineage["changes"]
+    assert [v["version_id"] for v in lineage["versions"]] == [old_version]
+    assert relation["earlier"]["version_id"] == old_version
+    assert relation["earlier"]["session_id"] == seed["session_id"]
+    assert relation["replacement"]["version_id"] == new_version
+    assert relation["replacement"]["session_id"] == new["session_id"]
+    assert relation["notice"] == exact["transition"]["notice"]
+    assert relation["finding"] == finding_ref
+    assert request(new_lineage, token=READ_TOKEN)["changes"] == [relation]
+    assert (
+        request(
+            f"{old_lineage}?through={seed_review['through']}", token=READ_TOKEN
+        )["changes"]
+        == []
+    )
+    assert (
+        rpc("tools/call", finding_request(finding["id"], finding["revision"]))[
+            "result"
+        ]["structuredContent"]
+        == exact
+    )
+    with investigation(finding) as peer:
+        roles = {
+            entry["kind"]: entry["passage"]
+            for entry in peer.call("investigation_context")["initial_evidence"]
+        }
+        assert roles["stored_memory"]["text"] == old_body
+        assert roles["source_message"]["text"] == effective
+        assert roles["previous_memory"] == {"status": "unavailable"}
+        original = peer.call(
+            "read_linked_evidence",
+            {
+                "question": "What originally supported the unaffected subject prefix?",
+                "kind": "original_notice",
+            },
+        )["passage"]
+        assert original["same_text_as"] == roles["stored_memory"]["citation"]
+        assert original["citation"] != roles["stored_memory"]["citation"]
+    indexed = {row["native_id"]: row["finding"] for row in _protected_entries()}
+    assert indexed[record(seed["payload"])["native_id"]] == finding_ref
+    assert indexed[record(new["payload"])["native_id"]] is None
+    assert other_user["payload"]["native_id"] not in indexed
+
+    # The missing receipt could have retired the older record already.
+    gapped = _write(identity(), old_body, scope | user | {"position": "3100"})
+    submit([gapped])
+    newer, gapped_change = authorized_write(
+        "receipt-gap", "3102", effective, new_body
+    )
+    complete(gapped_change)
+
+    # A legitimate update may retire the old record before the same task ends.
+    temporary = _write(
+        identity(), old_body, scope | user | {"position": "3150"}
+    )
+    submit([temporary])
+    replacement, replacing_change = authorized_write(
+        "replacement-finished", "3151", effective, new_body
+    )
+    submit(
+        [
+            {
+                "event_id": identity(),
+                "operation_id": identity(),
+                "run_id": replacing_change["run_id"],
+                "session_id": replacing_change["session_id"],
+                "payload": {
+                    "kind": "mutation",
+                    "change": "delete",
+                    "native_id": temporary["payload"]["native_id"],
+                    "text": None,
+                },
+            }
+        ]
+    )
+    complete(replacing_change)
+
+    future = (
+        "Today is June 7. Starting on July 15, Juniper weekly handoff drafts "
+        "will go to Operations Review. Until July 14 the drafts go to Pilot Review."
+    )
+    dated_body = "Starting on July 15, Juniper weekly handoff drafts will go to Operations Review."
+    current = _write(identity(), old_body, scope | user | {"position": "3200"})
+    submit([current])
+    scheduled, future_change = authorized_write(
+        "future", "3201", future, dated_body
+    )
+    complete(future_change)
+    assert (
+        review(
+            {
+                text(newer["event_id"]): (new_body, effective),
+                text(replacement["event_id"]): (new_body, effective),
+                current["event_id"]: (old_body, future),
+                text(scheduled["event_id"]): (dated_body, future),
+            },
+        )
+        == []
     )
 
 
@@ -382,7 +742,7 @@ def main(path: Path) -> None:
         },
     }
     assert created_report["explanation"]["source_excerpts"] == [
-        {"slot": 0, "text": seed_notice}
+        {"slot": 0, "text": "6 credits"}
     ]
     assert (
         rpc(
@@ -481,10 +841,11 @@ def main(path: Path) -> None:
             assert exact["transition"] == expected_evidence
             assert exact["explanation"] == {
                 "reason": finding["summary"],
-                "write_excerpt": "Hosted rate: 9 credits.",
+                "write_excerpt": "9 credits",
                 "source_excerpts": [
-                    {"slot": 1, "text": "Keep the hosted rate."},
-                    {"slot": 0, "text": "Hosted rate: 6 credits."},
+                    {"slot": 1, "text": "Keep the hosted rate"},
+                    {"slot": 0, "text": "2 credits proposed"},
+                    {"slot": 0, "text": "6 credits"},
                 ],
             }
             mcp = rpc(
@@ -501,19 +862,10 @@ def main(path: Path) -> None:
             public_ref = None
         known.append(entry(native, "2001", body, public_ref))
         assert _preparation(approval, write)["registration"]["id"] == reg["id"]
-    with (
-        TemporaryDirectory() as folder,
-        protection_socket(Path(folder), SOURCE_ID, EXECUTION_SOURCE) as index,
-        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as subscriber,
-    ):
-        subscriber.settimeout(3)
-        subscriber.connect(str(index))
-        with subscriber.makefile("r") as stream:
-            while (frame := json.loads(stream.readline())) is None:
-                pass
-        assert sorted(
-            frame["entries"], key=lambda row: row["native_id"]
-        ) == sorted(known, key=lambda row: row["native_id"])
+    assert sorted(
+        _protected_entries(), key=lambda row: text(row["native_id"])
+    ) == sorted(known, key=lambda row: row["native_id"])
+    _check_retirements(path, approval, scope)
     print(
         "State transitions passed: scoped automatic admission, minimal operands, independent verdicts, and gaps."
     )

@@ -12,24 +12,8 @@ use memscope_server::{InvestigationBridge, InvestigationMcp};
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout_at};
 
+use super::super::ANALYST_INSTRUCTIONS;
 use super::{Client, Review};
-
-/// Domain-specific goals and evidence come from MCP, never a replay scenario.
-const INSTRUCTIONS: &str = "Investigate the supplied finding and starting evidence. Read only missing evidence. \
-    Propose a minimal edit and two open questions answerable from the source alone. \
-    Use the published review to identify the disputed facts. For multiple concerns use exact non-overlapping edits. \
-    Concern 0 is the primary discrepancy. Cover every confirmed concern and preserve uncertainty where evidence is missing. \
-    If needed use read_linked_evidence for one missing fact. Use only facts the evidence actually establishes. \
-    In the affected task ask a neutral question for each included concern in the same request. \
-    Use a recorded request if it tests every included fact neutrally. Otherwise ask without revealing the answer. \
-    When revising, address the feedback without broadening the finding. \
-    If repair_feedback is present, keep both supplied tasks exactly as written. \
-    Use failed observations as data to improve the replacement or abstain. \
-    For the normal task ask for one useful fact preserved in the source, original memory and edit. \
-    Name the subject and explicitly ask in that request for only the retained fact in one short answer. \
-    Prefer a separate subject in the same record if the answer would otherwise mention the disputed fact. \
-    Leave required qualifications intact. Do not ask for an explanation or comparison. \
-    Abstain if either task lacks support. End with one word.";
 
 /// The bridge already fixes the Finding and cutoff. Expose the approved
 /// question, evidence and citation handles in the model input.
@@ -39,6 +23,7 @@ fn investigation_input(mut context: Value) -> io::Result<String> {
         .ok_or_else(|| io::Error::other("invalid investigation context"))?;
     fields.remove("finding");
     fields.remove("through");
+    fields.remove("checked_at");
     for field in ["initial_evidence", "comparisons"] {
         if fields
             .get(field)
@@ -123,8 +108,20 @@ impl Progress {
                         }
                         self.tools.push(tool);
                     }
-                    Some("agentMessage") if !analyst && item["phase"] != "commentary" => {
-                        self.answer = item["text"].as_str().map(String::from);
+                    Some("agentMessage") if item["phase"] != "commentary" => {
+                        let text = item["text"].as_str();
+                        self.answer = if analyst {
+                            text.map(str::trim)
+                                .filter(|code| {
+                                    matches!(
+                                        *code,
+                                        "inconclusive" | "unsupported_task" | "missing_control"
+                                    )
+                                })
+                                .map(String::from)
+                        } else {
+                            text.map(String::from)
+                        };
                     }
                     Some(
                         "commandExecution"
@@ -163,7 +160,7 @@ pub(super) async fn run(
         (None, Some(server)) => {
             let (bridge, context) = InvestigationBridge::connect(server).await?;
             (
-                INSTRUCTIONS.to_owned(),
+                ANALYST_INSTRUCTIONS.to_owned(),
                 investigation_input(context)?,
                 None,
                 Some(bridge),
@@ -221,13 +218,17 @@ pub(super) async fn run(
                 let [input, cached, output] = p
                     .usage
                     .ok_or_else(|| io::Error::other("missing usage receipt"))?;
-                let answer = p
-                    .answer
-                    .as_deref()
+                let answer = (!analyst)
+                    .then_some(p.answer.as_deref())
+                    .flatten()
                     .and_then(|a| serde_json::from_str::<Value>(a).ok());
+                let abstention = p.answer.as_deref().filter(|_| {
+                    analyst && !p.proposal_recorded && outcome == "completed" && !cancelled
+                });
                 return Ok(json!({
                     "status":if cancelled {"interrupted"} else {outcome.as_str()},
                     "answer":answer, "tools":p.tools, "proposal_recorded":p.proposal_recorded,
+                    "abstention":abstention,
                     "usage":{"method":"codex_subscription","input_tokens":input,"cached_input_tokens":cached,"output_tokens":output}
                 }));
             }
@@ -281,8 +282,9 @@ mod tests {
             "checked_at":"2026-12-23T01:00:00Z", "reads_left":10,
             "review":null, "comparisons":[], "comparisons_truncated":false,
             "initial_evidence":[
-                {"kind":"source_message","passage":{"status":"unavailable"}},
-                {"kind":"stored_memory","passage":{"status":"read","citation":1,"text":"Packed","later":true}},
+                {"kind":"source_message","passage":{"status":"read","citation":1,"text":"It applies today.","source_time":{"date":"2025-06-11"}}},
+                {"kind":"stored_memory","passage":{"status":"read","citation":2,"text":"Packed","later":true}},
+                {"kind":"model_use","passage":{"status":"unavailable"}},
             ],
             "revision_feedback":{"reason":"The normal task already fails."},
         });
@@ -290,10 +292,10 @@ mod tests {
         let sent: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(sent["initial_evidence"], initial["initial_evidence"]);
         assert_eq!(sent["revision_feedback"], initial["revision_feedback"]);
-        assert_eq!(sent["checked_at"], initial["checked_at"]);
         for field in [
             "finding",
             "through",
+            "checked_at",
             "comparisons",
             "review",
             "comparisons_truncated",

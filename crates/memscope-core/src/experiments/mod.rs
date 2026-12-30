@@ -7,10 +7,15 @@ mod mutation;
 mod publication;
 pub(crate) mod recheck;
 mod recovery;
+mod review_sources;
 mod trial;
 mod types;
 pub use attempts::{LocalExecutionStop, stop_execution};
-pub use trial::{TaskReview, TaskReviewDecision, interrupt};
+pub(crate) use review_sources::original_for_write;
+pub use review_sources::{AnswerSource, RepairSources, repair_sources};
+pub use trial::{
+    TaskReview, TaskReviewDecision, TaskReviewReceipt, interrupt, related_repair_sources,
+};
 
 pub use delivery::{
     AttemptCompletion, CaptureEnd, CaptureEndGap, CaptureReportIssue, ProducerEnding, SourceEnding,
@@ -124,7 +129,7 @@ impl ExperimentAdministration {
         &self,
         plan: ExperimentPlan,
         scope: ExperimentScope,
-        review: Option<(&mut PgConnection, i64, Option<&str>)>,
+        review: Option<(&mut PgConnection, i64, Option<&str>, &mutation::OriginWrite)>,
     ) -> Result<ExperimentAdmission, ExperimentError> {
         evidence::validate_plan(&plan)?;
         let mut control = self.control.begin().await?;
@@ -177,7 +182,7 @@ impl ExperimentAdministration {
         {
             return Err(ExperimentError::Conflict);
         }
-        if let Some((origin, revision, pointer)) = review {
+        if let Some((origin, revision, pointer, original)) = review {
             trial::bind_review(
                 origin,
                 &mut control,
@@ -185,6 +190,7 @@ impl ExperimentAdministration {
                 &retained,
                 &definitions,
                 pointer,
+                original,
             )
             .await?;
         }

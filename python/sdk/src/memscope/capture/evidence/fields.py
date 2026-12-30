@@ -1,5 +1,6 @@
-"""Validate observed fields against the Journal admission limits."""
+"""Validate and encode evidence fields at the capture boundary."""
 
+import json
 import re
 import uuid
 from datetime import datetime
@@ -63,6 +64,13 @@ def event_id(value: object) -> TypeGuard[str]:
         return False
 
 
+def task_input_name(source: str, event: str, pointer: str) -> str:
+    """Encode the exact task input cited by a Mem0 history row."""
+    return "memscope:" + json.dumps(
+        [source, event, pointer], ensure_ascii=False, separators=(",", ":")
+    )
+
+
 def _position(value: object) -> TypeGuard[str]:
     """Accept exactly the decimal spelling of an unsigned 64-bit position."""
     return (
@@ -76,7 +84,7 @@ def _position(value: object) -> TypeGuard[str]:
 
 
 def native_revision(value: object, *, write: bool = False) -> bool:
-    """Validate a bounded receipt. Only a write may carry its prior state."""
+    """Validate a receipt and any write-only evidence."""
     if type(value) is not dict:
         return False
     position = value.get("position")
@@ -91,9 +99,13 @@ def native_revision(value: object, *, write: bool = False) -> bool:
     )
     if not extra:
         return True
-    if not write or not extra <= {"update", "previous"}:
+    if not write or not extra <= {"update", "previous", "user_scope"}:
         return False
     if "update" in extra and type(value.get("update")) is not bool:
+        return False
+    if "user_scope" in extra and not bounded_text(
+        value.get("user_scope"), MAX_NATIVE_ID_BYTES
+    ):
         return False
     if "previous" not in extra:
         return True

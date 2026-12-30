@@ -1,15 +1,18 @@
 import { SelectField } from "../../ui/select-field";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarDays, Search } from "lucide-react";
 import { useState } from "react";
 import { ReviewLink } from "../../checks/pending/link";
 import type { ReviewPage } from "../../checks/pending/queue";
-import { findingPath } from "../../journal/evidence/finding";
+import { EvidenceLink } from "../../evidence/links";
+import { readJournal } from "../../journal/client";
+import { findingPage, findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
-import { subjectKey, useFindingInbox } from "../../evidence/finding-inbox";
+import { subjectKey } from "../../evidence/finding-inbox";
 import { statusGroups, useFindingStages } from "./status";
 import { FindingConcernTag } from "../../evidence/finding-concern-tag";
-import { findingHeadline, findingLabel } from "../../evidence/finding-title";
+import { findingLabel } from "../../evidence/finding-title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
@@ -21,7 +24,12 @@ const ageLimits: Record<string, number> = {
   week: 604_800_000,
 };
 
-/** Browse current findings with status derived from their authorized workflow evidence. */
+const inconclusive = {
+  label: "Check inconclusive",
+  group: "inconclusive",
+} as const;
+
+/** Browse confirmed Findings and inconclusive checks from the same current queue. */
 export function FindingList({
   queue,
   available,
@@ -31,43 +39,100 @@ export function FindingList({
   available: boolean | undefined;
   error: Error | null;
 }) {
-  const inbox = useFindingInbox(available === true);
+  const inbox = useInfiniteQuery({
+    enabled: available === true,
+    queryKey: ["findings", "inbox"],
+    initialPageParam: "",
+    queryFn: ({ signal, pageParam }) =>
+      readJournal(
+        "findings/inbox" +
+          (pageParam
+            ? "?" + new URLSearchParams({ after: pageParam }).toString()
+            : ""),
+        findingPage,
+        signal,
+      ),
+    getNextPageParam: (page) => page.next,
+  });
   const [query, setQuery] = useState("");
   const [check, setCheck] = useState("");
   const [status, setStatus] = useState("");
   const [range, setRange] = useState("");
   const [now] = useState(Date.now);
-  const items = inbox.data?.findings ?? [];
-  const checks = [...new Set(items.map((item) => item.check_name))].sort();
+  const items = (inbox.data?.pages.flatMap((page) => page.items) ?? []).map(
+    (item) => {
+      if (item.kind === "inconclusive") {
+        const { check_id, check_name, checked_at, gaps } = item.check;
+        return {
+          item,
+          id: check_id,
+          checkName: check_name,
+          date: checked_at,
+          title: item.preview ?? gaps[0] ?? check_name,
+          concerns: 0,
+        };
+      }
+      const { check_id, check_name, checked_at, subject_kind, summary } =
+        item.entry;
+      const label = findingLabel(subject_kind, summary);
+      return {
+        item,
+        id: check_id,
+        checkName: check_name,
+        date: checked_at,
+        ...label,
+      };
+    },
+  );
+  const checks = [...new Set(items.map((item) => item.checkName))].sort();
+  const pending = queue && {
+    ...queue,
+    items: queue.items.filter((item) => item.check_id === null),
+  };
   const needle = query.trim().toLowerCase();
   const candidates = items.filter(
-    (item) =>
-      (!check || item.check_name === check) &&
-      (!range ||
-        now - Date.parse(item.checked_at) <= (ageLimits[range] ?? 0)) &&
-      [findingHeadline(item.subject_kind, item.summary), item.check_name].some(
-        (value) => value.toLowerCase().includes(needle),
-      ),
+    ({ checkName, date, title }) =>
+      (!check || checkName === check) &&
+      (!range || now - Date.parse(date) <= (ageLimits[range] ?? 0)) &&
+      [title, checkName].some((value) => value.toLowerCase().includes(needle)),
   );
-  const matches = useFindingStages(candidates).filter(
-    ({ stage }) => !status || stage.group === status,
+  const stages = useFindingStages(
+    candidates.flatMap(({ item }) =>
+      item.kind === "violation" ? [item.entry] : [],
+    ),
   );
+  const workflow = new Map(
+    stages.map(({ item, stage }) => [item.check_id, stage]),
+  );
+  const matches = candidates.flatMap((row) => {
+    const stage =
+      row.item.kind === "inconclusive" ? inconclusive : workflow.get(row.id);
+    if (
+      !stage ||
+      (status &&
+        status !== stage.group &&
+        !(status === "violated" && row.item.kind === "violation"))
+    )
+      return [];
+    return [{ ...row, stage }];
+  });
   const groups = new Map<string, typeof matches>();
   for (const match of matches) {
     const { item } = match;
-    const key =
-      item.subject_kind === "mutation"
-        ? subjectKey(item.subject.source_id, item.subject.event_id)
-        : findingPath(item);
+    const write =
+      item.kind === "violation" && item.entry.subject_kind === "mutation"
+        ? item.entry.subject
+        : undefined;
+    const key = write ? subjectKey(write.source_id, write.event_id) : match.id;
     const group = groups.get(key);
     if (group) group.push(match);
     else groups.set(key, [match]);
   }
-  const showFilters = inbox.isSuccess && items.length > 0;
+  const showFilters = available === true && items.length > 0;
 
   return (
     <section className="findings" aria-label="Findings">
-      {!showFilters && <ReviewLink page={queue} />}
+      {!showFilters && <ReviewLink page={pending} />}
       {error && <ReadError error={error} />}
       {available === false && (
         <p className="text-muted">Independent Findings are unavailable.</p>
@@ -108,6 +173,7 @@ export function FindingList({
               onValueChange={setStatus}
               options={[
                 { value: "", label: "All statuses" },
+                { value: "violated", label: "Confirmed violation" },
                 ...Object.entries(statusGroups).map(([value, label]) => ({
                   value,
                   label,
@@ -126,11 +192,13 @@ export function FindingList({
                 })),
               ]}
             />
-            <ReviewLink page={queue} />
+            <ReviewLink page={pending} />
           </div>
           {matches.length === 0 ? (
             <p role="status" className="section-body text-muted">
-              No findings match these filters.
+              {inbox.hasNextPage
+                ? "No matches in the checks loaded so far."
+                : "No findings match these filters."}
             </p>
           ) : (
             <div className="findings-table">
@@ -156,70 +224,101 @@ export function FindingList({
                         </th>
                       </tr>
                     )}
-                    {group.map(({ item, stage }) => {
-                      const finding = findingPath(item);
-                      const { title, concerns } = findingLabel(
-                        item.subject_kind,
-                        item.summary,
-                      );
-                      return (
-                        <tr key={finding}>
-                          <td className="finding-name">
-                            <div className="finding-title-line">
-                              <Link
-                                className="finding-open record-preview"
-                                to="/findings"
-                                search={{ finding }}
-                              >
-                                {title}
-                              </Link>
-                              <FindingConcernTag count={concerns} />
-                            </div>
-                            <span className="finding-type record-preview">
-                              {item.check_name}
-                            </span>
-                          </td>
-                          <td className="finding-status">
-                            {item.has_comparison ? (
-                              <Link
-                                to="/findings"
-                                search={{ finding }}
-                                hash="repair-tests"
-                                className="finding-stage"
-                                data-stage={stage.group}
-                                aria-label={`${stage.label}: open comparison for ${title}`}
-                              >
-                                {stage.label}
-                              </Link>
-                            ) : (
-                              <span
-                                className="finding-stage"
-                                data-stage={stage.group}
-                              >
-                                {stage.label}
-                              </span>
-                            )}
-                          </td>
-                          <td className="finding-time">
-                            <time dateTime={item.checked_at}>
-                              {new Date(item.checked_at).toLocaleString(
-                                undefined,
-                                checkedTime,
+                    {group.map(
+                      ({
+                        item,
+                        stage,
+                        id,
+                        title,
+                        concerns,
+                        checkName,
+                        date,
+                      }) => {
+                        const finding =
+                          item.kind === "violation"
+                            ? findingPath(item.entry)
+                            : undefined;
+                        return (
+                          <tr key={id}>
+                            <td className="finding-name">
+                              <div className="finding-title-line">
+                                {finding ? (
+                                  <Link
+                                    className="finding-open record-preview"
+                                    to="/findings"
+                                    search={{ finding }}
+                                  >
+                                    {title}
+                                  </Link>
+                                ) : (
+                                  <EvidenceLink
+                                    reference={{ kind: "check", id }}
+                                  >
+                                    <span className="record-preview">
+                                      {title}
+                                    </span>
+                                  </EvidenceLink>
+                                )}
+                                <FindingConcernTag count={concerns} />
+                              </div>
+                              {checkName !== title && (
+                                <span className="finding-type record-preview">
+                                  {checkName}
+                                </span>
                               )}
-                            </time>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            </td>
+                            <td className="finding-status">
+                              {item.kind === "violation" &&
+                              item.entry.has_comparison ? (
+                                <Link
+                                  to="/findings"
+                                  search={{ finding }}
+                                  hash="repair-tests"
+                                  className="finding-stage"
+                                  data-stage={stage.group}
+                                  aria-label={`${stage.label}: open comparison for ${title}`}
+                                >
+                                  {stage.label}
+                                </Link>
+                              ) : (
+                                <span
+                                  className="finding-stage"
+                                  data-stage={stage.group}
+                                >
+                                  {stage.label}
+                                </span>
+                              )}
+                            </td>
+                            <td className="finding-time">
+                              <time dateTime={date}>
+                                {new Date(date).toLocaleString(
+                                  undefined,
+                                  checkedTime,
+                                )}
+                              </time>
+                            </td>
+                          </tr>
+                        );
+                      },
+                    )}
                   </tbody>
                 ))}
               </table>
             </div>
           )}
-          {inbox.data.truncated && (
-            <p className="section-foot text-sm text-muted">
-              Search and filters cover the most recent {items.length} findings.
-            </p>
+          {inbox.hasNextPage && (
+            <div className="section-foot">
+              <button
+                type="button"
+                className="button quiet"
+                disabled={inbox.isFetchingNextPage}
+                onClick={() => {
+                  void inbox.fetchNextPage();
+                }}
+              >
+                {inbox.isFetchingNextPage ? "Loading…" : "More results"}
+              </button>
+            </div>
           )}
         </div>
       )}

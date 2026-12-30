@@ -34,6 +34,11 @@ pub(super) enum Request {
         /// Independent registration of a quiescent copy.
         target: Uuid,
     },
+    /// Reauthorize the exact staged promotion immediately before the native exchange.
+    AuthorizePromotion {
+        /// The single in-progress application returned by claim.
+        application_id: Uuid,
+    },
     /// Record a native result including uncertain outcomes.
     Record(Box<ApplicationReceipt>),
     /// Freeze the post-commit obligations.
@@ -59,6 +64,10 @@ impl Request {
             } => to_value(
                 repairs::claim(origin, &fresh()?, experiment, revision.parse()?, target).await?,
             )?,
+            Self::AuthorizePromotion { application_id } => {
+                repairs::authorize_promotion(origin, application_id).await?;
+                serde_json::json!({"state": "applying"})
+            }
             Self::Record(receipt) => {
                 to_value(repairs::record(origin, fresh().ok().as_deref(), *receipt).await?)?
             }

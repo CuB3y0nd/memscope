@@ -5,7 +5,7 @@ import json
 import pytest
 from memscope_runner.workflow.providers.kimi.runtime import (
     _decision,
-    _investigation_tools,
+    _investigation_activity,
     _usage,
     result,
 )
@@ -112,16 +112,51 @@ def test_reads_admitted_investigation_calls_and_usage() -> None:
                     {"inputOther": 30, "inputCacheCreation": 4, "output": 7},
                 ]
             ),
+            "proposal_recorded": True,
         },
         model=_MODEL,
         review=None,
     )
     assert reply["tools"] == ["investigation_context", "submit_hypothesis"]
+    assert reply["proposal_recorded"] is True
     assert reply["usage"] == {
         "method": "kimi_code_oauth",
         "input_tokens": 154,
         "cached_input_tokens": 20,
         "output_tokens": 16,
+    }
+
+
+def test_retains_usage_when_the_analyst_abstains() -> None:
+    """Treat a bounded abstention as completed, metered work."""
+    reply = result(
+        {
+            "events": _events(
+                [
+                    {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {"name": "mcp__memscope__investigation_context"}
+                        ],
+                    },
+                    {"role": "tool", "content": "context"},
+                    {"role": "assistant", "content": "missing_control"},
+                ]
+            ),
+            "wire": _wire_records([{"inputOther": 100, "output": 4}]),
+            "proposal_recorded": False,
+        },
+        model=_MODEL,
+        review=None,
+    )
+    assert reply["tools"] == ["investigation_context"]
+    assert reply["abstention"] == "missing_control"
+    assert reply["proposal_recorded"] is False
+    assert reply["usage"] == {
+        "method": "kimi_code_oauth",
+        "input_tokens": 100,
+        "cached_input_tokens": 0,
+        "output_tokens": 4,
     }
 
 
@@ -132,7 +167,7 @@ def test_rejects_unapproved_investigation_tools() -> None:
         b'{"role":"meta","type":"session.resume_hint","session_id":"one"}\n'
     )
     with pytest.raises(ValueError, match="unapproved tool"):
-        _investigation_tools(events)
+        _investigation_activity(events)
 
 
 @pytest.mark.parametrize(

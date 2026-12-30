@@ -98,7 +98,14 @@ export function Workbench({
       ? savedFinding
       : undefined;
   const review = useFindingEvidence(
-    savedFinding?.explanation && !checkedFinding ? selected : undefined,
+    detail.isSuccess &&
+      detail.data.explanation &&
+      reference?.kind === "event" &&
+      typeof through === "string" &&
+      BigInt(through) >= BigInt(detail.data.finding.through) &&
+      !checkedFinding
+      ? selected
+      : undefined,
   );
   const extraction = review.isSuccess ? review.data?.extraction : undefined;
   const conversation =

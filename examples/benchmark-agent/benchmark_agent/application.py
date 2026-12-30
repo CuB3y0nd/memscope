@@ -25,7 +25,11 @@ from memscope import BusinessTime, MemScope, Origin
 from openai import AsyncOpenAI
 
 from benchmark_agent.ingestion import ingest
-from benchmark_agent.memory.context import Placement, assemble_reply
+from benchmark_agent.memory.context import (
+    Placement,
+    RecordedRecall,
+    assemble_reply,
+)
 from benchmark_agent.memory.qualification import (
     qualify_backend,
     reference_profile,
@@ -122,6 +126,7 @@ class BenchmarkAgent:
         historical_dates: bool,
         bash: Bash | None = None,
         recorded_native_day: date | None = None,
+        recorded_recall: RecordedRecall | None = None,
     ) -> None:
         """Attach existing clients once and bind the attempt-local session file."""
         self.memory, client = sdk.instrument(memory, client)
@@ -133,6 +138,7 @@ class BenchmarkAgent:
         self.bash = bash
         self.historical_dates = historical_dates
         self.recorded_native_day = recorded_native_day
+        self.recorded_recall = recorded_recall
         self.trace: dict[str, object] | None = None
 
     async def handle(self, request: Request) -> dict[str, object]:
@@ -167,12 +173,19 @@ class BenchmarkAgent:
                 top_k=request.recall.top_k,
             )
             recall = task.recall_event(hits)
-            inserted, placements = assemble_reply(
-                hits,
-                request.recall,
-                self.sdk.reviewed_slots,
-                requires_recall=request.requires_recall,
-            )
+            if self.recorded_recall is None:
+                inserted, placements = assemble_reply(
+                    hits,
+                    request.recall,
+                    self.sdk.reviewed_slots,
+                    requires_recall=request.requires_recall,
+                )
+            else:
+                inserted, placements = self.recorded_recall.assemble(
+                    hits,
+                    request.recall,
+                    requires_recall=request.requires_recall,
+                )
             turns = _Turns(inserted.removeprefix(MEMORY_PREFIX) or None)
             bash = self.bash
             instructions = (
@@ -249,7 +262,7 @@ class BenchmarkAgent:
                 raise AnswerError(
                     "The model did not return a bounded final answer"
                 )
-            self._remember(request)
+            self._remember(request, task.memory_source_name("/question"))
             task.record_result(answer)
             self.trace = self._trace(
                 request,
@@ -262,7 +275,7 @@ class BenchmarkAgent:
             )
             return answer
 
-    def _remember(self, request: TaskRequest) -> None:
+    def _remember(self, request: TaskRequest, source_name: str | None) -> None:
         """Save the original user input after a completed answer if requested."""
         if request.remember_input:
             ingest(
@@ -276,6 +289,7 @@ class BenchmarkAgent:
                 ),
                 historical_dates=self.historical_dates,
                 recorded_native_day=self.recorded_native_day,
+                source_name=source_name,
             )
 
     def _trace(

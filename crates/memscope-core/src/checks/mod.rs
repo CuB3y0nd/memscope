@@ -4,8 +4,11 @@ mod access;
 mod administration;
 mod profile;
 mod qualification;
+pub(crate) use qualification::state_transition::evidence as trusted_transition;
 mod reference;
 mod registration;
+pub(crate) mod repair_answer;
+pub(crate) mod repair_state;
 mod review;
 mod submission;
 
@@ -14,12 +17,16 @@ pub use administration::{CheckAdministration, CheckError};
 pub(crate) use reference::approved as approved_reference;
 pub(crate) use reference::planned::correlated_start;
 pub use review::PendingCheck;
+pub(crate) use review::owner_pending;
 pub(crate) use review::publication as finding_explanation;
 
 use memscope_protocol::check::CheckResult;
 use sqlx::types::Json;
 
 use crate::{Error, Journal};
+
+/// Bound the text materialized for one independent review.
+const MAX_REVIEW_BYTES: usize = 64 * 1024;
 
 impl Journal {
     /// Read the immutable public result used by HTTP and MCP.

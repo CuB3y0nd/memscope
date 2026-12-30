@@ -57,6 +57,14 @@ with sdk.task(
 
 Use `date="/reference_date"` when the application uses a calendar date. Each JSON Pointer names an actual input field. Pass a materialized JSON object or array and point to strings carrying the original date, instant, or time zone. Opaque text and numeric epoch values carry no reference time evidence in this interface. Missing values, disabled input capture, and partial input leave reference time unverified. The SDK leaves prompts, application clocks, and the backend's native timestamps alone.
 
+When the application writes an original user message through Mem0’s inferred
+add path, it can use `task.memory_source_name("/question")` as that
+message’s optional native `name` when it has no other name. Treat the
+returned value as opaque and supply it from the application. If Mem0 later
+uses the named history row in extraction, MemScope can verify the original
+input and its business time. The pinned Mem0 prompt renders role and content
+from those rows.
+
 If a supported context builder knows the origins of the exact list submitted to the model, it may attach the mapping with `sdk.context(messages, origins=origins)`. Each origin gives a `message_index`, a half-open Python Unicode character `span`, and original retrieval objects and hit indices in `sources`. This maps evidence without altering the message. The SDK records an origin only when it can verify the actual object and slot. Requests without verified origins remain independently observable under the approved policy. A task result remains a separate observation from any individual model response. [Benchmark Agent](../../docs/benchmark-agent.md)
 
 Each recorded search has a source-local operation ID assigned at its actual

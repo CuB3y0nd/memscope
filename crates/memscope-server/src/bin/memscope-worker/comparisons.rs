@@ -41,6 +41,9 @@ pub(super) enum Request {
         id: Uuid,
         /// Owner-approved task field for comparable failed answers.
         release_task_text: Option<String>,
+        /// Separate opt-in for exact input and annotation on the affected answers.
+        #[serde(default)]
+        release_affected_inputs: bool,
     },
     /// Retain a known local stop before independent verification was dispatched.
     StopExecution {
@@ -53,6 +56,15 @@ pub(super) enum Request {
     },
     /// Read the retained plan and checks.
     Read(Uuid),
+    /// Resolve bounded original sources from the two admitted answer checks.
+    AnswerSources {
+        /// Admitted experiment.
+        id: Uuid,
+        /// Control's pending affected task check.
+        control_job: String,
+        /// Treatment's pending affected task check.
+        treatment_job: String,
+    },
     /// Make exactly the approved evidence visible.
     Publish {
         /// Admitted experiment identity.
@@ -108,8 +120,9 @@ impl Request {
             Self::ReportStops {
                 id,
                 release_task_text,
+                release_affected_inputs,
             } => {
-                serde_json::json!({"reasons":arms().await?.report_stops(&origin()?, id, release_task_text.as_deref()).await?})
+                serde_json::json!({"reasons":arms().await?.report_stops(&origin()?, id, release_task_text.as_deref(), release_affected_inputs).await?})
             }
             Self::StopExecution {
                 finding,
@@ -119,6 +132,15 @@ impl Request {
                 "retry": memscope_core::experiments::stop_execution(database, &finding, id, reason).await?
             }),
             Self::Read(id) => to_value(ExperimentAdministration::read(database, id).await?)?,
+            Self::AnswerSources {
+                id,
+                control_job,
+                treatment_job,
+            } => {
+                serde_json::json!({"sources": arms().await?.answer_sources(
+                    &origin()?, id, &control_job, &treatment_job
+                ).await?})
+            }
             Self::Publish {
                 id,
                 recovery_task_text,

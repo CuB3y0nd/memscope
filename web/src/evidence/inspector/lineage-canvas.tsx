@@ -1,11 +1,39 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-const relations = ["revision", "extraction", "use", "state"] as const;
+const relations = [
+  "revision",
+  "withdrawal",
+  "extraction",
+  "use",
+  "state",
+] as const;
 type Relation = (typeof relations)[number];
 type Edge = { from: string; to: string; relation: Relation; path: string };
 type Connection = Omit<Edge, "path">;
+type Layout = "gutter" | "sequence";
 
-function readEdges(surface: HTMLElement): Edge[] {
+/** Join consecutive cards across the space between their facing sides. */
+function sequencePath(origin: DOMRect, target: DOMRect, region: DOMRect) {
+  if (origin.right < target.left) {
+    const y =
+      (Math.max(origin.top, target.top) +
+        Math.min(origin.bottom, target.bottom)) /
+        2 -
+      region.top;
+    return `M ${(origin.right - region.left).toFixed(1)} ${y.toFixed(1)} H ${(target.left - region.left - 2).toFixed(1)}`;
+  }
+  if (origin.bottom < target.top) {
+    const x =
+      (Math.max(origin.left, target.left) +
+        Math.min(origin.right, target.right)) /
+        2 -
+      region.left;
+    return `M ${x.toFixed(1)} ${(origin.bottom - region.top).toFixed(1)} V ${(target.top - region.top - 2).toFixed(1)}`;
+  }
+  return undefined;
+}
+
+function readEdges(surface: HTMLElement, layout: Layout): Edge[] {
   const region = surface.parentElement?.getBoundingClientRect();
   if (!region?.width) return [];
   const top = region.top;
@@ -17,16 +45,30 @@ function readEdges(surface: HTMLElement): Edge[] {
   }
   const connections: Connection[] = [];
   const counts = new Map<string, number>();
+  function connect(from: string, to: string, relation: Relation) {
+    if (!nodes.has(from) || !nodes.has(to)) return;
+    connections.push({ from, to, relation });
+    counts.set(from, (counts.get(from) ?? 0) + 1);
+    counts.set(to, (counts.get(to) ?? 0) + 1);
+  }
   for (const element of elements) {
-    const to = element.dataset["node"];
-    if (!to) continue;
+    const id = element.dataset["node"];
+    if (!id) continue;
     for (const relation of relations) {
       const from = element.getAttribute(`data-from-${relation}`);
-      if (!from || !nodes.has(from)) continue;
-      connections.push({ from, to, relation });
-      counts.set(from, (counts.get(from) ?? 0) + 1);
-      counts.set(to, (counts.get(to) ?? 0) + 1);
+      if (from) connect(from, id, relation);
     }
+    const to = element.dataset["toWithdrawal"];
+    if (to) connect(id, to, "withdrawal");
+  }
+
+  if (layout === "sequence") {
+    return connections.flatMap((connection) => {
+      const origin = nodes.get(connection.from);
+      const target = nodes.get(connection.to);
+      const path = origin && target && sequencePath(origin, target, region);
+      return path ? [{ ...connection, path }] : [];
+    });
   }
 
   const used = new Map<string, number>();
@@ -72,7 +114,13 @@ function readEdges(surface: HTMLElement): Edge[] {
 }
 
 /** Route recorded relations between flexibly sized HTML nodes. */
-export function LineageCanvas({ children }: { children: ReactNode }) {
+export function LineageCanvas({
+  children,
+  layout = "gutter",
+}: {
+  children: ReactNode;
+  layout?: Layout;
+}) {
   const surface = useRef<HTMLDivElement>(null);
   const arrowId = useId();
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -86,7 +134,7 @@ export function LineageCanvas({ children }: { children: ReactNode }) {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (content) setEdges(readEdges(content));
+        if (content) setEdges(readEdges(content, layout));
       });
     }
     const resize = new ResizeObserver(update);
@@ -106,6 +154,7 @@ export function LineageCanvas({ children }: { children: ReactNode }) {
       attributes: true,
       attributeFilter: [
         "data-node",
+        "data-to-withdrawal",
         ...relations.map((relation) => `data-from-${relation}`),
       ],
     });
@@ -115,7 +164,7 @@ export function LineageCanvas({ children }: { children: ReactNode }) {
       changes.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [layout]);
   const active = focused ?? hover;
   function nodeAt(target: EventTarget | null) {
     return target instanceof Element
@@ -123,7 +172,7 @@ export function LineageCanvas({ children }: { children: ReactNode }) {
       : undefined;
   }
   return (
-    <div className="lineage-canvas" data-focused={active}>
+    <div className="lineage-canvas" data-layout={layout} data-focused={active}>
       <div className="lineage-world">
         <svg className="lineage-wires" aria-hidden="true">
           <defs>

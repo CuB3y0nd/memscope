@@ -19,7 +19,12 @@ from memscope_runner.workflow.review import evaluate
 
 from benchmarks.repair.replay import replay_original
 from benchmarks.repair.treatment import freeze, prepare_treatment
-from benchmarks.runner.deployment import Deployment, Journal, process
+from benchmarks.runner.deployment import (
+    MODEL_PORT,
+    Deployment,
+    Journal,
+    process,
+)
 from benchmarks.runner.image import build_agent_image
 
 
@@ -66,6 +71,7 @@ class Verification:
     owner: Journal
     root: Path
     namespace: str = ""
+    release_affected_inputs: bool = False
 
     def run(
         self,
@@ -212,6 +218,11 @@ class Verification:
         review: tuple[Path, ...] = (),
     ) -> None:
         """Bind a local child to fixed owner credentials and check exact result digests."""
+        answer_sources = self.root / "pair/answer-sources.json"
+        if stage in ("apply", "recheck") and not answer_sources.is_file():
+            raise ValueError(
+                "The approved comparison has no frozen answer evidence"
+            )
         with process(
             owner.directory,
             self.namespace + stage,
@@ -219,15 +230,16 @@ class Verification:
             {**owner.environment(), **(grants or {})},
         ) as child:
             if review:
+                ready = (*review, answer_sources)
                 deadline = time.monotonic() + 900
                 while child.poll() is None:
                     if time.monotonic() >= deadline:
                         raise TimeoutError(
                             f"Native observations did not settle during {stage}"
                         )
-                    if all(path.is_file() for path in review):
+                    if all(path.is_file() for path in ready):
                         try:
-                            for path in review:
+                            for path in ready:
                                 read(path)
                         except json.JSONDecodeError:
                             pass
@@ -249,7 +261,19 @@ class Verification:
                         else None
                     )
                     decisions = evaluate(
-                        self.owner, self.root, review, experiment=experiment
+                        self.owner,
+                        self.root,
+                        review,
+                        experiment=experiment,
+                        annotate_answers=stage == "compare"
+                        and self.release_affected_inputs,
+                        answer_sources=tuple(
+                            text(record(source)["text"])
+                            for source in items(read(answer_sources)["sources"])
+                        ),
+                        comparison=_reports(self.root / "pair/treatment")
+                        if stage == "recheck"
+                        else (),
                     )
                     assert child.stdin
                     for decision in decisions:
@@ -311,7 +335,7 @@ class Verification:
                 )
         edit = self.deployment.journal(self.namespace + "edit")
         with edit.owner():
-            prepare_treatment(self.root, edit.attempt, 8080, frozen)
+            prepare_treatment(self.root, edit.attempt, MODEL_PORT, frozen)
         left, right = (
             self.deployment.journal(self.namespace + "original"),
             self.deployment.journal(self.namespace + "changed"),
@@ -325,7 +349,7 @@ class Verification:
             "compare",
             [
                 "benchmarks.repair.comparison",
-                "8080",
+                str(MODEL_PORT),
                 str(self.root / "plan.json"),
                 str(pair),
             ],
@@ -335,6 +359,9 @@ class Verification:
                 "MEMSCOPE_RESTORED_URL": right.url,
                 "MEMSCOPE_RESTORED_READ_TOKEN": right.read_token,
                 "MEMSCOPE_FINDING_DATABASE_URL": self.owner.database,
+                "MEMSCOPE_RELEASE_AFFECTED_INPUTS": "1"
+                if self.release_affected_inputs
+                else "0",
             },
             review=(*_reports(pair / "control"), *_reports(pair / "treatment")),
         )

@@ -240,6 +240,7 @@ function Priority({ data }: { data: OverviewData | undefined }) {
                     : awaiting_approval
                       ? "ready"
                       : null,
+                  comparison.related_only,
                 )
               : findingWorkflow(item.investigation);
             return (

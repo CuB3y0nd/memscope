@@ -45,9 +45,10 @@ CREATE FUNCTION notify_finding_input_change() RETURNS trigger LANGUAGE plpgsql A
 BEGIN
     IF EXISTS (
         SELECT 1
-        FROM check_registrations r JOIN check_attempts a USING (registration_id)
-        JOIN finding_revisions f ON f.check_id = a.attempt_id
-        WHERE (r.approval_id, r.source_id, r.event_id) = (
+        FROM check_registrations r JOIN check_bindings b USING (approval_id)
+        JOIN check_attempts a USING (registration_id)
+        WHERE NOT b.private AND a.result ->> 'outcome' IN ('violated', 'inconclusive')
+          AND (r.approval_id, r.source_id, r.event_id) = (
             COALESCE(NEW.approval_id, OLD.approval_id),
             COALESCE(NEW.source_id, OLD.source_id),
             COALESCE(NEW.event_id, OLD.event_id)
@@ -91,6 +92,8 @@ CREATE INDEX finding_use_signals_by_context ON finding_use_signals (context_posi
 CREATE INDEX finding_use_signals_by_recall ON finding_use_signals (retrieval_position);
 
 CREATE INDEX check_registrations_by_subject ON check_registrations (source_id, event_id);
+CREATE INDEX check_registrations_by_basis ON check_registrations (basis_position)
+    WHERE basis_position IS NOT NULL;
 
 CREATE FUNCTION enqueue_finding_use_observation() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -165,7 +168,7 @@ FROM public_finding_revisions f
 JOIN check_attempts checked ON checked.attempt_id = f.result ->> 'check_id'
 JOIN check_registrations r ON r.registration_id = f.finding_id
 JOIN check_bindings b ON b.approval_id = r.approval_id AND b.registered_check = 'state_transition'
-JOIN LATERAL state_change_at(r.source_id, r.event_id, checked.through) edge ON true
+JOIN LATERAL state_change_at(r.source_id, r.event_id, checked.through, r.basis_position) edge ON true
 JOIN memory_version_content version ON version.position = edge.position
 LEFT JOIN memory_version_content earlier ON earlier.position = edge.previous_position
 WHERE f.current AND version.body IS NOT NULL AND edge.notice IS NOT NULL

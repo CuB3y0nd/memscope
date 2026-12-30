@@ -19,6 +19,7 @@ from memscope_runner.workflow.planning import Plan
 from benchmarks.repair.comparison.enrollment import Arm, Enrollment
 from benchmarks.repair.comparison.plan import write_recovery_inputs
 from benchmarks.repair.usage import record_usage
+from benchmarks.repair.workload import qualifies_repair
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.journal import comparison_journals
 from benchmarks.runner.restored.launch import WorkloadTimedOut
@@ -47,12 +48,21 @@ class ExperimentOwner:
                 "finding": finding,
                 "task_pointer": "/question",
             }
+        elif action == "answer_sources":
+            params = {"id": self.id, **record(data)}
         elif action == "bind":
             params = {"id": self.id, "binding": data}
         elif action == "publish":
             params = {"id": self.id, "recovery_task_text": "/question"}
         elif action == "report_stops":
-            params = {"id": self.id, "release_task_text": "/question"}
+            params = {
+                "id": self.id,
+                "release_task_text": "/question",
+                "release_affected_inputs": os.environ.get(
+                    "MEMSCOPE_RELEASE_AFFECTED_INPUTS"
+                )
+                == "1",
+            }
         elif action == "read":
             params = self.id
         else:
@@ -146,6 +156,15 @@ def _execute_arms(
             raise ValueError(
                 "The two isolated attempts do not have distinct evidence"
             )
+        # The parent waits for this receipt before sending either answer for review.
+        sources = owner.call(
+            "answer_sources",
+            {
+                "control_job": control.jobs["behavior"][1]["job_id"],
+                "treatment_job": treatment.jobs["behavior"][1]["job_id"],
+            },
+        )
+        save_private(output / "answer-sources.json", sources)
     for review in (control, treatment):
         owner.call("bind", review.binding(owner.binary, sys.stdin.buffer))
 
@@ -204,7 +223,7 @@ def main() -> int:
         stops = items(owner.call("report_stops")["reasons"])
         if stops:
             verification["stops"] = stops
-            if verification["outcome"] == "passed" or any(
+            if qualifies_repair(verification["outcome"]) or any(
                 stop
                 in ("comparison_use_unverified", "normal_task_use_unverified")
                 for stop in stops
@@ -243,7 +262,7 @@ def main() -> int:
         raise RuntimeError("No paired verification result was retained")
     verdict = verification["outcome"]
     print(f"Development verification: {verdict}.", flush=True)
-    return 0 if verdict == "passed" else 1
+    return 0 if qualifies_repair(verdict) else 1
 
 
 if __name__ == "__main__":

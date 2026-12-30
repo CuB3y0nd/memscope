@@ -1,4 +1,4 @@
-"""Qualify a single native content replacement in a quiescent Mem0 copy."""
+"""Qualify exact native content replacements in an exclusive Mem0 scope."""
 
 import json
 from collections.abc import Callable
@@ -12,6 +12,7 @@ from memscope_runner.fields import items, record, text
 from qdrant_client.models import ExtendedPointId, Record
 
 _CONTENT_FIELDS = {"data", "hash", "text_lemmatized", "updated_at"}
+_MAX_COPY_REPLACEMENTS = 4
 
 
 @dataclass(frozen=True)
@@ -231,5 +232,45 @@ def replace_content(
     ):
         raise PartialReplacement(
             "SQLite did not record the approved replacement", after
+        )
+    return after
+
+
+def replace_on_copy(
+    store: Memory,
+    scope: str,
+    before: dict[str, Record],
+    replacements: tuple[Replacement, ...],
+) -> dict[str, Record]:
+    """Verify a bounded set of replacements on a disposable treatment copy.
+
+    Check all selected native identities, bodies and supported vectors before
+    the first write. Each update rechecks the live inventory and verifies its
+    physical effects. An exception invalidates the entire copy and leaves any
+    earlier updates in that copy for disposal by its owner.
+    """
+    if not 1 <= len(replacements) <= _MAX_COPY_REPLACEMENTS:
+        raise ValueError("The copy requires one to four replacements")
+    targets = {replacement.native_id for replacement in replacements}
+    if len(targets) != len(replacements):
+        raise ValueError("The copy requires distinct replacement targets")
+
+    expected = bodies(before)
+    for replacement in replacements:
+        expected = replacement.expected_after(expected)
+        _dense_vector(before[replacement.native_id])
+
+    after = before
+    for replacement in replacements:
+        after = replace_content(store, scope, after, replacement)
+
+    changed = {
+        native_id
+        for native_id, point in after.items()
+        if before.get(native_id) != point
+    }
+    if bodies(after) != expected or changed != targets:
+        raise PartialReplacement(
+            "The copy does not match the expected replacement set", after
         )
     return after

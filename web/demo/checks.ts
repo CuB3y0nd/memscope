@@ -5,7 +5,11 @@ import {
   type CheckPreparation,
   type CheckResult,
 } from "../src/journal/evidence/check.ts";
-import { eventReference } from "../src/journal/evidence/references.ts";
+import type { FindingDetail } from "../src/journal/evidence/finding.ts";
+import {
+  eventReference,
+  opaqueReference,
+} from "../src/journal/evidence/references.ts";
 import type { CapturedText } from "../src/journal/evidence/schema";
 import { reference, type Playback } from "./playback.ts";
 import type { RecordedEvent } from "./scenarios.ts";
@@ -13,9 +17,14 @@ import type { RecordedEvent } from "./scenarios.ts";
 const selection = z.strictObject({
   check: checkReference,
   subject: eventReference,
+  job_id: opaqueReference.optional(),
 });
 
-function evidenceFor(write: RecordedEvent, events: RecordedEvent[]) {
+function evidenceFor(
+  write: RecordedEvent,
+  events: RecordedEvent[],
+  transition?: FindingDetail["transition"],
+) {
   const evidence: CheckPreparation["preview"]["evidence"] = [];
   const payload = write.observation.payload;
   if (payload.kind !== "mutation") return evidence;
@@ -61,17 +70,31 @@ function evidenceFor(write: RecordedEvent, events: RecordedEvent[]) {
     }
   } else {
     const previous = events.find(
-      ({ source_id, observation }) =>
+      ({ source_id, observed_version_id, observation }) =>
         source_id === write.source_id &&
-        observation.event_id === write.previousEventId,
+        (transition
+          ? transition.prior_version_id !== null &&
+            observed_version_id === transition.prior_version_id
+          : observation.event_id === write.previousEventId),
     );
     if (previous) memory(previous, "Previous version");
-    memory(write, previous ? "Updated memory" : "Initial memory");
+    memory(
+      write,
+      previous
+        ? "Updated memory"
+        : transition
+          ? "Stored memory"
+          : "Initial memory",
+    );
+    const notice = transition?.notice;
     const start = events.find(
-      ({ observation }) =>
+      ({ source_id, observation }) =>
         observation.payload.kind === "task_started" &&
-        observation.run_id === write.observation.run_id &&
-        observation.session_id === write.observation.session_id,
+        (notice
+          ? source_id === notice.source_id &&
+            observation.event_id === notice.event_id
+          : observation.run_id === write.observation.run_id &&
+            observation.session_id === write.observation.session_id),
     );
     if (start?.observation.payload.kind === "task_started")
       append(start, "Change notice", start.observation.payload.input);
@@ -89,28 +112,26 @@ export function prepareRecordedCheck(
 ): CheckPreparation | undefined {
   const request = selection.safeParse(body);
   if (!request.success || !run) return undefined;
-  const { check, subject } = request.data;
+  const { check, subject, job_id } = request.data;
   const approval = approvals.find(
     (item) =>
       item.check.id === check.id &&
       item.check.revision === check.revision &&
       item.source_id === subject.source_id,
   );
-  const recorded = run.scenario.checks.find(
+  const latest = events.at(-1);
+  if (!latest) return undefined;
+  const recorded = run.scenario.checks.findLast(
     (item) =>
       item.check.id === check.id &&
       item.check.revision === check.revision &&
       item.subject.source_id === subject.source_id &&
-      item.subject.event_id === subject.event_id,
+      item.subject.event_id === subject.event_id &&
+      (job_id === undefined ||
+        run.scenario.check_jobs?.[item.check_id] === job_id) &&
+      BigInt(item.through) <= BigInt(latest.position),
   );
-  const latest = events.at(-1);
-  if (
-    !approval ||
-    !recorded ||
-    !latest ||
-    BigInt(latest.position) < BigInt(recorded.through)
-  )
-    return undefined;
+  if (!approval || !recorded) return undefined;
   const frozen = events.filter(
     ({ position }) => BigInt(position) <= BigInt(recorded.through),
   );
@@ -120,7 +141,11 @@ export function prepareRecordedCheck(
       observation.event_id === subject.event_id,
   );
   if (!write) return undefined;
+  const transition = run.scenario.findings.find(
+    ({ entry }) => entry.check_id === recorded.check_id,
+  )?.transition;
   const result = visible.find(({ check_id }) => check_id === recorded.check_id);
+  const job = run.scenario.check_jobs?.[recorded.check_id] ?? null;
   const gaps = result?.gaps ?? [];
   return {
     check: approval,
@@ -133,10 +158,10 @@ export function prepareRecordedCheck(
     gaps,
     registration: {
       // The archive retains the result ID, but not the original registration ID.
-      id: `recorded/${check.id}/${subject.event_id}`,
+      id: `recorded/${recorded.check_id}`,
       input: result?.input ?? null,
       check_id: result?.check_id ?? null,
-      job_id: null,
+      job_id: result ? null : job,
       status: result ? "evaluated" : "pending",
     },
     review: null,
@@ -145,7 +170,7 @@ export function prepareRecordedCheck(
       through: recorded.through,
       review_bytes: 0,
       requests: 0,
-      evidence: evidenceFor(write, frozen),
+      evidence: evidenceFor(write, frozen, transition),
       gaps,
     },
   };

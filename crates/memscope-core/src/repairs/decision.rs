@@ -1,9 +1,10 @@
-//! Only an explicitly enabled Workbench may decide on a verified replacement.
+//! Only an explicitly enabled Workbench may decide on a verified repair.
 //! A grant is never the mutation. The executor locks and checks the target again.
 
 use memscope_protocol::experiment::{ExperimentRef, RepairChoice, RepairDecision};
 
-use crate::experiments::{ExperimentError, current_finding};
+use super::require_current_candidate;
+use crate::experiments::ExperimentError;
 use crate::findings::parse_revision;
 use crate::{Error, Journal};
 
@@ -32,23 +33,14 @@ impl Journal {
         }
         let revision = parse_revision(&comparison.revision)?;
         let mut tx = self.pool.begin().await?;
-        let (finding, finding_revision): (String, i64) = sqlx::query_as(
-            "SELECT f.finding_id, f.revision FROM finding_experiments e
-             JOIN finding_revisions f ON f.revision = e.finding_revision
-             WHERE e.experiment_id = $1 AND e.revision = $2",
-        )
-        .bind(comparison.id)
-        .bind(revision)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(ExperimentError::NotFound)?;
-        current_finding(&mut tx, &finding, finding_revision).await?;
+        require_current_candidate(&mut tx, comparison.id, revision).await?;
         sqlx::query(
             "SELECT 1 FROM repair_candidates c
              JOIN finding_experiments e ON e.revision = c.comparison_revision
              JOIN repair_targets t USING (comparison_revision)
              WHERE e.revision = $1 AND t.target_id = $2 AND e.withdrawn_at IS NULL
                AND t.native_scope = c.native_scope AND t.baseline_sha256 = c.baseline_sha256
+               AND t.staged
                AND t.declined_at IS NULL AND e.report ? 'recovery'
              FOR SHARE OF e FOR UPDATE OF t",
         )

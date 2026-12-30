@@ -23,6 +23,10 @@ fn evidence(outcome: CheckOutcome) -> CheckEvidence {
         },
         through: JournalPosition::try_from("1".to_owned()).expect("valid position"),
         outcome,
+        state_records: Vec::new(),
+        state_corrections: None,
+        state_scope_invalid: false,
+        target_faults: None,
         gaps: Vec::new(),
     }
 }
@@ -131,33 +135,96 @@ fn requires_decisive_results_from_both_arms() {
 }
 
 #[test]
-fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success() {
-    use CheckOutcome::{Inconclusive, Satisfied, Violated};
-    let with_regression = |state, behavior| {
+fn a_scoped_repair_requires_its_own_correction_on_the_original_copy() {
+    use CheckOutcome::{Satisfied, Violated};
+    use memscope_protocol::finding::InvestigationStop;
+    let mut control = arm(Violated, Satisfied);
+    let mut treatment = arm(Satisfied, Satisfied);
+    for copy in [&mut control, &mut treatment] {
+        copy.state.state_records = vec!["edited".into()];
+        copy.behavior.target_faults = Some(vec![Some(false)]);
+        copy.regression = Some(RegressionEvidence {
+            run_id: "normal".into(),
+            behavior: evidence(Satisfied),
+        });
+    }
+    treatment.state.state_corrections = Some(vec![Some(true)]);
+    control.state.state_corrections = Some(vec![Some(false)]);
+    let assess = |original: &ArmVerification| {
+        verdict(BehaviorGoal::Recovery, Some(original), Some(&treatment))
+    };
+    assert_eq!(
+        assess(&control),
+        VerificationOutcome::StateCorrectionVerified
+    );
+    control.state.state_scope_invalid = true;
+    assert_eq!(assess(&control), VerificationOutcome::Inconclusive);
+    assert_eq!(
+        memscope_core::experiments::recovery_stops(Some(&control), Some(&treatment)),
+        [InvestigationStop::ControlStateReviewOutOfScope]
+    );
+    control.state.state_scope_invalid = false;
+    control.state.state_corrections = Some(vec![Some(true)]);
+    assert_eq!(assess(&control), VerificationOutcome::NotMet);
+}
+
+#[test]
+fn behavior_recovery_requires_the_same_specific_fault() {
+    use CheckOutcome::{Satisfied, Violated};
+    let with_regression = |state, behavior, target| {
         let mut result = arm(state, behavior);
+        result.behavior.target_faults = Some(vec![target]);
         result.regression = Some(RegressionEvidence {
             run_id: "normal-run".into(),
             behavior: evidence(Satisfied),
         });
         result
     };
-    let repaired = with_regression(Satisfied, Satisfied);
-    for (control_behavior, treatment_behavior, expected) in [
-        (Violated, Satisfied, VerificationOutcome::Passed),
+    let repaired = with_regression(Satisfied, Satisfied, Some(false));
+    for (original_fault, edited_fault, edited_answer, expected) in [
         (
+            Some(true),
+            Some(false),
             Satisfied,
+            VerificationOutcome::Passed,
+        ),
+        (
+            Some(false),
+            Some(false),
             Satisfied,
             VerificationOutcome::ControlNotReproduced,
         ),
-        (Violated, Violated, VerificationOutcome::NotMet),
-        (Satisfied, Violated, VerificationOutcome::NotMet),
-        (Inconclusive, Satisfied, VerificationOutcome::Inconclusive),
+        (
+            Some(true),
+            Some(true),
+            Satisfied,
+            VerificationOutcome::NotMet,
+        ),
+        (
+            Some(true),
+            Some(false),
+            Violated,
+            VerificationOutcome::NotMet,
+        ),
+        (
+            None,
+            Some(false),
+            Satisfied,
+            VerificationOutcome::Inconclusive,
+        ),
+        (
+            Some(true),
+            None,
+            Satisfied,
+            VerificationOutcome::Inconclusive,
+        ),
     ] {
+        // The original answer can fail for a different reason, as in Cypress.
         assert_eq!(
             verdict(
                 BehaviorGoal::Recovery,
-                Some(&with_regression(Violated, control_behavior)),
-                Some(&with_regression(Satisfied, treatment_behavior)),
+                Some(&with_regression(Violated, Violated, original_fault)),
+                Some(&with_regression(Satisfied, edited_answer, edited_fault)),
             ),
             expected
         );
@@ -169,20 +236,27 @@ fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success(
     assert_eq!(
         verdict(
             BehaviorGoal::Recovery,
-            Some(&with_regression(Violated, Violated)),
+            Some(&with_regression(Violated, Violated, Some(true))),
             Some(&gapped)
         ),
         VerificationOutcome::Inconclusive
     );
     assert_eq!(
         memscope_core::experiments::recovery_stops(
-            Some(&with_regression(Violated, Violated)),
+            Some(&with_regression(Violated, Violated, Some(true))),
             Some(&gapped),
         ),
         [memscope_protocol::finding::InvestigationStop::TreatmentCaptureIncomplete]
     );
-    let control = with_regression(Violated, Violated);
-    let mut treatment = with_regression(Satisfied, Satisfied);
+    let mut control = with_regression(Violated, Violated, Some(true));
+    let mut treatment = with_regression(Satisfied, Satisfied, Some(false));
+    control.behavior.target_faults = Some(vec![Some(true), Some(false)]);
+    treatment.behavior.target_faults = Some(vec![Some(false), Some(false)]);
+    assert_eq!(
+        verdict(BehaviorGoal::Recovery, Some(&control), Some(&treatment)),
+        VerificationOutcome::ControlNotReproduced
+    );
+    control.behavior.target_faults = Some(vec![Some(true), Some(true)]);
     treatment.regression.as_mut().unwrap().behavior.outcome = Violated;
     assert_eq!(
         verdict(BehaviorGoal::Recovery, Some(&control), Some(&treatment)),
@@ -196,6 +270,41 @@ fn behavior_recovery_requires_an_observed_control_failure_and_treatment_success(
 }
 
 #[test]
+fn an_unreproduced_fault_can_qualify_only_a_verified_record_correction() {
+    use CheckOutcome::{Satisfied, Violated};
+    let copy = |state, answer, normal, id: &str| {
+        let mut result = arm(state, answer);
+        result.state.state_records = vec![id.into()];
+        result.behavior.target_faults = Some(vec![Some(false)]);
+        result.regression = Some(RegressionEvidence {
+            run_id: "normal-run".into(),
+            behavior: evidence(normal),
+        });
+        result
+    };
+    let control = copy(Violated, Satisfied, Satisfied, "record");
+    let mut edited = copy(Satisfied, Satisfied, Satisfied, "record");
+    let compare =
+        |edited: &ArmVerification| verdict(BehaviorGoal::Recovery, Some(&control), Some(edited));
+    assert_eq!(
+        compare(&edited),
+        VerificationOutcome::StateCorrectionVerified
+    );
+
+    edited.state.state_records = vec!["other-record".into()];
+    assert_eq!(compare(&edited), VerificationOutcome::ControlNotReproduced);
+    edited.state.state_records = vec!["record".into()];
+    edited.behavior.outcome = Violated;
+    assert_eq!(compare(&edited), VerificationOutcome::NotMet);
+    edited.behavior.outcome = Satisfied;
+    edited.regression.as_mut().unwrap().behavior.outcome = Violated;
+    assert_eq!(compare(&edited), VerificationOutcome::NotMet);
+    edited.regression.as_mut().unwrap().behavior.outcome = Satisfied;
+    edited.behavior.target_faults = Some(vec![None]);
+    assert_eq!(compare(&edited), VerificationOutcome::Inconclusive);
+}
+
+#[test]
 fn failed_baseline_and_regression_are_different_explanations() {
     use memscope_core::experiments::recovery_stops;
     use memscope_protocol::check::CheckOutcome::{Satisfied, Violated};
@@ -203,6 +312,7 @@ fn failed_baseline_and_regression_are_different_explanations() {
 
     let trial = |state, answer, normal| {
         let mut result = arm(state, answer);
+        result.behavior.target_faults = Some(vec![Some(answer == Violated)]);
         result.regression = Some(RegressionEvidence {
             run_id: "normal".into(),
             behavior: evidence(normal),
@@ -243,6 +353,7 @@ fn undecided_answers_identify_the_copy_and_task_without_reporting_a_failed_edit(
     use memscope_protocol::finding::InvestigationStop as Stop;
 
     let mut control = arm(Violated, Violated);
+    control.behavior.target_faults = Some(vec![Some(true)]);
     control.regression = Some(RegressionEvidence {
         run_id: "normal".into(),
         behavior: evidence(Satisfied),

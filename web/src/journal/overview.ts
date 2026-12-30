@@ -71,6 +71,7 @@ export const overview = z.strictObject({
             outcome: verificationOutcome,
             repair: repairState.nullable(),
             declined: z.boolean(),
+            related_only: z.literal(true).optional(),
           })
           .nullable(),
       }),

@@ -103,6 +103,7 @@ impl Journal {
         let evidence = SubjectEvidence {
             subject,
             through,
+            basis_position: None,
             observation: &observation,
             input: None,
             data: None,

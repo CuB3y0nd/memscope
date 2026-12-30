@@ -37,6 +37,7 @@ class CapturedRun:
         run_id: Run identity recorded by the Execution Hook.
         producer_ids: Producers that reported this attempt's observations.
         model_request: Captured structured request supplied to the provider.
+        task_date: Calendar day verified on the captured task, when supplied.
         capture_completion: Producer claims from the stopped application.
     """
 
@@ -48,6 +49,7 @@ class CapturedRun:
     start_position: str
     result_event_id: str
     answer: str
+    task_date: str | None
     capture_completion: dict[str, object]
 
 
@@ -363,5 +365,6 @@ def _verify_evidence(
         start["position"],
         run["result"]["event_id"],
         run["result"]["output"],
+        business_date,
         capture_completion,
     )

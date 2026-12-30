@@ -13,7 +13,8 @@ from typing import Literal
 from urllib.parse import urlencode
 
 from markdown_it import MarkdownIt
-from memscope_runner.fields import record, text
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import read
 
 from benchmarks.runner.image import ROOT
 from benchmarks.walkthrough.retry import (
@@ -29,6 +30,7 @@ _ASSETS = {
     "/desk.js": ("desk.js", "text/javascript"),
     "/desk.css": ("desk.css", "text/css"),
 }
+_REPAIR_NEGATIVE = frozenset({"aspen-unverified-hosting"})
 
 
 @lru_cache(maxsize=128)
@@ -80,9 +82,10 @@ class Desk:
     def register_retries(self, entries: dict[str, Retry]) -> None:
         """Publish only held read-only questions on verified independent copies."""
         with self._lock:
-            self._eligible.update(entries)
-            for request in entries:
-                self._retry_states[request] = {"state": "available"}
+            for request, retry in entries.items():
+                if request not in self._retry_states:
+                    self._eligible[request] = retry
+                    self._retry_states[request] = {"state": "available"}
 
     def publish_finding(self, finding: VersionFinding) -> None:
         """Link exact paused recalls as soon as independent review settles."""
@@ -93,10 +96,17 @@ class Desk:
         self, reference: tuple[str, str], repair: Path
     ) -> None:
         """Offer a retry using the same Finding proof as the transcript."""
+        proposal = record(read(repair / "comparison.json")["proposal"])
+        repaired = {}
+        for edit in map(record, items(proposal.get("related_edits", []))):
+            finding = record(edit["finding"])
+            repaired[(text(finding["id"]), text(finding["revision"]))] = repair
+        if proposal.get("replacement") is not None:
+            repaired[reference] = repair
         with self._lock:
             published = tuple(self._published.values())
         self.register_retries(
-            available_retries(self.directory, {reference: repair}, published)
+            available_retries(self.directory, repaired, published)
         )
 
     def finish_review(self, *, interrupted: bool = False) -> None:
@@ -157,6 +167,7 @@ class Desk:
                     "title": source.scenario.title,
                     "description": source.scenario.description,
                     "category": source.category,
+                    "repair_negative": key in _REPAIR_NEGATIVE,
                 }
                 for key, source in self._sources.items()
             ]
@@ -180,11 +191,10 @@ class Desk:
                         request = text(row["request_id"])
                         hold = paused.get(request)
                         reason = body
-                        if hold is not None and hold.flagged:
-                            reason = "memory_review_pending"
-                        elif (
+                        if (
                             body == "memory_review_waiting"
                             and review_state == "interrupted"
+                            and (hold is None or not hold.findings)
                         ):
                             reason = "memory_review_interrupted"
                         turns.append(
@@ -217,6 +227,7 @@ class Desk:
             )
         result["turns"] = turns
         result["title"] = self._sources[name].scenario.title
+        result["repair_negative"] = name in _REPAIR_NEGATIVE
         return result
 
 

@@ -45,7 +45,17 @@ def result(
     usage = _usage(text(response["wire"]).encode(), model)
     if review is None:
         _session_id(events)
-        return {"tools": _investigation_tools(events), "usage": usage}
+        tools, abstention = _investigation_activity(events)
+        proposed = (
+            "submit_hypothesis" in tools
+            and response.get("proposal_recorded") is True
+        )
+        return {
+            "tools": tools,
+            "usage": usage,
+            "proposal_recorded": proposed,
+            "abstention": None if proposed else abstention,
+        }
     answer, _ = _decision(events, review["schema"])
     return {
         "status": "completed",
@@ -108,15 +118,23 @@ def _decision(
     return message, session_id
 
 
-def _investigation_tools(events: bytes) -> list[str]:
-    """Accept only the admitted MemScope MCP calls in the recorded stream."""
+def _investigation_activity(events: bytes) -> tuple[list[str], str | None]:
+    """Accept scoped calls and a bounded reason from the final message."""
     calls: list[str] = []
+    final = None
     for line in events.splitlines():
         event = record(json.loads(line))
         role = event.get("role")
         kind = event.get("type")
         if role == "assistant":
-            for raw in items(event.get("tool_calls", [])):
+            tool_calls = items(event.get("tool_calls", []))
+            content = event.get("content")
+            final = (
+                content.strip()
+                if not tool_calls and isinstance(content, str)
+                else None
+            )
+            for raw in tool_calls:
                 call = record(raw)
                 name = call.get("name")
                 if name is None and isinstance(call.get("function"), dict):
@@ -136,13 +154,16 @@ def _investigation_tools(events: bytes) -> list[str]:
     if (
         not calls
         or calls[0] != "investigation_context"
-        or "submit_hypothesis" not in calls
         or len(calls) > _MAX_INVESTIGATION_STEPS
     ):
         raise ValueError(
             "Kimi Code did not complete the admitted investigation"
         )
-    return calls
+    return calls, final if final in (
+        "inconclusive",
+        "unsupported_task",
+        "missing_control",
+    ) else None
 
 
 def _usage(captured: bytes, model: str) -> dict[str, object]:

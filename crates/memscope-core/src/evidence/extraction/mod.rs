@@ -5,7 +5,7 @@
 
 mod mem0;
 
-use memscope_protocol::evidence::EventRef;
+use memscope_protocol::evidence::{ContentField, EventRef};
 use serde::Serialize;
 use sqlx::{FromRow, PgConnection, types::Json};
 
@@ -77,12 +77,15 @@ impl WriteEvidence {
         self.slots.get(index).map(|slot| slot.text.as_str())
     }
 
-    /// Only the submitted conversation can support a user-message excerpt.
-    pub(crate) fn conversation(&self, index: usize) -> Option<&str> {
-        self.slots
-            .get(index)
-            .filter(|slot| slot.role == InputRole::Conversation)
-            .map(|slot| slot.text.as_str())
+    /// Qualify new and recent conversation supplied to the same extraction.
+    pub(crate) fn conversation(&self, index: usize) -> Option<(&str, ContentField)> {
+        let slot = self.slots.get(index)?;
+        let field = match slot.role {
+            InputRole::Conversation => ContentField::ExtractionNewMessages,
+            InputRole::RecentMessages => ContentField::ExtractionRecentMessages,
+            _ => return None,
+        };
+        Some((&slot.text, field))
     }
 }
 

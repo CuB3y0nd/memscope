@@ -1,6 +1,7 @@
 //! Resolve one immutable field using the same public proof as the Workbench.
 
 mod model_use;
+mod repair_companion;
 
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::experiment::{ExperimentArm, ExperimentReport};
@@ -32,6 +33,7 @@ impl Journal {
             return Ok(None);
         }
         let result = &scope.result;
+        let mut source_time = None;
         let (event, slot, text, anchor) = match field {
             Kind::StoredMemory => {
                 let body: Option<String> = sqlx::query_scalar(
@@ -53,23 +55,33 @@ impl Journal {
                     .and_then(|explanation| explanation.write_excerpt);
                 (result.subject.clone(), None, body, quote)
             }
-            Kind::SourceMessage | Kind::PreviousMemory if scope.is_state_check => {
+            Kind::SourceMessage | Kind::PreviousMemory | Kind::OriginalNotice
+                if scope.is_state_check =>
+            {
                 let state = self
                     .finding_review(&self.read_token, &finding.id, &finding.revision)
                     .await?;
                 let Some(transition) = state.transition.filter(|_| state.current) else {
                     return Ok(None);
                 };
-                let (source, key, notice) = if field == Kind::SourceMessage {
-                    (
+                let (source, key, notice) = match field {
+                    Kind::SourceMessage => (
                         transition.notice.source_id,
                         transition.notice.event_id,
                         true,
-                    )
-                } else if let Some(prior) = transition.prior_version_id {
-                    (result.subject.source_id.clone(), prior, false)
-                } else {
-                    return Ok(None);
+                    ),
+                    Kind::OriginalNotice => {
+                        let Some(original) = transition.original_notice else {
+                            return Ok(None);
+                        };
+                        (original.source_id, original.event_id, true)
+                    }
+                    _ => {
+                        let Some(prior) = transition.prior_version_id else {
+                            return Ok(None);
+                        };
+                        (result.subject.source_id.clone(), prior, false)
+                    }
                 };
                 let recorded: Option<(String, String)> = sqlx::query_as(
                     "SELECT e.event_id, e.observation #>> '{payload,input,text}'
@@ -102,7 +114,8 @@ impl Journal {
                     None,
                 )
             }
-            Kind::PreviousMemory => return Ok(None),
+            Kind::PreviousMemory | Kind::OriginalNotice => return Ok(None),
+            Kind::RepairCompanionMemory | Kind::RepairCompanionSource => return Ok(None),
             Kind::SourceMessage => {
                 let Some(review) = self.current_review(finding).await? else {
                     return Ok(None);
@@ -115,6 +128,11 @@ impl Journal {
                     .source_excerpts
                     .first()
                     .map(|excerpt| excerpt.slot);
+                let mut connection = self.pool.acquire().await?;
+                source_time = review
+                    .source_time(&mut connection, result.through.get())
+                    .await?
+                    .map(Box::new);
                 (event.clone(), slot, message.into(), Some(quote.into()))
             }
             Kind::ModelUse
@@ -178,6 +196,7 @@ impl Journal {
             },
             text,
             anchor,
+            source_time,
         }))
     }
 
@@ -266,6 +285,7 @@ impl Journal {
             origin,
             text,
             anchor: None,
+            source_time: None,
         }))
     }
 }

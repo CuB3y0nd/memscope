@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { EvidenceQuote } from "../../evidence/highlighted-text";
+import { EvidenceLink } from "../../evidence/links";
 import { reviewText } from "../../evidence/finding-title";
 import { useObservation } from "../../evidence/observation";
+import { EvidenceComparison, EvidenceSource } from "./evidence-comparison";
 import { useFindingEvidence } from "./use-evidence";
 import {
   findingPath,
@@ -19,6 +21,23 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
   const evidence = comparison.isSuccess ? comparison.data : null;
   const source = evidence?.source;
   const write = evidence?.memory;
+  const sourceLabel =
+    evidence?.conversation?.field === "extraction_recent_messages"
+      ? "Earlier User Message"
+      : "Source Message";
+  const sourceTime = evidence?.source_time;
+  const sourceDate = sourceTime && (
+    <EvidenceLink
+      reference={{
+        kind: "event",
+        source: sourceTime.basis.source_id,
+        id: sourceTime.basis.event_id,
+        through: finding.through,
+      }}
+    >
+      {sourceTime.date ?? sourceTime.instant}
+    </EvidenceLink>
+  );
   const concerns = explanation?.concerns ?? [];
   if (explanation && concerns.length > 0) {
     const review = reviewText(explanation.reason);
@@ -30,7 +49,13 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
           <Concern
             headline={review.headline}
             reason={review.explanation}
-            source={source ? <EvidenceQuote excerpt={source} /> : null}
+            source={
+              source && (
+                <EvidenceSource label={sourceLabel} metadata={sourceDate}>
+                  <EvidenceQuote excerpt={source} />
+                </EvidenceSource>
+              )
+            }
             memory={write ? <EvidenceQuote excerpt={write} /> : null}
             missing={null}
           />
@@ -39,7 +64,11 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
               key={concern.write_excerpt}
               headline={concern.headline}
               reason={concern.reason}
-              source={<ConcernQuote text={concern.source_excerpt.text} />}
+              source={
+                <EvidenceSource label="Source Message">
+                  <ConcernQuote text={concern.source_excerpt.text} />
+                </EvidenceSource>
+              }
               memory={<ConcernQuote text={concern.write_excerpt} />}
               missing={concern.evidence_needed}
             />
@@ -53,13 +82,22 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
       <FindingRationale explanation={explanation} />
       {isMutation && (
         <section className="finding-source" aria-labelledby="finding-source">
-          <h3 id="finding-source">Source and Memory</h3>
+          <h2 id="finding-source">Evidence</h2>
           {explanation && comparison.isError && (
             <ReadError error={comparison.error} />
           )}
-          <div className="evidence-quotes" data-layout="columns">
-            <figure>
-              <figcaption>Original Input</figcaption>
+          <EvidenceComparison
+            memory={
+              write ? (
+                <EvidenceQuote excerpt={write} />
+              ) : explanation && comparison.isPending ? (
+                <Loading>Reading the excerpt…</Loading>
+              ) : (
+                <ObservedMemory detail={detail} />
+              )
+            }
+          >
+            <EvidenceSource label={sourceLabel} metadata={sourceDate}>
               {source ? (
                 <EvidenceQuote excerpt={source} />
               ) : explanation && comparison.isPending ? (
@@ -69,18 +107,8 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
                   No verified source excerpt is available.
                 </p>
               )}
-            </figure>
-            <figure>
-              <figcaption>Stored Memory</figcaption>
-              {write ? (
-                <EvidenceQuote excerpt={write} />
-              ) : explanation && comparison.isPending ? (
-                <Loading>Reading the excerpt…</Loading>
-              ) : (
-                <ObservedMemory detail={detail} />
-              )}
-            </figure>
-          </div>
+            </EvidenceSource>
+          </EvidenceComparison>
         </section>
       )}
     </>
@@ -122,16 +150,11 @@ function Concern({
         <p className="max-w-[72ch] text-sm">{reason}</p>
       )}
       {(source || memory) && (
-        <div className="evidence-quotes" data-layout="columns">
-          <figure>
-            <figcaption>Original Input</figcaption>
-            {source}
-          </figure>
-          <figure>
-            <figcaption>Stored Memory</figcaption>
-            {memory}
-          </figure>
-        </div>
+        <EvidenceComparison memory={memory}>
+          {source ?? (
+            <Unknown>No verified source excerpt is available.</Unknown>
+          )}
+        </EvidenceComparison>
       )}
       {missing && <p className="max-w-[72ch] text-sm text-muted">{missing}</p>}
     </section>

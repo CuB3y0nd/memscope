@@ -28,7 +28,10 @@ from memscope.instrumentation.instances import (
     native_memory_call,
     placement,
 )
-from memscope.instrumentation.mem0.extraction import observe_extraction
+from memscope.instrumentation.mem0.extraction import (
+    observe_extraction,
+    observe_history,
+)
 from memscope.instrumentation.mem0.operation import (
     ExtractedWrites,
     MemoryCall,
@@ -202,6 +205,20 @@ def instrument(
         vector_methods["insert"] = _observe_vector_insert(persist, calls)
     if vector_methods:
         attach(vector, marker, vector_methods)
+    history = getattr(store, "db", None)
+    read_history = getattr(history, "get_last_messages", None)
+    if (
+        concrete(history, "mem0.memory.storage", "SQLiteManager")
+        and placement(history) is None
+        and callable(read_history)
+        and getattr(read_history, "__func__", None)
+        is getattr(type(history), "get_last_messages", None)
+    ):
+        attach(
+            history,
+            marker,
+            {"get_last_messages": observe_history(read_history, calls)},
+        )
     attach(store, marker, {**methods, "search": observed_search})
     return attach_extraction
 

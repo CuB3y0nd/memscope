@@ -5,7 +5,7 @@
 
 use memscope_protocol::check::CheckOutcome;
 use memscope_protocol::experiment::{
-    BehaviorGoal, ComparedObservation, ExperimentArm, ExperimentCheck,
+    BehaviorGoal, ComparedObservation, ExperimentArm, ExperimentCheck, VerificationOutcome,
 };
 use memscope_protocol::observation::{Observation, ObservationEvent};
 use sqlx::{PgConnection, Postgres, Transaction};
@@ -32,6 +32,7 @@ pub(super) async fn project(
     admission: &ExperimentAdmission,
     arm: Arm,
     retained: Option<&ArmVerification>,
+    outcome: VerificationOutcome,
 ) -> Result<Option<ExperimentArm>, ExperimentError> {
     let (plan, scope) = arm.select(admission);
     if !same_scope(scope, &journal_scope(tx).await?) {
@@ -47,7 +48,11 @@ pub(super) async fn project(
         CheckOutcome::Satisfied
     };
     let expected_behavior = match (arm, admission.plan.behavior_goal) {
-        (Arm::Control, BehaviorGoal::Recovery) => CheckOutcome::Violated,
+        (Arm::Control, BehaviorGoal::Recovery)
+            if outcome != VerificationOutcome::StateCorrectionVerified =>
+        {
+            CheckOutcome::Violated
+        }
         _ => CheckOutcome::Satisfied,
     };
     let state = visible_check(
@@ -59,7 +64,7 @@ pub(super) async fn project(
         expected_state,
     )
     .await?;
-    let behavior = visible_check(
+    let mut behavior = visible_check(
         tx,
         &plan.behavior,
         &scope.execution_source,
@@ -68,6 +73,25 @@ pub(super) async fn project(
         expected_behavior,
     )
     .await?;
+    if admission.plan.behavior_goal == BehaviorGoal::Recovery {
+        behavior.actual = match arm {
+            Arm::Control => match retained.behavior.faults_match(true) {
+                Some(true) => CheckOutcome::Violated,
+                Some(false) => CheckOutcome::Satisfied,
+                None => CheckOutcome::Inconclusive,
+            },
+            Arm::Treatment => retained.behavior.corrected_answer(),
+        };
+        if matches!(arm, Arm::Control) {
+            // Overall correctness is separate from reproduction on the original copy.
+            behavior.gaps.clear();
+            if behavior.actual == CheckOutcome::Inconclusive {
+                behavior.gaps.push(
+                    "The reviewer could not establish whether the targeted fault occurred.".into(),
+                );
+            }
+        }
+    }
     let regression = match (&plan.regression, &retained.regression) {
         (Some(normal), Some(observed)) => Some(
             visible_check(

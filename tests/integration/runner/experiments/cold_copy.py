@@ -5,6 +5,7 @@ import json
 import os
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -16,8 +17,14 @@ from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import MAX_FRAME_BYTES
 from memscope_runner.artifacts import ArtifactStore
 from memscope_runner.fields import text
-from memscope_runner.storage import SealedBaseline, seal_baseline
+from memscope_runner.repair import stopped_target
+from memscope_runner.storage import SealedBaseline, cold_manifest, seal_baseline
 
+from benchmarks.repair.staging import (
+    promotion_state,
+    qualify_target_promotion,
+    staged_target_state,
+)
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.journal import AttemptJournal, comparison_journals
 from benchmarks.runner.mem0.qdrant import (
@@ -30,8 +37,10 @@ from benchmarks.runner.mem0.qdrant import (
 )
 from benchmarks.runner.mem0.replacement import (
     Replacement,
+    bodies,
     read_points,
     replace_content,
+    replace_on_copy,
 )
 from benchmarks.runner.restored.launch import (
     probe_frames,
@@ -50,6 +59,123 @@ _TEXT = "The office opens at nine."
 _TURN = "Preserve this scoped history."
 
 _QUESTIONS = ("When does the office open?", "What are its opening hours?")
+
+
+class _DifferentEmbedding(FixedEmbeddingClient):
+    """Use stable text-dependent vectors without contacting a model provider."""
+
+    def vector(self, text: str, dimensions: int) -> list[float]:
+        """Assign an independently verifiable dense coordinate per text."""
+        coordinate = (
+            int.from_bytes(sha256(text.encode()).digest()[:4]) % dimensions
+        )
+        return [float(i == coordinate) for i in range(dimensions)]
+
+
+def qualify_multi_record_promotion(scratch: Path) -> None:
+    """Exercise the staged repair against actual Qdrant and SQLite state."""
+    target = scratch / "atomic-target"
+    target.mkdir(mode=0o700)
+    originals = (
+        "Incorrect delivery window until March.",
+        "Incorrect repeated delivery claim only until March.",
+        "Dock 14 remains unchanged.",
+    )
+    corrected = (
+        "Delivery begins in April.",
+        "Only orders assigned in April are admitted.",
+    )
+    with (
+        stopped_target(target),
+        patch("mem0.embeddings.openai.OpenAI", _DifferentEmbedding),
+    ):
+        qualify_target_promotion(target)
+        active = target / "state"
+        active.mkdir()
+        with _memory(active) as store:
+            for body in originals:
+                store.add(
+                    body,
+                    user_id=_SCOPE,
+                    metadata={"history_id": _SCOPE},
+                    infer=False,
+                )
+            before = read_points(store, _SCOPE, with_vectors=True)
+            ids = {body: key for key, body in bodies(before).items()}
+            assert set(ids) == set(originals)
+            history = {key: store.history(key) for key in ids.values()}
+        manifest = cold_manifest(active, byte_limit=COPY_BUDGET)
+        digest = sha256(manifest).hexdigest()
+        first = Replacement(ids[originals[0]], originals[0], corrected[0])
+        second = Replacement(ids[originals[1]], originals[1], corrected[1])
+        with staged_target_state(
+            target, expected_manifest_sha256=digest
+        ) as stage:
+            with _memory(stage.path) as store:
+                current = read_points(store, _SCOPE, with_vectors=True)
+                assert current == before
+                try:
+                    replace_on_copy(
+                        store,
+                        _SCOPE,
+                        current,
+                        (
+                            first,
+                            Replacement(
+                                second.native_id, "stale", second.content
+                            ),
+                        ),
+                    )
+                except ValueError as error:
+                    assert "previous content" in str(error)
+                else:
+                    raise AssertionError(
+                        "The native copy accepted a stale second edit"
+                    )
+                assert read_points(store, _SCOPE, with_vectors=True) == before
+                after = replace_on_copy(store, _SCOPE, current, (first, second))
+            assert cold_manifest(active, byte_limit=COPY_BUDGET) == manifest
+            committed = stage.promote(before_promote=lambda: None)
+        assert promotion_state(target) == "promoted"
+        assert cold_manifest(active, byte_limit=COPY_BUDGET) == committed
+        assert (
+            cold_manifest(target / "promotion/state", byte_limit=COPY_BUDGET)
+            == manifest
+        )
+        sealed = seal_baseline(
+            active, scratch / "promoted", byte_limit=COPY_BUDGET
+        )
+        with (
+            sealed.clone(scratch, byte_limit=COPY_BUDGET) as fresh,
+            _memory(fresh.directory) as store,
+        ):
+            assert read_points(store, _SCOPE, with_vectors=True) == after
+            for edit in (first, second):
+                old_ids = {row["id"] for row in history[edit.native_id]}
+                updates = [
+                    row
+                    for row in store.history(edit.native_id)
+                    if row["id"] not in old_ids
+                ]
+                (update,) = updates
+                assert (
+                    update["event"],
+                    update["old_memory"],
+                    update["new_memory"],
+                ) == (
+                    "UPDATE",
+                    edit.previous,
+                    edit.content,
+                )
+            untouched = ids[originals[2]]
+            assert before[untouched] == after[untouched]
+            assert store.history(untouched) == history[untouched]
+        assert promotion_state(target) == "promoted"
+    print(
+        "Stale group rejected before writing. Qdrant and SQLite reopened "
+        "with both exact updates, the unrelated record intact, and the "
+        "original generation preserved."
+    )
 
 
 @contextmanager
@@ -412,6 +538,8 @@ def main() -> None:
                     assert _recall(store) == [(original[0], replacement)]
             modes = f"{first.mode}, {second.mode}"
         _verify_origin(source, scratch, baseline)
+        if args.application:
+            qualify_multi_record_promotion(scratch)
     print(
         f"Verified cold Mem0 restoration, independent writes ({modes}), "
         "and unchanged source and baseline manifests."

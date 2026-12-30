@@ -54,6 +54,10 @@ enum Request {
     },
     /// Record the independent verdict on an exact proposed task pair.
     ReviewTasks(Box<experiments::TaskReview>),
+    /// Read the qualified source references for independent repair review.
+    RepairSources(FindingRef),
+    /// Read the qualified source evidence of the related repair records.
+    RelatedRepairSources(FindingRef),
     /// Report an interruption without exposing owner diagnostics.
     Interrupt(FindingRef),
     /// Publish the private index of confirmed versions for one deployment.
@@ -105,8 +109,14 @@ async fn dispatch() -> Result<(), Failure> {
         Request::Reserve { revision, receipt } => serde_json::json!({
             "attempt_id":operations::reserve_turn(&database,&revision,*receipt).await?
         }),
-        Request::ReviewTasks(review) => {
-            serde_json::json!({"decision":review.record(&database).await?})
+        Request::ReviewTasks(review) => to_value(review.record(&database).await?)?,
+        Request::RepairSources(finding) => {
+            to_value(experiments::repair_sources(&database, &finding).await?)?
+        }
+        Request::RelatedRepairSources(finding) => {
+            serde_json::json!({
+                "records": experiments::related_repair_sources(&database, &finding).await?
+            })
         }
         Request::Interrupt(finding) => {
             experiments::interrupt(&database, &finding).await?;

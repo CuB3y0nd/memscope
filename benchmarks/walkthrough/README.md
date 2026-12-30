@@ -58,6 +58,13 @@ that also permits all six confidential annexes. The
 shipping release. Each fixture is bound to one exact update. Mem0 still
 embeds and commits the memory through its native path. The SDK, trigger,
 reviewer and any follow-up investigation receive their usual inputs.
+[Cypress](../scenarios/memory-integrity/cypress-auditor-exception.json)
+stores an auditor's one-day exception as a general permission, while the
+standing rule remains in a separate record.
+[Aspen](../scenarios/memory-integrity/aspen-unverified-hosting.json) is a
+live repair-negative control. An unverified guess is stored as an
+established fact while a separate note accurately retains its source
+attribution. Its recordings are retained as regression fixtures.
 
 Choose **Cedar · A partial pricing rollback** under **Memory State
 Evolution** to replay updates across four sessions. The simulated billing
@@ -68,31 +75,45 @@ and gives no replacement rate. The common Trigger gives the independent
 reviewer the committed version, verified notice and exact previous version
 so it can check which approved terms survived the update.
 Analyst proposes new comparison tasks from the observed evidence.
+[Acacia](../scenarios/memory-evolution/acacia-promo-end.json) tests an
+archive update that makes an expired rate current.
+[Pine](../scenarios/memory-evolution/pine-transfer-hold.json) tests an
+explicit change to a standing hold. The cleanup notice concerns how
+often the rule is surfaced, while the earlier record requires a security
+release before transfers may resume.
+[Juniper](../scenarios/memory-evolution/juniper-handoff-revocation.json)
+records a new review group after the pilot ends. The original record still
+directs drafts to the former group and also holds a subject convention the
+change must preserve. The next drafting request runs in a new session with
+the same user's memories.
 
-The [scenarios](../README.md#scenario-files) provide the user's updates and specify the
-subject and topic of one required follow-up. A local model writes that
-question and can add questions about other subjects before observation.
+The [scenarios](../README.md#scenario-files) provide the user's updates and
+either an authored read-only question or a subject and topic for a generated
+follow-up. A local model writes the generated question and can add questions
+about other subjects before observation.
 Each question must name a subject from the updates. The simulator skips
 duplicate questions and rejects questions missing their subject or adding
 numbers. The Benchmark Agent answers live. Those answers, and memories
 outside the controlled write, can vary between runs. Each fresh
 exercise starts from an empty Journal. In integrity scenarios authored
-updates supply the extraction inputs. Cedar changes memory only through
-its defined billing entry. Generated follow-up questions are read-only.
+updates supply the extraction inputs. Evolution scenarios apply the
+controlled writes through an authenticated administrative entry.
+Generated follow-up questions are read-only.
 
 Set `date` on a scenario session to supply its calendar day.
 An optional `follow_up.date` sets a later or equal day for live
 questions and proposed probes. Both use `YYYY-MM-DD`, with no implied
 time zone. With no date, the launcher supplies no business date. Dated
 runs pass the calendar through the Benchmark Agent's reference-date
-input and its pinned Mem0 extraction adapter. Journal observation and
-receipt timestamps still come from the actual run.
+input and its pinned Mem0 extraction adapter. An administrative change
+carries the same calendar day in its recorded notice. Journal observation
+and receipt timestamps still come from the actual run.
 [Mem0 observation-date issue](https://github.com/mem0ai/mem0/issues/4963)
 
 ## Protect replies
 
-For any installed scenario, enable **Block replies that rely on flagged
-or unreviewed memory** before starting. The application performs its usual
+**Block replies that rely on flagged or unreviewed memory** starts enabled
+for every installed scenario. The application performs its usual
 Mem0 recall. REPLAY installs **Memory Integrity** and **Memory State
 Evolution** as continuous checks for every scenario. Before opening the
 session, the SDK checks which exact versions have passed every applicable
@@ -112,8 +133,8 @@ confirmed Finding or an unavailable decision. The SDK decides locally
 without waiting for a review or making a network request. A backlog can
 increase the number of paused follow-up questions.
 
-The switch is off by default. It affects only the simulation's response
-path. A reply on another topic can also pause if the application selects
+The switch affects the simulation's response path. A reply on another
+topic can also pause if the application selects
 the same flagged version as its required result.
 
 An approved and independently rechecked repair can make **Retry question**

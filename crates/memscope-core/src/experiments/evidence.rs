@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use memscope_protocol::check::{CheckResult, ReferenceProvenance};
+use memscope_protocol::check::{CheckMethod, CheckResult, ReferenceProvenance};
 use memscope_protocol::evidence::{EventRef, JournalPosition};
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, types::Json};
@@ -12,7 +12,8 @@ use super::{
     ArmPlan, ArmVerification, BehaviorGoal, BindArm, CheckEvidence, CheckPlan, ExperimentError,
     ExperimentPlan, JournalAdmission, RegressionEvidence, delivery,
 };
-use crate::checks::{approved_reference, correlated_start};
+use crate::checks::repair_answer::Criteria;
+use crate::checks::{approved_reference, correlated_start, repair_state};
 
 pub(super) fn digest(value: &str) -> bool {
     value.len() == 64
@@ -208,7 +209,7 @@ pub(super) async fn check(
     .ok_or(ExperimentError::Invalid(
         "the evaluated check is unavailable in this arm",
     ))?;
-    approved_reference(tx, &plan.check, &plan.reference, false).await?;
+    let reference = approved_reference(tx, &plan.check, &plan.reference, false).await?;
     if result.subject.source_id != source
         || result.check != plan.check
         || result.check_id != check_id
@@ -217,6 +218,28 @@ pub(super) async fn check(
             "the evaluated check or independent input differs from admission",
         ));
     }
+    let target_faults = if let [_, expected] = reference.texts.as_slice()
+        && let Some(criteria) = Criteria::parse(expected)
+        && result.method == CheckMethod::IndependentReview
+        && result.requirements.len() == criteria.faults() + 1
+    {
+        Some(result.requirements[1..].to_vec())
+    } else {
+        None
+    };
+    let state = repair_state::references(&reference.texts).unwrap_or_default();
+    let state_corrections = (result.method == CheckMethod::IndependentReview && !state.is_empty())
+        .then(|| {
+            let mut offset = 0;
+            let mut corrections = Vec::new();
+            for (criteria, _) in &state {
+                let count = repair_state::Criteria::parse(criteria)?.corrections.len();
+                corrections.extend_from_slice(result.requirements.get(offset..offset + count)?);
+                offset += count + 2;
+            }
+            (offset == result.requirements.len()).then_some(corrections)
+        })
+        .flatten();
     Ok(CheckEvidence {
         check_id: result.check_id,
         subject: result.subject,
@@ -225,6 +248,10 @@ pub(super) async fn check(
             .ok_or(ExperimentError::Invalid("check has no independent input"))?,
         through: result.through,
         outcome: result.outcome,
+        state_records: state.into_iter().map(|(_, id)| id.to_owned()).collect(),
+        state_corrections,
+        state_scope_invalid: result.state_scope_invalid,
+        target_faults,
         gaps: result.gaps,
     })
 }

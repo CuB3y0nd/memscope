@@ -60,6 +60,7 @@ pub struct Investigation {
     history: ReadHistory,
     comparisons: Vec<PublishedResult>,
     comparisons_truncated: bool,
+    repair_experiment: Option<uuid::Uuid>,
     started: bool,
 }
 
@@ -173,7 +174,7 @@ impl Journal {
             .filter(|scope| scope.prepared)
             .ok_or(Error::NotFound)?;
         let (comparisons, comparisons_truncated) = self.published_results(&finding).await?;
-        let investigation = Investigation {
+        let mut investigation = Investigation {
             journal: self.clone(),
             finding,
             round,
@@ -182,10 +183,14 @@ impl Journal {
             history: ReadHistory::default(),
             comparisons,
             comparisons_truncated,
+            repair_experiment: None,
             started: false,
         };
         investigation.revision_feedback().await?;
-        investigation.repair_feedback().await?;
+        investigation.repair_experiment = investigation
+            .repair_feedback()
+            .await?
+            .map(|(experiment, _)| experiment);
         Ok(investigation)
     }
 

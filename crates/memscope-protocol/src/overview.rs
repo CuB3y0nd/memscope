@@ -9,7 +9,7 @@ use crate::finding::FindingInboxEntry;
 /// The actionable state now and daily check outcomes over a bounded window.
 #[derive(Debug, Serialize)]
 pub struct Overview {
-    /// Current public Findings without a verified repair on their latest comparison.
+    /// Current public Findings whose own record still needs a verified repair.
     pub open_findings: String,
     /// Open Findings linked to a verified submission of the exact memory version.
     pub used_findings: String,
@@ -127,6 +127,9 @@ pub struct ComparisonProgress {
     pub repair: Option<RepairState>,
     /// An authorized repair offer was declined.
     pub declined: bool,
+    /// The comparison repaired related memory while the Finding's record was outside the set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub related_only: bool,
 }
 
 /// Counts of recorded public check attempts settled on one calendar day.

@@ -221,6 +221,17 @@ def observe_receipts(
                     scope_lifecycle=revision["scope_lifecycle"],
                     position=revision["position"],
                 )
+                # Only one point can establish a user-scoped receipt for this
+                # position. Cross-session reads can share this user partition.
+                payload = (
+                    points[0].payload
+                    if len(points) == 1 and type(points[0]) is PointStruct
+                    else None
+                )
+                if type(payload) is dict and "agent_id" not in payload:
+                    user_scope = payload.get("user_id")
+                    if bounded_text(user_scope, MAX_NATIVE_ID_BYTES):
+                        receipt["user_scope"] = user_scope
         for point in points:
             if type(point) is not PointStruct:
                 call.record_gap()

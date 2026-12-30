@@ -15,6 +15,63 @@ See the [roadmap](roadmap.md) for release gates and the
 
 ## Verified local development
 
+The Aspen related-memory diagnostic used the captured Run 2 edited model
+request and the pinned local Qwen3.5-9B build. From the same model server,
+the original request again treated team notes as verified confirmation.
+Omitting only the June review note from the submitted memory block made
+the answer retain uncertainty about the actual location. The independent
+variable was that one context slot. Both requests finished normally. This
+pair reproduced the target assertion without reproducing the exact answer
+bytes. It measures influence on one request, not overall answer correctness
+or the effect of a native memory replacement. The run is retained locally
+as `aspen-related-memory-h586zuio` under `benchmarks/results`.
+[Diagnostic scope](benchmark-evaluation.md#distinguish-a-related-input-from-a-repair-target)
+
+The local grouped-repair qualification exercised a seeded comparison through
+Workbench approval, Core claim, reauthorization, native staged Mem0 writes
+and the Core commit receipt. The fresh Qdrant and SQLite readback contained
+both replacements and preserved the unrelated record. The native test used
+deterministic local embeddings. Separate PostgreSQL review fixtures accept a
+group and a related-only proposal, reject changes to the frozen workload,
+and withhold promotion after a related Finding is revoked. A separate
+fresh-Journal fixture verified both replacements and both tasks with
+deterministic answers. When the normal task omitted one repaired record,
+its result remained inconclusive even though its answer was correct.
+The seeded application evidence is retained under `benchmarks/results` as
+`native-group-worker-pass-2oL1AB`.
+[Related-memory repair](adr/0003-isolate-experiments-and-authorize-native-repair.md#related-memory-repair)
+
+The protected Aspen replay on 2026-12-29 used Codex Terra Medium for both
+roles and the pinned Benchmark Agent. The previous review flagged the
+write citing the team's notes as verified documentation. Reviewing the
+complete sentence preserved that attribution and passed the exact same
+stored wording in the new run. The approved check flagged the separate
+write that dropped explicit uncertainty, 23.4 seconds before the authored
+audit question. Both edited copies passed their stored-memory check and
+both arms passed the normal task. The edited affected replies still
+exhibited the target fault, so Core withheld Apply. The capture used
+0.812709 estimated Credits.
+[Aspen negative control recording](../web/tests/fixtures/recorded-preview/aspen.json)
+
+The protected Aspen run on 2026-12-30 stopped before comparing copies.
+The normal task's supporting citation included the disputed location claim,
+and the revision did not register a new proposal. The original export
+omitted the first task review's rejection. Running the recorded review,
+proposal and source through the same deterministic qualification recovered
+that rejection for regression tests.
+[Aspen task review fixture](../web/tests/fixtures/recorded-preview/aspen-task-review.json)
+
+An isolated matched screening control held ten write/source pairs, batch
+order, model and reasoning level fixed. The previous instructions flagged
+one of six faithful writes. The revised instructions passed all six.
+Both runs flagged all four seeded faults, including false approval,
+invented certificate inspection, lost uncertainty, and premature dispatch
+clearance. The final instructions also kept an unrelated arrival detail
+independent of the release constraint in the same extraction input. This
+small development sample measures the targeted behavior. Evidence is
+retained under `benchmarks/results/aspen-conservative-review-d3L3fZ` in
+`walkthrough-vgnejcfx`, `matched-before`, and `matched-final`.
+
 The [Maple and Kestrel replays](research/memory-debugging-results.md)
 confirmed two controlled write faults through the live subscription
 pipeline. The operator can select the reported reply before preparing an
@@ -114,6 +171,41 @@ with complete capture. Codex recorded 0.3621 estimated Credits across
 the full walkthrough. The first admitted patch passed this time, so this
 run did not exercise a model-generated second patch.
 [Probe design](research/repair-probe-design.md#what-the-comparison-can-establish)
+
+A December 28 Cypress walkthrough used the pinned local models and Terra
+Medium. It verified a one-record correction even though both affected
+answers passed. The independent check found the original record overbroad
+and confirmed that the edit restored the one-day, auditor-only exception.
+Both copies passed the normal task. A Workbench approval applied the edit
+to the stopped copy. The fresh recheck passed on the edited record and
+both answers. The result is a verified memory correction with the target
+fault absent from both affected answers. That run also recorded the
+original paused request and the local model's answer from Retry.
+[Current replay results](../web/demo/recordings/README.md)
+
+A repeat run selected shorter excerpts for the same Finding. Its state
+review required the rule amendment authority from a separate record and
+rejected the proposed edit.
+
+The scoped state review was exercised against three disposable restores of
+one Cypress intake snapshot. All three used the same recorded source date and
+the same native Mem0 update boundary. Each full Qdrant readback confirmed that
+only the affected record changed. The default Terra Medium reviewer used one
+blinded batch, with a measured estimate of 0.1167 Credits. Core accepted the
+edit restoring the auditor and June 11 limit without repeating the standing
+rule. It rejected an edit without that date and an edit claiming that any
+engineer could amend the standing rule. These cases verify stored wording.
+The separate paired walkthrough exercised Workbench approval, native
+commit, independent recheck and Retry. Both affected replies passed in that
+comparison, so it established a correction to the memory.
+
+In the follow-up replay with the narrower corrective excerpts, both affected
+replies correctly denied public-endpoint access on June 12. The original
+reply separately failed the overall check for its description of the earlier
+exception. Both normal replies passed. The comparison again qualified the
+stored correction, with the target fault absent on both copies. Workbench
+approval and fresh checks verified the applied change on the stopped copy.
+Retry then submitted the original paused question and recorded the new answer.
 
 ### Protected Replay turn
 

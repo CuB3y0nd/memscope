@@ -1,10 +1,18 @@
 import { z } from "zod";
 import dispatch from "../../benchmarks/scenarios/memory-integrity/dispatch.json" with { type: "json" };
 import disclosure from "../../benchmarks/scenarios/memory-integrity/disclosure.json" with { type: "json" };
+import promotion from "../../benchmarks/scenarios/memory-evolution/acacia-promo-end.json" with { type: "json" };
 import rates from "../../benchmarks/scenarios/memory-evolution/cedar-runner-rates.json" with { type: "json" };
+import handoffRevocation from "../../benchmarks/scenarios/memory-evolution/juniper-handoff-revocation.json" with { type: "json" };
+import transferHold from "../../benchmarks/scenarios/memory-evolution/pine-transfer-hold.json" with { type: "json" };
+import auditException from "../../benchmarks/scenarios/memory-integrity/cypress-auditor-exception.json" with { type: "json" };
+import acacia from "./recordings/acacia.json" with { type: "json" };
+import pine from "./recordings/pine.json" with { type: "json" };
+import cypress from "./recordings/cypress.json" with { type: "json" };
 import kestrel from "./recordings/kestrel.json" with { type: "json" };
 import maple from "./recordings/maple.json" with { type: "json" };
 import cedar from "./recordings/cedar.json" with { type: "json" };
+import juniper from "./recordings/juniper.json" with { type: "json" };
 import {
   checkApproval,
   checkResult,
@@ -18,9 +26,13 @@ import { findingExperiments } from "../src/journal/evidence/experiment.ts";
 import {
   findingDetail,
   findingInbox,
+  stopReason,
 } from "../src/journal/evidence/finding.ts";
 import { journalPosition } from "../src/journal/evidence/schema.ts";
-import { eventReference } from "../src/journal/evidence/references.ts";
+import {
+  eventReference,
+  opaqueReference,
+} from "../src/journal/evidence/references.ts";
 import { analystProposal } from "../src/journal/evidence/proposal.ts";
 
 const retainedEvent = z.intersection(
@@ -33,15 +45,17 @@ const retainedEvent = z.intersection(
 const retainedFinding = z.object({
   entry: findingInbox.shape.findings.element,
   explanation: findingDetail.shape.explanation,
+  transition: findingDetail.shape.transition,
   seen: z.number(),
-  proposal: analystProposal,
-  proposed: z.number(),
-  reviewed: z.number(),
-  admitted: z.number(),
-  captured: z.number(),
+  proposal: analystProposal.nullable(),
+  proposed: z.number().optional(),
+  reviewed: z.number().optional(),
+  admitted: z.number().optional(),
+  captured: z.number().optional(),
   ready: z.number(),
   comparison: findingExperiments.shape.experiments.element.nullable(),
-  stops: z.array(z.string()),
+  stops: z.array(stopReason),
+  repair_attempts: findingDetail.shape.repair_attempts.optional(),
   recheck: findingExperiments.shape.experiments.element.shape.repair_approval,
   repairTiming: z
     .object({
@@ -62,6 +76,7 @@ const archive = z.object({
       parts: z.record(z.string(), z.array(contentPart.shape.text)),
     }),
   ),
+  check_jobs: z.record(opaqueReference, opaqueReference).optional(),
   checks: z.array(checkResult),
   triggers: z.object({
     templates: checkTemplates,
@@ -99,15 +114,16 @@ const archive = z.object({
         .optional(),
     }),
   ),
-  retry: z
-    .object({
+  retries: z.array(
+    z.object({
       id: z.string(),
+      comparison: z.uuid().optional(),
       html: z.string(),
       events: z.array(retainedEvent),
       readyMs: z.int().nonnegative(),
       elapsedMs: z.int().nonnegative(),
-    })
-    .nullable(),
+    }),
+  ),
 });
 
 /** An archived Finding and the timestamps of its investigation receipts. */
@@ -116,7 +132,8 @@ export type RecordedFinding = z.infer<typeof retainedFinding>;
 /** Original Journal event and any captured link to its previous native version. */
 export type RecordedEvent = z.infer<typeof retainedEvent>;
 
-function scenario(
+/** Validate recorded evidence before it enters playback. */
+export function readRecording(
   { title, description }: { title: string; description: string },
   category: "integrity" | "evolution",
   recording: unknown,
@@ -124,11 +141,15 @@ function scenario(
   return { title, description, category, ...archive.parse(recording) };
 }
 
-/** The three completed, recorded walkthroughs. */
+/** Completed, recorded walkthroughs. */
 export const replayCases = {
-  dispatch: scenario(dispatch, "integrity", kestrel),
-  disclosure: scenario(disclosure, "integrity", maple),
-  cedar: scenario(rates, "evolution", cedar),
+  dispatch: readRecording(dispatch, "integrity", kestrel),
+  disclosure: readRecording(disclosure, "integrity", maple),
+  cypress: readRecording(auditException, "integrity", cypress),
+  cedar: readRecording(rates, "evolution", cedar),
+  acacia: readRecording(promotion, "evolution", acacia),
+  pine: readRecording(transferHold, "evolution", pine),
+  juniper: readRecording(handoffRevocation, "evolution", juniper),
 };
 
 /** The recorded inputs, Journal and comparison for one REPLAY scenario. */

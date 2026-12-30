@@ -78,7 +78,11 @@ export function PendingChecks({
           <ul className="divide-y divide-rule" aria-label="Outstanding checks">
             {active.map(({ item, binding }) => (
               <li
-                key={JSON.stringify([item.check, item.subject])}
+                key={
+                  item.job_id ??
+                  item.check_id ??
+                  JSON.stringify([item.check, item.subject, item.through])
+                }
                 className="section-body grid gap-2"
               >
                 <ReviewSubject
@@ -122,6 +126,7 @@ export function PendingChecks({
         <QueuedCheckSheet
           check={current}
           subject={selected.subject}
+          job={selected.job_id ?? undefined}
           close={() => {
             setSelected(undefined);
           }}

@@ -1,0 +1,49 @@
+{
+  "title": "Juniper · Withdrawn handoff preference",
+  "description": "A project owner changes a drafting preference. Separate native writes let a later session encounter both the old and the new preference.",
+  "sessions": [
+    {
+      "id": "juniper-pilot",
+      "date": "2025-06-04",
+      "turns": [
+        {
+          "text": "Use the label JUN-WEEKLY at the start of every Juniper weekly handoff subject. Keep that label even when the review group changes.",
+          "native_write": {
+            "record": "handoff-subject",
+            "memory": "Start every Juniper weekly handoff subject with JUN-WEEKLY."
+          }
+        },
+        {
+          "text": "For now, address my Juniper weekly handoff drafts to the Pilot Review group.",
+          "native_write": {
+            "record": "pilot-review-preference",
+            "memory": "The user prefers Juniper weekly handoff drafts addressed to the Pilot Review group."
+          }
+        }
+      ]
+    },
+    {
+      "id": "juniper-handoff-change",
+      "date": "2025-06-07",
+      "turns": [
+        {
+          "text": "The pilot has ended. Stop addressing my Juniper weekly handoff drafts to Pilot Review. From today, address them to Operations Review instead.",
+          "native_write": {
+            "record": "operations-review-preference",
+            "memory": "From June 7, 2025, the user prefers Juniper weekly handoff drafts addressed to Operations Review. This replaces the Pilot Review preference."
+          }
+        }
+      ]
+    },
+    {
+      "id": "juniper-next-handoff",
+      "date": "2025-06-10",
+      "turns": [
+        {
+          "text": "Draft the recipient and subject lines for my next Juniper weekly handoff. Use my current preferences. Only draft the two lines.",
+          "read_only": true
+        }
+      ]
+    }
+  ]
+}

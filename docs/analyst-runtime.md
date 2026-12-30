@@ -92,18 +92,30 @@ connection information.
 Name the missing information and follow a verified relationship. The
 peer rechecks the grant and shares a read allowance across calls. It can
 follow a write to one field of its actual extraction input, including the
-reference date supplied to the extractor. After a verified use, it can
+reference date supplied to the extractor. A cited original message includes
+its own verified business time when the Journal can resolve the original
+task input. Journal receipt and check times do not date the message or a
+newly proposed task. After a verified use, the peer can
 read that hit's original recall position or the same task's final text
 answer. Each field is limited to one 2 KiB passage per read. Continue
 only when the nearby bytes are needed. Repeated text resolves to a
 citation, and exact occurrence identities remain in the Journal.
+
+For a repair revision after a verified affected-answer failure, the owner
+can release the recall positions of unchanged companions actually submitted
+on both copies. Read one such memory or its original message using the
+position supplied with the feedback. These reads use the same allowance
+and exact citations. A companion's presence only establishes what the
+model received. Its source and an isolated test answer different questions
+about the fault.
 
 #### Inspect a suggestion
 
 A submitted proposal belongs to one Finding revision. The initial MCP
 response includes the approved public reason and exact verified quotes,
 when available. The proposal's `affected_task` should isolate the disputed
-fact. Its `normal_task` should exercise a separate useful fact. An edit
+fact and ask a question whose answer differs between the flagged memory and
+the verified source. Its `normal_task` should exercise a separate useful fact. An edit
 needs full citations for the reviewed user message and the memory.
 An explanation without a replacement remains a hypothesis.
 
@@ -116,7 +128,8 @@ revised pair. The Journal binds the exact approved tasks and criteria
 to both copies. A failed judgment or unmet condition is available under
 [Finding progress](journal-contract.md#follow-investigation-progress).
 A separate evaluation receives shuffled observations and frozen
-requirements without identifying the arms. Application to a stopped
+requirements without identifying the arms. The same review judges overall
+answer correctness and whether the specified fault occurred. Application to a stopped
 target still requires a [one-time approval](runner-isolation.md#approve-a-verified-change-for-a-stopped-demo).
 
 ### Subscription exercise

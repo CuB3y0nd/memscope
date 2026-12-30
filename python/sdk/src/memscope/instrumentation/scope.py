@@ -11,7 +11,7 @@ from types import AsyncGeneratorType, GeneratorType, TracebackType
 from typing import cast, overload
 
 from memscope.capture.evidence.authentication import TaskAuthentication
-from memscope.capture.evidence.fields import bounded_text
+from memscope.capture.evidence.fields import bounded_text, task_input_name
 from memscope.capture.evidence.time import BusinessTime
 from memscope.capture.evidence.types import OperationStatus
 from memscope.capture.task import SubmittedMemory, TaskEvidence, TaskOutcome
@@ -31,6 +31,7 @@ class TaskScope:
     _recalls: list[RecallEvidence] = field(default_factory=list)
     _context_events: list[str] = field(default_factory=list)
     _active: bool = True
+    _start_event: str | None = None
 
     @property
     def run_id(self) -> str | None:
@@ -46,6 +47,27 @@ class TaskScope:
     def context_events(self) -> tuple[str, ...]:
         """Return bounded queued context identities for a local run report."""
         return tuple(self._context_events)
+
+    def memory_source_name(self, input_at: str) -> str | None:
+        """Return an opaque native message name for an application-owned user turn.
+
+        Set it when Mem0's optional name is otherwise unused. The adapter
+        observes the name on native history reads and the Journal verifies
+        that the exact text is present at the original task input pointer.
+        """
+        evidence = self._evidence
+        if (
+            not self._active
+            or self._start_event is None
+            or evidence is None
+            or not evidence.source.capture_input
+            or not bounded_text(input_at, 256)
+            or not input_at.startswith("/")
+        ):
+            return None
+        return task_input_name(
+            evidence.source.source.id, self._start_event, input_at
+        )
 
     def recall_event(self, result: object) -> str | None:
         """Return the queued recall identity for this result object alone."""
@@ -383,7 +405,7 @@ class _Boundary:
         evidence = scope._evidence
         if evidence is not None:
             try:
-                evidence.start(
+                scope._start_event = evidence.start(
                     self._fields.input,
                     self._fields.principal
                     if type(self._fields.principal) is TaskAuthentication

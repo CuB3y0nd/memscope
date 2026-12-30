@@ -3,7 +3,13 @@ import { results } from "./checks";
 import { repairStages } from "./repair-state";
 
 /** Show the recorded repair state and the checks run after the actual write. */
-export function RepairApplication({ approval }: { approval: RepairApproval }) {
+export function RepairApplication({
+  approval,
+  changeCount = 1,
+}: {
+  approval: RepairApproval;
+  changeCount?: number;
+}) {
   const stage = repairStages[approval.state];
   const expiry = new Date(Number(approval.expires_at) * 1000);
   const recheck = approval.recheck;
@@ -39,7 +45,10 @@ export function RepairApplication({ approval }: { approval: RepairApproval }) {
           <dl>
             {(
               [
-                ["Stored memory", recheck.state],
+                [
+                  changeCount > 1 ? "Stored memories" : "Stored memory",
+                  recheck.state,
+                ],
                 ["Affected task", recheck.behavior],
                 ["Normal task", recheck.regression],
               ] as const
@@ -52,6 +61,12 @@ export function RepairApplication({ approval }: { approval: RepairApproval }) {
               </div>
             ))}
           </dl>
+          {recheck.state_scope_invalid && (
+            <p className="text-warn">
+              The fresh memory review did not cite evidence within its approved
+              scope.
+            </p>
+          )}
           {!recheck.capture_complete && (
             <p className="text-warn">
               Some evidence is missing from the recheck.

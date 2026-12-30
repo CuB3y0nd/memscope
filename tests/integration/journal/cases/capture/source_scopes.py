@@ -22,8 +22,10 @@ def distinct_revisions() -> None:
     write, recall = json.loads(FIXTURE.read_text())["events"]
     write["event_id"] = str(uuid.uuid4())
     write["payload"]["native_id"] = "revision-boundary"
-    receipt = write["payload"]["native_write"]
-    receipt["position"] = "18446744073709551615"
+    position = "18446744073709551615"
+    write["payload"]["native_write"]["position"] = position
+    receipt = recall["payload"]["hits"][0]["native_revision"]
+    receipt["position"] = position
     hit = {
         "native_id": write["payload"]["native_id"],
         "text": write["payload"]["text"],

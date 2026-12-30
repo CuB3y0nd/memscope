@@ -51,23 +51,26 @@ CREATE TABLE reserved_work (
     purpose text NOT NULL,
     identity text NOT NULL,
     round smallint CHECK (round = 1 OR (round = 2 AND purpose IN ('investigation', 'probe_review', 'verification'))
-        OR (round = 3 AND purpose = 'investigation')),
+        OR (round = 3 AND purpose IN ('investigation', 'probe_review'))),
     attempt_id uuid NOT NULL REFERENCES work_receipts,
     PRIMARY KEY (purpose, identity, round)
 );
 
 -- Only the owner can attest an independent task review. Keep the criteria
--- private and bind any subsequent experiment to their exact digest.
+-- private. The exact tested state set can vary on a repair revision, while
+-- the independently reviewed anchor and both behavior criteria stay frozen.
 CREATE TABLE finding_task_reviews (
     finding_revision bigint,
     round smallint,
     attempt_id uuid NOT NULL UNIQUE REFERENCES work_receipts,
-    criteria_digest bytea,
+    criteria_digest bytea CHECK (octet_length(criteria_digest) = 32),
+    fixed_criteria_digest bytea CHECK (octet_length(fixed_criteria_digest) = 32),
     rejected jsonb,
     feedback text,
     PRIMARY KEY (finding_revision, round),
     FOREIGN KEY (finding_revision, round) REFERENCES finding_proposals ON DELETE CASCADE,
     CHECK ((criteria_digest IS NOT NULL) <> (rejected IS NOT NULL)),
+    CHECK ((fixed_criteria_digest IS NOT NULL) = (criteria_digest IS NOT NULL)),
     CHECK (feedback IS NULL OR (rejected IS NOT NULL AND octet_length(feedback) BETWEEN 1 AND 512))
 );
 
@@ -86,6 +89,7 @@ CREATE TABLE finding_experiment_attempts (
     frozen bytea NOT NULL CHECK (octet_length(frozen) = 32),
     stops jsonb,
     evidence jsonb,
+    state_gap jsonb,
     repair_feedback jsonb,
     verified_arms jsonb,
     revisable boolean NOT NULL DEFAULT false,
@@ -100,7 +104,8 @@ FOR EACH ROW EXECUTE FUNCTION notify_finding_change();
 
 -- Receipt identity, not a job name or text match, determines the visible stage.
 CREATE VIEW finding_turns AS
-SELECT w.identity, w.purpose, w.round, r.dispatched_at, r.receipt ->> 'outcome' AS outcome
+SELECT w.identity, w.purpose, w.round, r.dispatched_at, r.receipt ->> 'outcome' AS outcome,
+       r.receipt -> 'abstention' AS abstention
 FROM reserved_work w JOIN work_receipts r USING (attempt_id)
 WHERE w.purpose IN ('investigation', 'probe_review', 'verification');
 
@@ -134,10 +139,10 @@ CREATE INDEX check_attempts_latest
     ON check_attempts (registration_id, created_at DESC, attempt_id DESC);
 CREATE VIEW public_check_work AS
 SELECT b.approval_id, b.revision, r.source_id, r.event_id, latest.attempt_id,
-       latest.through, latest.created_at, latest.result IS NULL AS pending
+       latest.through, latest.created_at, latest.result IS NULL AS pending, latest.job_id
 FROM check_registrations r JOIN check_bindings b USING (approval_id)
 CROSS JOIN LATERAL (
-    SELECT a.attempt_id, a.through, a.created_at, a.result
+    SELECT a.attempt_id, a.through, a.created_at, a.result, a.job_id
     FROM check_attempts a
     WHERE a.registration_id = r.registration_id
     ORDER BY a.created_at DESC, a.attempt_id DESC LIMIT 1

@@ -1,4 +1,4 @@
-"""Reopen one owner-only Mem0 target under native exclusion for a verified edit."""
+"""Promote a verified native change set on one stopped owner-only demo."""
 
 import argparse
 import json
@@ -17,7 +17,8 @@ from memscope import MemScope
 from memscope_runner.docker import IMAGE_ID, docker
 from memscope_runner.fields import record, text
 from memscope_runner.repair import (
-    ApprovedReplacement,
+    ApprovedEdit,
+    ApprovedRepair,
     RepairOwner,
     stopped_target,
 )
@@ -26,14 +27,21 @@ from memscope_runner.worker import save_private
 from qdrant_client import QdrantClient
 
 from benchmarks.repair.comparison.enrollment import Arm, Enrollment
-from benchmarks.repair.comparison.evidence import confirmed_replacement
+from benchmarks.repair.comparison.evidence import confirmed_replacements
 from benchmarks.repair.comparison.execution import AppliedTarget
 from benchmarks.repair.comparison.plan import (
     checkpoint,
     frozen_comparison,
     write_recovery_inputs,
 )
+from benchmarks.repair.staging import (
+    promotion_state,
+    qualify_target_promotion,
+    staged_target_state,
+)
 from benchmarks.repair.usage import record_usage
+from benchmarks.repair.workload import qualifies_repair
+from benchmarks.runner.deployment import MODEL_PORT
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.comparison import Comparison
 from benchmarks.runner.mem0.paired import PairedSnapshot
@@ -45,10 +53,9 @@ from benchmarks.runner.mem0.qdrant import (
     write_native_auth,
 )
 from benchmarks.runner.mem0.replacement import (
-    PartialReplacement,
     points_digest,
     read_points,
-    replace_content,
+    replace_on_copy,
 )
 
 
@@ -90,7 +97,7 @@ def _stores(
 
 def _precondition(
     plan: dict[str, object], target_id: UUID, image: str
-) -> tuple[ApprovedReplacement, Comparison]:
+) -> tuple[ApprovedRepair, Comparison]:
     """Resolve the exact owner-frozen comparison, including the physical cut."""
     frozen, comparison = frozen_comparison(Path(text(plan["comparison_file"])))
     inventory = record(frozen["inventory"])
@@ -100,16 +107,16 @@ def _precondition(
         or inventory["workload_sha256"] != plan["workload_sha256"]
     ):
         raise ValueError("The approved workload and baseline differ")
-    replacement = comparison.replacement
-    return ApprovedReplacement(
+    return ApprovedRepair(
         target_id,
         artifact.sha256,
         comparison.digest,
         image,
         COLLECTION,
-        replacement.native_id,
-        replacement.previous,
-        replacement.content,
+        tuple(
+            ApprovedEdit(edit.native_id, edit.previous, edit.content)
+            for edit in comparison.replacements
+        ),
         text(inventory["points_sha256"]),
     ), comparison
 
@@ -144,6 +151,7 @@ def prepare_target(
     scope = _history(artifact)
     directory.mkdir(mode=0o700)
     with stopped_target(directory) as instance:
+        qualify_target_promotion(directory)
         state = directory / "state"
         native = state / "native"
         native.mkdir(parents=True, mode=0o700)
@@ -162,6 +170,7 @@ def prepare_target(
             "label": label,
             "native_scope": COLLECTION,
             "baseline_sha256": artifact.sha256,
+            "staged": True,
         }
         save_private(directory / "registration.json", target)
         save_private(
@@ -194,23 +203,27 @@ def apply_target(
 ) -> None:
     """Consume one independently authorized permit and retain every outcome.
 
-    A stopped/private deployment, matching physical state and a current
-    approval are required before any update. An ambiguous write can never
-    trigger an automatic retry. This method grants no approval itself.
+    Stage the exact set on a private copy under the stopped-target lease.
+    Verify all native effects and capture before promoting both stores at
+    once. Distinguish an isolated staging rejection from uncertain
+    promotion, and persist the receipt without retrying either operation.
     """
     with stopped_target(directory) as instance:
         stopped = _load(directory / "stopped.json")
         target = UUID(text(stopped["target_id"]))
         change, comparison = _precondition(plan, target, image)
-        state = directory / "state"
         scope = _history(comparison.baseline)
+        expected = text(stopped["native_sha256"])
         if (
             stopped["instance"] != instance
             or stopped["image_sha256"] != image
             or stopped["comparison_sha256"] != change.comparison_sha256
-            or sha256(cold_manifest(state, byte_limit=COPY_BUDGET)).hexdigest()
-            != stopped["native_sha256"]
+            or sha256(
+                cold_manifest(directory / "state", byte_limit=COPY_BUDGET)
+            ).hexdigest()
+            != expected
             or (directory / "receipt.json").exists()
+            or (directory / "promotion").exists()
         ):
             raise ValueError(
                 "The stopped target no longer matches its registration"
@@ -229,52 +242,62 @@ def apply_target(
             "commit": "rejected",
             "before_points_sha256": None,
             "after_points_sha256": None,
-            "mutation_event": None,
+            "mutation_events": [],
         }
         try:
-            with _stores(state, port) as store:
-                capture = MemScope(
-                    url=journal.origin, token=journal.capture["sdk"]["token"]
-                )
-                try:
-                    backend = journal.capture["backend"]["id"]
-                    if (
-                        not capture.wait_until_ready(3)
-                        or capture.instrument(store) is not store
-                        or capture.source_of(store) != backend
-                    ):
-                        raise ValueError(
-                            "The target has no qualified mutation capture"
-                        )
-                    before = read_points(store, scope, with_vectors=True)
-                    digest = points_digest(before)
-                    receipt["before_points_sha256"] = digest
-
-                    def authorize_update() -> None:
-                        change.require_match(grant, digest)
-                        receipt["commit"] = "unknown"
-
+            with staged_target_state(
+                directory, expected_manifest_sha256=expected
+            ) as stage:
+                with _stores(stage.path, port) as store:
+                    capture = MemScope(
+                        url=journal.origin,
+                        token=journal.capture["sdk"]["token"],
+                    )
                     try:
-                        after = replace_content(
-                            store,
-                            scope,
-                            before,
-                            comparison.replacement,
-                            before_update=authorize_update,
+                        backend = journal.capture["backend"]["id"]
+                        if (
+                            not capture.wait_until_ready(3)
+                            or capture.instrument(store) is not store
+                            or capture.source_of(store) != backend
+                        ):
+                            raise ValueError(
+                                "The target has no qualified mutation capture"
+                            )
+                        before = read_points(store, scope, with_vectors=True)
+                        before_digest = points_digest(before)
+                        receipt["before_points_sha256"] = before_digest
+                        change.require_match(grant, before_digest)
+                        after_digest = points_digest(
+                            replace_on_copy(
+                                store, scope, before, comparison.replacements
+                            )
                         )
-                    except PartialReplacement as partial:
-                        receipt["commit"] = "partial"
-                        receipt["after_points_sha256"] = partial.points_sha256
-                        raise
-                    receipt["after_points_sha256"] = points_digest(after)
-                finally:
-                    completed = capture.finish()
-            receipt["mutation_event"] = confirmed_replacement(
-                journal, completed, comparison, directory / "mutation.json"
-            )
-            with (directory / "committed-manifest.json").open("xb") as manifest:
-                manifest.write(cold_manifest(state, byte_limit=COPY_BUDGET))
+                    finally:
+                        completed = capture.finish()
+                events = confirmed_replacements(
+                    journal, completed, comparison, directory / "mutation.json"
+                )
+
+                def authorize_promotion() -> None:
+                    allowed = owner.call(
+                        "authorize_promotion",
+                        data={"application_id": receipt["application_id"]},
+                    )
+                    if allowed["state"] != "applying":
+                        raise ValueError(
+                            "The owner did not authorize native promotion"
+                        )
+                    change.require_match(grant, before_digest)
+                    receipt["commit"] = "unknown"
+
+                manifest = stage.promote(before_promote=authorize_promotion)
+            with (directory / "committed-manifest.json").open("xb") as output:
+                output.write(manifest)
+                output.flush()
+                os.fsync(output.fileno())
             comparison.baseline.verified_manifest()
+            receipt["mutation_events"] = events
+            receipt["after_points_sha256"] = after_digest
             receipt["commit"] = "committed"
         finally:
             original = sys.exception()
@@ -308,7 +331,10 @@ def recheck_target(
         if _load(directory / "stopped.json")["instance"] != instance:
             raise ValueError("The applied target deployment has changed")
         receipt = _load(directory / "receipt.json")
-        if receipt["commit"] != "committed":
+        if (
+            receipt["commit"] != "committed"
+            or promotion_state(directory) != "promoted"
+        ):
             raise ValueError("A fresh check requires a verified native commit")
         target = AppliedTarget(
             directory / "state",
@@ -368,7 +394,7 @@ def main() -> None:
     parser.add_argument("comparison", type=Path)
     parser.add_argument("target", type=Path)
     parser.add_argument("--label")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--port", type=int, default=MODEL_PORT)
     args = parser.parse_args()
     if not args.target.is_absolute() or not 0 < args.port <= 65535:
         parser.error("Use an absolute target directory and valid loopback port")
@@ -383,13 +409,13 @@ def main() -> None:
         report["plan_sha256"] != digest
         or sha256(Path(text(plan["comparison_file"])).read_bytes()).hexdigest()
         != admitted["comparison_sha256"]
-        or verification["outcome"] != "passed"
-        or publication["outcome"] != "passed"
+        or not qualifies_repair(verification["outcome"])
+        or publication["outcome"] != verification["outcome"]
         or not publication.get("recovery")
         or record(publication["reference"])["id"] != admitted["id"]
     ):
         parser.error(
-            "Use the exact plan and verified published native recovery"
+            "Use the exact plan and verified published memory correction"
         )
     image = text(admitted["image_sha256"])
     if (

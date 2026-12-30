@@ -276,6 +276,12 @@ all supplied premises, including attribution, time, and uncertainty. For
 `satisfies`, apply the approved criterion to the actual answer or collection
 and the independent evidence. Preserve each occurrence even when texts match.
 
+A repair comparison can supply `repair_state` requests for the exact edited
+record. A correction covers the cited discrepancy and its material qualifiers.
+Preservation covers useful, supported facts already in that record. Consistency
+compares claims the record actually makes with verified related source text.
+Related text alone does not make a new detail mandatory.
+
 Prepare `decision.json` with the exact `request_sha256` from `pending.json`
 and one entry in `decisions` per request, in order. For example, the train
 case with one unsupported claim could use the following decision. Replace
@@ -299,6 +305,16 @@ nonempty evidence needs at least one unique, zero-based position from the
 premises or actual output. A nonempty scalar has position 0. Use an empty
 witness array for false, unresolved, or empty actual evidence. Give an
 independent `basis` of up to 1,024 UTF-8 bytes for every decision.
+
+When a scoped state decision is false, include `state_failure.source_quote`
+from that request's `sources`. Include `observed_quote` from the actual memory
+for a conflicting assertion. A correction or preservation omission can leave
+it null. A preservation failure also needs `original_quote` from a
+source-backed fact in the prior record. The approved retained fact remains
+eligible when a published highlight covers the whole record. Other roles
+leave `original_quote` null. Core retains an unresolved evidence gap for an
+uncited or out-of-scope rejection even when another obligation fails. The
+citation stays private.
 
 For a violated public write check, you can include a top-level `publication`
 with a shareable `reason`, optional `write_excerpt`, and `source_excerpts`.

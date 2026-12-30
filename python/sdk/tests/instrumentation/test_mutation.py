@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from httpx2 import Request, Response
-from memscope import MemScope
+from memscope import BusinessTime, MemScope
 from memscope.capture.collector import Collector
 from memscope.configuration import RevisionScope
 from memscope.instrumentation.instances import Placement
@@ -86,6 +86,78 @@ def test_ambiguous_upsert_cannot_prove_creation(
     assert created["position"] == "3" and created["update"] is False
 
 
+def test_native_user_scope_requires_a_qualified_single_record_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read the persisted user across runs without extending it to a batch."""
+    batches: list[bytes] = []
+    receipts = iter(range(1, 6))
+
+    def delivery(batch: bytes) -> bool:
+        batches.append(batch)
+        return True
+
+    def native(*_: object, **_options: object) -> UpdateResult:
+        return UpdateResult(
+            status=UpdateStatus.COMPLETED, operation_id=next(receipts)
+        )
+
+    collector = Collector(delivery)
+    scope = RevisionScope("memory", str(uuid4()))
+    calls: ContextVar[MemoryCall | None] = ContextVar(
+        "native_call", default=None
+    )
+    point = PointStruct(
+        id=1,
+        vector=[0.5],
+        payload={"data": "A claim", "user_id": "person", "run_id": "first"},
+    )
+    try:
+        with closing(QdrantClient(":memory:")) as client:
+            monkeypatch.setattr(client, "upsert", native)
+            observe_receipts(
+                client,
+                Placement(object(), "memory"),
+                "memory",
+                calls,
+                remote=True,
+            )
+            assert point.payload is not None
+            with calls.set(
+                MemoryCall(
+                    str(uuid4()), None, None, collector, scope, action="add"
+                )
+            ):
+                client.upsert("memory", [point])
+                client.upsert(
+                    "memory", [point, point.model_copy(update={"id": 2})]
+                )
+                for fields in (
+                    {**point.payload, "run_id": "second"},
+                    {**point.payload, "agent_id": None},
+                    {**point.payload, "user_id": "é" * 65},
+                ):
+                    client.upsert(
+                        "memory", [point.model_copy(update={"payload": fields})]
+                    )
+    finally:
+        collector.finish()
+    writes = [
+        event["payload"]["native_write"]
+        for batch in batches
+        for event in json.loads(batch)["events"]
+        if event["payload"]["kind"] == "mutation"
+    ]
+    assert [write.get("user_scope") for write in writes] == [
+        "person",
+        None,
+        None,
+        "person",
+        None,
+        None,
+    ]
+
+
 def test_write_source_is_the_extraction_that_produced_it(
     recorded: tuple[MemScope, list[dict[str, object]]],
     native_memory: "Memory",
@@ -131,6 +203,66 @@ def test_write_source_is_the_extraction_that_produced_it(
     assert len(writes) == 2
     assert writes[0]["extraction_event_id"] == extraction["event_id"]
     assert "extraction_event_id" not in writes[1]
+
+
+def test_native_history_keeps_the_exact_task_reference(
+    recorded: tuple[MemScope, list[dict[str, object]]],
+    native_memory: "Memory",
+) -> None:
+    """Distinguish two equal user messages without exposing their names to the model."""
+    sdk, events = recorded
+    body = "The pass is only valid today."
+    requests: list[str] = []
+
+    def respond(request: Request) -> Response:
+        requests.append(request.content.decode())
+        return Response(
+            200,
+            json=model_reply({"role": "assistant", "content": '{"memory":[]}'}),
+        )
+
+    with openai_client("http://127.0.0.1:1/v1", respond) as client:
+        native_memory.llm.client = client
+        sdk.instrument(native_memory)
+        for date in ("2025-06-11", "2025-06-12"):
+            with sdk.task(
+                input={"question": body, "date": date},
+                session_id="permits",
+                business_time=BusinessTime.from_task_input(date="/date"),
+            ) as task:
+                name = task.memory_source_name("/question")
+                assert name
+                native_memory.add(
+                    [{"role": "user", "content": body, "name": name}],
+                    user_id="test-user",
+                    run_id="permits",
+                )
+        native_memory.add(
+            "Store this notice.", user_id="test-user", run_id="permits"
+        )
+        sdk.finish()
+
+    starts = [
+        event["event_id"]
+        for event in events
+        if isinstance(event["payload"], dict)
+        and event["payload"]["kind"] == "task_started"
+    ]
+    extractions = [
+        event["payload"]["inputs"]
+        for event in events
+        if isinstance(event["payload"], dict)
+        and event["payload"].get("name") == "extract"
+    ]
+    assert len(requests) == len(extractions) == 3
+    assert all("memscope:" not in request for request in requests)
+    assert [
+        origin["event_id"]
+        for origin in extractions[-1]["recent_message_sources"]
+    ] == starts
+    assert extractions[-1]["recent_message_sources"][1]["start"] == len(
+        f"user: {body}\nuser: ".encode()
+    )
 
 
 def test_shared_provider_does_not_publish_native_extraction_as_model_context(

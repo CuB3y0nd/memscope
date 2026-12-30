@@ -23,7 +23,7 @@ from qdrant_client import QdrantClient
 
 from benchmarks.inputs import read_conversation
 from benchmarks.repair.comparison.evidence import (
-    confirmed_replacement,
+    confirmed_replacements,
     register_original,
 )
 from benchmarks.repair.comparison.plan import frozen_comparison
@@ -361,7 +361,7 @@ def _treatment(
             )
     finally:
         completion = sdk.finish()
-    mutation = confirmed_replacement(
+    mutations = confirmed_replacements(
         journal, completion, comparison, output / "journal.json"
     )
     comparison.baseline.verified_manifest()
@@ -369,7 +369,7 @@ def _treatment(
         output / "prepared.json",
         {
             **receipt,
-            "mutation_event": mutation["event_id"],
+            "mutation_events": mutations,
             "journal_sha256": sha256(
                 (output / "journal.json").read_bytes()
             ).hexdigest(),

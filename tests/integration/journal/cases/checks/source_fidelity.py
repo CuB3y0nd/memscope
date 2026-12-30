@@ -8,16 +8,20 @@ from fixtures.content import attachment
 from fixtures.selected_checks import approval_settings, check
 from fixtures.subjects import identity, read_result, run_body
 from transport.http import (
+    EXECUTION_SOURCE,
+    EXECUTION_TOKEN,
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
     SOURCE_ID,
     WireObject,
     request,
+    submit,
 )
 from transport.investigation import investigation
 
 from cases.analyst.investigation import inspect_write
+from cases.tasks.business_time import task_start
 from cases.workbench.usage import verify_dispatch, verify_usage
 
 CLAIM = "The user booked a train ticket and received a seat assignment."
@@ -28,6 +32,9 @@ DENIAL = "I have not booked anything. I asked for a window seat."
 def record_extraction(
     messages: list[dict[str, str]] | None = None,
     memories: tuple[str, str] = (CLAIM, SIBLING),
+    *,
+    recent_user_text: str = "I like trains.",
+    recent_source: WireObject | None = None,
 ) -> tuple[WireObject, WireObject, WireObject, WireObject, WireObject]:
     """Submit a deterministic provider request fixture, withholding the final packet."""
     prompts = import_module("mem0.configs.prompts")
@@ -41,7 +48,7 @@ def record_extraction(
     conversation = import_module("mem0.memory.utils").parse_messages(messages)
     prompt = prompts.generate_additive_extraction_prompt(
         summary="The user is planning a trip.",
-        last_k_messages=[{"role": "user", "content": "I like trains."}],
+        last_k_messages=[{"role": "user", "content": recent_user_text}],
         recently_extracted_memories=[],
         existing_memories=[],
         new_messages=conversation,
@@ -72,11 +79,15 @@ def record_extraction(
         "new_messages": {"status": "available", "text": conversation},
         "recent_messages": {
             "status": "available",
-            "text": "user: I like trains.",
+            "text": f"user: {recent_user_text}\n",
         },
         "existing_memories": {"status": "available", "text": "[]"},
         "request": {"status": "not_captured"},
     }
+    if recent_source is not None:
+        operation["payload"]["inputs"]["recent_message_sources"] = [
+            recent_source
+        ]
     operation["payload"]["output"]["text"] = json.dumps(
         {
             "memory": [
@@ -619,6 +630,16 @@ def verify_authority_attribution() -> None:
     authority = "The facilities team has not approved the layout."
     promoted = "The facilities team approved the signage layout."
     faithful = f"{original} {authority}"
+    dated = []
+    for date in ("2026-05-08", "2026-05-09"):
+        start = task_start(
+            {"date": date},
+            {"date": "/date"},
+            json.dumps({"message": faithful, "date": date}),
+        )
+        start["session_id"] = "extraction-session"
+        dated.append(start)
+    submit(dated, EXECUTION_TOKEN)
     approval = request(
         "checks/approvals",
         201,
@@ -628,10 +649,24 @@ def verify_authority_attribution() -> None:
             SOURCE_ID,
             name="Recorded approval",
             mode="continuous",
-        ),
+        )
+        | {
+            "investigation": {
+                "trigger": "manual",
+                "initial_evidence": ["stored_memory", "source_message"],
+            }
+        },
     )
     _, promoted_subject, faithful_subject, _, last = record_extraction(
-        [{"role": "user", "content": faithful}], (promoted, faithful)
+        [{"role": "user", "content": "Please save the layout note."}],
+        (promoted, faithful),
+        recent_user_text=faithful,
+        recent_source={
+            "start": len(b"user: "),
+            "source_id": EXECUTION_SOURCE,
+            "event_id": dated[0]["event_id"],
+            "input_at": "/message",
+        },
     )
 
     def finding_ids(subject: WireObject) -> list[str]:
@@ -656,7 +691,8 @@ def verify_authority_attribution() -> None:
         (predicate,) = pending["requests"]
         assert pending["subject"] == subject
         assert predicate["kind"] == "entails" and predicate["claim"] == claim
-        assert authority in predicate["premises"][4]
+        assert authority in predicate["premises"][1]
+        assert authority not in predicate["premises"][4]
         result = check(
             "verify",
             {
@@ -664,7 +700,7 @@ def verify_authority_attribution() -> None:
                 "decisions": [
                     {
                         "holds": holds,
-                        "witnesses": [4] if holds else [],
+                        "witnesses": [1] if holds else [],
                         "basis": "The recorded note distinguishes the suggestion from approval.",
                     }
                 ],
@@ -673,13 +709,36 @@ def verify_authority_attribution() -> None:
                 else {
                     "reason": "The stored memory treats the tenant’s suggestion as facilities approval.",
                     "write_excerpt": promoted,
-                    "source_excerpts": [{"slot": 4, "text": authority}],
+                    "source_excerpts": [{"slot": 1, "text": authority}],
                 },
             },
             job_id=registration["job_id"],
         )
         assert result["outcome"] == ("satisfied" if holds else "violated")
         assert finding_ids(subject) == ([] if holds else [result["check_id"]])
+    (finding,) = request(
+        f"findings?source_id={SOURCE_ID}&event_id={promoted_subject['event_id']}",
+        token=READ_TOKEN,
+    )["findings"]
+    path = f"findings/{finding['id']}/{finding['revision']}"
+    evidence = request(path + "/evidence", token=READ_TOKEN)
+    assert evidence["conversation"]["field"] == "extraction_recent_messages"
+    assert evidence["conversation"]["text"] == authority
+    assert (
+        evidence["source_time"] == dated[0]["request_context"]["business_time"]
+    )
+    assert (
+        evidence["source"]["before"] + evidence["source"]["highlight"]
+        == faithful
+    )
+    request(path + "/investigation", token=READ_TOKEN, body={})
+    with investigation(finding) as peer:
+        context = peer.call("investigation_context")
+        memory, source = context["initial_evidence"]
+        assert "source_time" not in memory["passage"]
+        assert source["kind"] == "source_message"
+        assert source["passage"]["text"] == faithful
+        assert source["passage"]["source_time"] == evidence["source_time"]
     assert read_result(missing) == missing_result
     request("checks/approvals/revoke", token=READ_TOKEN, body=approval)
     print("Source fidelity distinguishes a suggestion from recorded approval.")

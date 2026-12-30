@@ -9,9 +9,8 @@ from memscope_runner.fields import items, record, text
 from memscope_runner.workflow.planning import Plan
 
 from benchmarks.inputs import read_conversation
-from benchmarks.runner.mem0.comparison import Comparison
+from benchmarks.runner.mem0.comparison import Comparison, replacement_set
 from benchmarks.runner.mem0.paired import PairedSnapshot
-from benchmarks.runner.mem0.replacement import Replacement
 from benchmarks.runner.restored.verification import qualified_task
 
 
@@ -30,17 +29,12 @@ def frozen_comparison(path: Path) -> tuple[dict[str, object], Comparison]:
     """Open the frozen edit and confirm its original sealed workload."""
     frozen_bytes = path.read_bytes()
     frozen = record(json.loads(frozen_bytes))
-    edit = record(frozen["replacement"])
     comparison = Comparison(
         PairedSnapshot(
             Path(text(frozen["origin"])) / "native",
             text(record(frozen["inventory"])["baseline_sha256"]),
         ),
-        Replacement(
-            text(edit["native_id"]),
-            text(edit["previous"]),
-            text(edit["content"]),
-        ),
+        replacement_set(frozen["replacements"]),
         sha256(frozen_bytes).hexdigest(),
     )
     inventory = record(frozen["inventory"])
@@ -83,11 +77,18 @@ def write_recovery_inputs(
             raise ValueError(
                 "The frozen original task is unrelated to this recovery"
             )
-    if approved.proposal[
-        "replacement"
-    ] != comparison.replacement.content or plan["records"] != len(
-        record(record(frozen["inventory"])["records"])
-    ):
+    reviewed = []
+    if approved.proposal.get("replacement") is not None:
+        reviewed.append(approved.proposal["replacement"])
+    reviewed.extend(
+        entry["replacement"]
+        for entry in map(
+            record, items(approved.proposal.get("related_edits", []))
+        )
+    )
+    if reviewed != [edit.content for edit in comparison.replacements] or plan[
+        "records"
+    ] != len(record(record(frozen["inventory"])["records"])):
         raise ValueError("The reviewed proposal or native inventory changed")
     if Path(text(frozen["workload"])) != workload:
         raise ValueError("The native replacement approved a different history")
@@ -114,19 +115,19 @@ def write_recovery_inputs(
         or receipt["previous_points_sha256"]
         != record(frozen["inventory"])["points_sha256"]
         or receipt["arm"] != "treatment"
-        or receipt["changed_records"] != 1
+        or receipt["changed_records"] != len(comparison.replacements)
         or receipt["baseline_sha256"] != control.sha256
         or receipt["treatment_sha256"] != treatment.sha256
         or receipt["journal_sha256"] != sha256(events).hexdigest()
-        or receipt["mutation_event"]
-        != comparison.mutation_reference(
+        or receipt["mutation_events"]
+        != comparison.mutation_references(
             observations, "treatment", mutation_source
         )
         or receipt["previous_points_sha256"]
         == receipt["task_entry_points_sha256"]
     ):
         raise ValueError(
-            "The recovery checkpoints do not prove a single approved native replacement"
+            "The recovery checkpoints do not prove the complete approved edit set"
         )
     return (
         {

@@ -8,7 +8,8 @@ from uuid import uuid4
 
 import pytest
 from memscope_runner.repair import (
-    ApprovedReplacement,
+    ApprovedEdit,
+    ApprovedRepair,
     RepairOwner,
     stopped_target,
 )
@@ -18,15 +19,16 @@ from memscope_runner.storage import cold_manifest
 def test_rejects_substituted_or_expired_native_preconditions() -> None:
     """Matching text alone cannot authorize a change to another native state."""
     target = uuid4()
-    change = ApprovedReplacement(
+    change = ApprovedRepair(
         target,
         "a" * 64,
         "b" * 64,
         "sha256:" + "c" * 64,
         "collection",
-        "record",
-        "original",
-        "replacement",
+        (
+            ApprovedEdit("record", "original", "replacement"),
+            ApprovedEdit("related", "before", "after"),
+        ),
         "d" * 64,
     )
     permit: dict[str, object] = {
@@ -34,9 +36,25 @@ def test_rejects_substituted_or_expired_native_preconditions() -> None:
         "application_id": str(uuid4()),
         "target_id": str(target),
         "expires_at_seconds": int(time.time()) + 3600,
+        "staged": True,
+        "replacements": [asdict(edit) for edit in change.replacements],
     }
     digest = str(permit.pop("previous_points_sha256"))
     change.require_match(permit, digest)
+    with pytest.raises(ValueError, match="differs"):
+        change.require_match(
+            {**permit, "replacements": [asdict(change.replacements[0])]}, digest
+        )
+    with pytest.raises(ValueError, match="differs"):
+        change.require_match(
+            {
+                **permit,
+                "replacements": [
+                    asdict(edit) for edit in reversed(change.replacements)
+                ],
+            },
+            digest,
+        )
     for field in permit.keys() - {"expires_at_seconds", "application_id"}:
         with pytest.raises(ValueError, match="differs"):
             change.require_match({**permit, field: "substitution"}, digest)

@@ -3,8 +3,9 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::check::review::AnswerIssue;
 use crate::check::{CheckExplanation, CheckOutcome, CheckRef};
-use crate::evidence::JournalPosition;
+use crate::evidence::{EventRef, JournalPosition};
 use crate::investigation::proposal::PatchEdit;
 use crate::observation::TaskOutcome;
 
@@ -14,7 +15,7 @@ use crate::observation::TaskOutcome;
 pub enum BehaviorGoal {
     /// Both copies should satisfy an independently approved normal task.
     Preservation,
-    /// The original task should violate the check in control and satisfy it after treatment.
+    /// Control should reproduce the targeted fault and the edit should correct the answer.
     Recovery,
 }
 
@@ -24,12 +25,23 @@ pub enum BehaviorGoal {
 pub enum VerificationOutcome {
     /// State repair and the admitted behavior goal both held.
     Passed,
+    /// The exact stored record was corrected and normal behavior held.
+    /// The affected task did not reproduce the fault on either copy.
+    StateCorrectionVerified,
     /// The treatment passed and the original behavior violation did not recur in control.
     ControlNotReproduced,
     /// All checks are decisive and at least one did not match its expected outcome.
     NotMet,
     /// One or more required checks is missing or undecidable.
     Inconclusive,
+}
+
+impl VerificationOutcome {
+    /// Either verified scope can qualify a sealed set for approval.
+    #[must_use]
+    pub fn qualifies_repair(self) -> bool {
+        matches!(self, Self::Passed | Self::StateCorrectionVerified)
+    }
 }
 
 /// An exact sealed result in the Finding's Journal.
@@ -60,7 +72,7 @@ pub struct ExperimentCheck {
     pub through: JournalPosition,
     /// Required decision under the frozen plan.
     pub expected: CheckOutcome,
-    /// Actual independently recorded decision.
+    /// Independently established decision for this slot of the comparison.
     pub actual: CheckOutcome,
     /// Evidence limits retained with the check.
     pub gaps: Vec<String>,
@@ -107,10 +119,88 @@ pub struct RecoveryEvidence {
     /// Literal edits from the exact tested candidate, published with its bodies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<PatchEdit>,
+    /// Any other changed records released with this exact comparison.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_changes: Vec<RecoveryChange>,
     /// The shared affected task and its recorded answers.
     pub affected: ComparedAnswers,
     /// The shared normal task and its recorded answers.
     pub normal: ComparedAnswers,
+    /// Independently authorized input evidence for a failed affected task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_trace: Option<AnswerTrace>,
+}
+
+/// A released change to a record related to the primary Finding.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryChange {
+    /// Original independently reviewed write in the investigation Journal.
+    pub subject: EventRef,
+    /// Observed native body before the verified edit.
+    pub original_memory: String,
+    /// Observed native body after the verified edit.
+    pub replacement_memory: String,
+}
+
+/// One part of the exact set retained in the owner-only execution contract.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeReplacement {
+    /// Identity in the experiment's qualified native scope.
+    pub native_id: String,
+    /// Required old body alongside the complete baseline digest.
+    pub original_memory: String,
+    /// Exact new body observed on the verified treatment.
+    pub replacement_memory: String,
+}
+
+/// Retained model inputs belonging to the two already published answers.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerTrace {
+    /// The unmodified copy's input and review annotation.
+    pub original: AnswerInput,
+    /// The edited copy's input and review annotation.
+    pub corrected: AnswerInput,
+}
+
+/// A complete, observed selection from one native retrieval.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerInput {
+    /// Number of native candidates in the same retrieval.
+    pub retrieved: usize,
+    /// Exact fragments sent to the model, in submission order.
+    pub submitted: Vec<SubmittedMemory>,
+    /// A verified passage in the corresponding failed answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<AnswerReview>,
+}
+
+/// One verified fragment from a native recall slot.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubmittedMemory {
+    /// Zero-based position in the actual native recall list.
+    pub recall_position: usize,
+    /// Text actually submitted at the client boundary.
+    pub text: String,
+    /// This slot contains the record edited for the comparison.
+    pub edited: bool,
+    /// Descriptive wording verified in both the answer and this input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_excerpt: Option<String>,
+}
+
+/// Public annotation with exact text and the reviewer's bounded judgment.
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerReview {
+    /// Why the displayed wording failed review.
+    pub kind: AnswerIssue,
+    /// Exact wording in the recorded answer.
+    pub excerpt: String,
 }
 
 /// A single approved input field and the terminal texts from both copies.
@@ -171,6 +261,9 @@ pub struct RecheckResult {
     pub regression: CheckOutcome,
     /// Whether both producers reconciled all submitted activity.
     pub capture_complete: bool,
+    /// The fresh state review exceeded the frozen evidence scope.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub state_scope_invalid: bool,
 }
 
 /// Independent authorization and follow-up progress for a single target.

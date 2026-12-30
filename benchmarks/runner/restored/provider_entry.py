@@ -34,6 +34,7 @@ from benchmarks.runner.restored.responses import (
 
 _MODEL_SOCKET = "/run/memscope-model.sock"
 _RECORDED_TOOLS = "/run/memscope-recorded-tools.json"
+RECORDED_RECALL = "/run/memscope-recorded-recall.json"
 _PROVIDER_PORT = 18080
 _NATIVE_PORT = 6333
 _RESPONSE_MARKER = "Observed restored memory: "
@@ -234,6 +235,11 @@ def main(
         raise RuntimeError(
             "Required read-only execution capabilities are unavailable"
         )
+    if replay and (
+        not Path(RECORDED_RECALL).is_file()
+        or not os.statvfs(RECORDED_RECALL).f_flag & os.ST_RDONLY
+    ):
+        raise RuntimeError("The recorded recall capability is unavailable")
     with (
         capability,
         HTTPServer(("127.0.0.1", _PROVIDER_PORT), Provider) as provider,
@@ -265,6 +271,7 @@ def main(
                     if replay and recorded_native_day
                     else ()
                 ),
+                *(("--recorded-recall", RECORDED_RECALL) if replay else ()),
                 *(
                     ("--capture-completion-output", str(_CAPTURE_COMPLETION))
                     if live

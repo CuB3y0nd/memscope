@@ -30,6 +30,7 @@ from benchmarks.runner.restored.container import (
     container_arguments,
     prepare_history,
 )
+from benchmarks.runner.restored.provider_entry import RECORDED_RECALL
 from benchmarks.runner.restored.responses import (
     CAPTURE_DRAIN_SECONDS,
     LIVE_TASK_SECONDS,
@@ -57,6 +58,7 @@ class RestoredCapabilities:
     replay_post_count: int | None = None
     recorded_tools: Path | None = None
     recorded_native_day: str | None = None
+    recorded_recall: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +126,12 @@ def run_restored(
                     "/run/memscope-recorded-tools.json",
                 )
             )
+        if capabilities.recorded_recall is not None:
+            if not replay:
+                raise ValueError(
+                    "Recorded recall requires exact dependency replay"
+                )
+            mounts.append((capabilities.recorded_recall, RECORDED_RECALL))
         for mount, destination in mounts:
             if not mount.is_absolute() or "," in str(mount):
                 raise ValueError("Expected an exact restricted mount path")

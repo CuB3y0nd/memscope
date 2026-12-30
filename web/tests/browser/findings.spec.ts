@@ -144,11 +144,14 @@ test("follows a Finding fixture to the original extraction stored in the Journal
 
   // Fixture only the Finding projection. The signed-in Workbench reads the
   // immutable write and extraction from the disposable Journal.
-  await page.route("**/v1/findings", (route) =>
+  await page.route("**/v1/findings/inbox", (route) =>
     route.fulfill({
       json: {
-        findings: [...sameWrite, otherSource],
-        truncated: false,
+        items: [...sameWrite, otherSource].map((entry) => ({
+          kind: "violation",
+          entry,
+        })),
+        next: null,
       },
     }),
   );
@@ -225,6 +228,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       later: false,
     },
     conversation: {
+      field: "extraction_new_messages",
       sha256: createHash("sha256").update(input).digest("hex"),
       byte_length: Buffer.byteLength(input),
       start: input.indexOf("moved my notebook"),
@@ -299,21 +303,78 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   );
   const evidence = page.getByRole("region", { name: "Memory Trace" });
   await expect(summary.getByText(rationale)).toBeVisible();
-  const attempts = page.getByRole("region", { name: "Repair Attempts" });
-  await expect(attempts.getByText("Run 1 · Original Edit")).toBeVisible();
-  await expect(attempts.getByText("Did Not Qualify")).toBeVisible();
+  const backtrace = page.getByRole("region", { name: "Repair Backtrace" });
+  await expect(
+    backtrace.getByRole("heading", { name: "Normal task needs evidence" }),
+  ).toBeVisible();
+  await expect(backtrace).toContainText(
+    "The normal task did not show comparable use of the edited memory in both copies",
+  );
   await expect(
     page.getByRole("button", { name: "Apply", exact: true }),
   ).toHaveCount(0);
-  const stopped = page.getByRole("region", {
-    name: "Why Work Stopped",
+  await expect(backtrace).toContainText("What time does the desk open?");
+  await expect(
+    backtrace.getByRole("tablist", { name: "Repair runs" }),
+  ).toHaveCount(0);
+  const proposal = page.getByRole("region", { name: "Proposed Repair" });
+  await expect(proposal).toContainText(proposed.replacement);
+  activeFinding = {
+    ...finding,
+    investigation: {
+      stage: "stopped",
+      reasons: ["no_proposal", "missing_control"],
+    },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(backtrace.getByRole("listitem")).toHaveText([
+    "The Analyst could not ground a separate normal task to check for regressions.",
+  ]);
+  await expect(proposal).toHaveCount(0);
+  await expect(backtrace.getByRole("definition")).toHaveCount(0);
+  const analyst = backtrace.getByRole("tab", {
+    name: "Analyst Investigation Blocked",
   });
-  await expect(stopped).toContainText(
-    "The normal task did not show comparable use of the edited memory in both copies",
+  await expect(analyst).toHaveAttribute("aria-selected", "true");
+  await analyst.focus();
+  await analyst.press("ArrowDown");
+  await expect(
+    backtrace.getByRole("link", { name: "Open Checked Observation" }),
+  ).toHaveAttribute("href", new RegExp(write.event_id));
+  activeFinding = {
+    ...finding,
+    investigation: {
+      stage: "stopped",
+      reasons: ["missing_control", "no_proposal"],
+    },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(
+    backtrace.getByRole("tab", { name: "Task Review Blocked" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    backtrace.getByRole("heading", {
+      name: "Normal task needs separate evidence",
+    }),
+  ).toBeVisible();
+  await expect(backtrace).toContainText(
+    "The normal task needs a separate fact that the source and stored memory both support.",
   );
-  await expect(stopped.getByRole("definition")).toHaveText(
+  await expect(backtrace).toContainText(
+    "No revised proposal was recorded, so the comparison did not run.",
+  );
+  await expect(backtrace.getByRole("term")).toHaveText([
+    "Affected Task in Earlier Proposal",
+    "Normal Task in Earlier Proposal",
+  ]);
+  await expect(backtrace.getByRole("definition")).toHaveText([
+    proposed.affected_task,
     proposed.normal_task,
-  );
+  ]);
+  await expect(proposal).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
   activeFinding = {
     ...finding,
     investigation: {
@@ -325,14 +386,41 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     },
   };
   await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
-  await expect(stopped.getByRole("listitem")).toHaveText([
+  await expect(backtrace.getByRole("listitem")).toHaveText([
     "The affected task’s answer could not be verified on the edited copy.",
+  ]);
+  await expect(backtrace).toContainText(proposed.affected_task);
+  await backtrace.getByRole("tab", { name: "Normal Task Blocked" }).click();
+  await expect(backtrace.getByRole("listitem")).toHaveText([
     "The normal task’s answer could not be verified on the edited copy.",
   ]);
-  await expect(stopped.getByRole("definition")).toHaveText([
-    proposed.affected_task,
-    proposed.normal_task,
+  await expect(backtrace).toContainText(proposed.normal_task);
+  activeFinding = {
+    ...finding,
+    investigation: { stage: "stopped", reasons: ["state_review_out_of_scope"] },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(backtrace).toContainText(
+    "The review did not cite evidence for a required fact or for a conflicting claim in the memory.",
+  );
+  activeFinding = {
+    ...finding,
+    investigation: {
+      stage: "stopped",
+      reasons: [
+        "control_state_review_out_of_scope",
+        "treatment_state_review_out_of_scope",
+      ],
+    },
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(backtrace.getByRole("listitem")).toHaveText([
+    "The state review of the original copy did not cite evidence within its approved scope.",
+    "The state review of the edited copy did not cite evidence within its approved scope.",
   ]);
+  await expect(
+    page.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
   activeFinding = {
     ...finding,
     investigation: {
@@ -341,15 +429,20 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     },
   };
   await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
-  await expect(stopped).toContainText(
-    "Task review stopped the comparison before execution.",
-  );
-  await expect(stopped.getByRole("definition")).toHaveText([
+  await expect(
+    backtrace.getByRole("tab", { name: "Task Review Blocked" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(backtrace.getByRole("definition")).toHaveText([
     proposed.affected_task,
     proposed.normal_task,
   ]);
-  const proposal = page.getByRole("region", { name: "Proposed Repair" });
   await expect(proposal).toContainText(proposed.replacement);
+  await expect(
+    proposal.getByLabel("Memory text comparison").locator("del"),
+  ).toBeVisible();
+  await expect(
+    proposal.getByLabel("Memory text comparison").locator("ins"),
+  ).toBeVisible();
   await expect(
     page.getByText(proposed.hypothesis, { exact: true }),
   ).toHaveCount(0);
@@ -364,15 +457,26 @@ test("follows a Finding fixture to the original extraction stored in the Journal
       .getByRole("region", { name: "Why This Was Flagged" })
       .getByText(headline),
   ).toHaveCount(0);
-  const excerpts = summary.getByRole("region", { name: "Source and Memory" });
+  const excerpts = summary.getByRole("region", {
+    name: "Evidence",
+    exact: true,
+  });
+  await expect(excerpts.locator("figcaption")).toHaveText([
+    "Flagged Memory",
+    "Supporting Evidence",
+  ]);
   await expect(excerpts.locator("mark")).toHaveText([
-    "moved my notebook",
     "east locker",
+    "moved my notebook",
   ]);
   await expect(
-    excerpts.locator("figure").first().locator("blockquote"),
+    excerpts
+      .getByRole("group", { name: "Source Message", exact: true })
+      .locator("blockquote"),
   ).toHaveText("I moved my notebook this morning.");
-  await expect(excerpts).toContainText("The notebook is in the east locker.");
+  await expect(
+    excerpts.locator("figure").first().locator("blockquote"),
+  ).toHaveText("The notebook is in the east locker.");
   await evidence.getByRole("link", { name: "View Conversation" }).click();
   const conversation = inspector(page).getByRole("region", {
     name: "Conversation input",
@@ -396,6 +500,13 @@ test("follows a Finding fixture to the original extraction stored in the Journal
     .click();
   await expect(turns).toHaveCount(5);
   await page.reload();
+  await expect(turns.nth(1).locator("mark")).toHaveText("moved my notebook");
+  const laterCitation = new URL(page.url());
+  laterCitation.searchParams.set(
+    "through",
+    String(BigInt(finding.through) + 1n),
+  );
+  await page.goto(laterCitation.href);
   await expect(turns.nth(1).locator("mark")).toHaveText("moved my notebook");
   await page.route(comparisonPath, (route) =>
     route.fulfill({
@@ -430,7 +541,7 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(useEdge).toHaveCount(0);
   await expect(
     memoryUse.getByText(
-      "No model request in the original recording has been linked to this exact version.",
+      "No verified model request included the flagged version.",
     ),
   ).toBeVisible();
   const context = eventFixture.parse(runObservations.events[0]);
@@ -525,9 +636,30 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(title).toBeVisible();
   await expect(detail).toHaveCount(0);
   await expect(excerpts.locator("mark")).toHaveText([
-    "moved my notebook",
     "east locker",
+    "moved my notebook",
   ]);
+
+  await page.route(comparisonPath, (route) =>
+    route.fulfill({
+      json: {
+        ...comparison,
+        memory: {
+          ...comparison.memory,
+          before: "",
+          highlight: "The notebook is in the east locker.",
+          after: "",
+        },
+      },
+    }),
+  );
+  await page.reload();
+  await expect(excerpts.locator("mark.evidence-passage")).toHaveText(
+    "The notebook is in the east locker.",
+  );
+  await expect(excerpts.locator("mark:not(.evidence-passage)")).toHaveText(
+    "moved my notebook",
+  );
 
   // A truncated inbox must still show the published finding on the exact write.
   await page.route("**/v1/findings", (route) =>
@@ -554,6 +686,12 @@ test("follows a Finding fixture to the original extraction stored in the Journal
   await expect(issues.getByRole("heading", { level: 3 })).toHaveText([
     headline,
     "Notebook placement is unconfirmed",
+  ]);
+  await expect(issues.locator("figcaption")).toHaveText([
+    "Flagged Memory",
+    "Supporting Evidence",
+    "Flagged Memory",
+    "Supporting Evidence",
   ]);
   await expect(issues.getByText("Confirmed", { exact: true })).toHaveCount(0);
   await expect(

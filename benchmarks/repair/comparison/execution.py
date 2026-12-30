@@ -121,7 +121,7 @@ def execute(
     frames: tuple[dict[str, object], ...],
     original: dict[str, object] | None,
     target: AppliedTarget | None,
-) -> tuple[tuple[CapturedRun, ...], dict[str, object], list[str]]:
+) -> tuple[tuple[CapturedRun, ...], dict[str, object], dict[str, str]]:
     """Restore one approved arm and correlate its native evidence with the real tasks."""
     artifact = checkpoint(plan, arm if target is None else "control")
     manifest = artifact.verified_manifest()

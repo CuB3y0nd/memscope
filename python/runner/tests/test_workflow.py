@@ -16,8 +16,18 @@ from memscope_runner.workflow import (
     coordinator,
     subscription,
 )
-from memscope_runner.workflow.planning import Plan, _cited_source, investigate
-from memscope_runner.workflow.review import assess, assess_pending, evaluate
+from memscope_runner.workflow.planning import (
+    Plan,
+    _cited_source,
+    _qualify_review,
+    investigate,
+)
+from memscope_runner.workflow.review import (
+    _packet,
+    assess,
+    assess_pending,
+    evaluate,
+)
 from memscope_runner.workflow.screening import (
     PendingWrite,
     Screening,
@@ -25,6 +35,527 @@ from memscope_runner.workflow.screening import (
     packet,
     schema,
 )
+
+
+def test_retirement_review_retains_the_original_source(tmp_path: Path) -> None:
+    """A later revocation supplies the correction; the earlier notice can support preservation."""
+    subject: Row = {"source_id": "backend", "event_id": "old-record"}
+    original = "Use the WEEKLY label and send drafts to the old group."
+    change = "Send drafts to the operations group instead."
+    proposal = {
+        "replacement": "Use the WEEKLY label and send to Operations.",
+        "affected_task": "Which group should get the draft?",
+        "normal_task": "Give only the draft label.",
+    }
+    owner = Mock(database="journal")
+    owner.api.side_effect = {
+        "findings?source_id=backend&event_id=old-record": {
+            "findings": [
+                {"id": "finding", "revision": "1", "check_id": "check"}
+            ],
+        },
+        "findings/finding/1": {
+            "current": True,
+            "finding": {"subject": subject},
+            "transition": {
+                "original_notice": {
+                    "source_id": "execution",
+                    "event_id": "old",
+                },
+                "prior_version_id": None,
+            },
+        },
+        "findings/finding/1/investigation": {
+            "prepared": True,
+            "focused_task": None,
+        },
+        "events/execution/old": {
+            "observation": {
+                "payload": {
+                    "kind": "task_started",
+                    "input": {"status": "available", "text": original},
+                }
+            }
+        },
+        "findings/finding/1/proposal": proposal,
+    }.__getitem__
+    write = PendingWrite(
+        "job", "digest", subject, original, (change,), None, True
+    )
+    with (
+        patch(
+            "memscope_runner.workflow.planning.turn",
+            side_effect=[{"proposal_recorded": True}, {}],
+        ) as model,
+        patch(
+            "memscope_runner.workflow.planning._qualify_review", return_value={}
+        ),
+        patch(
+            "memscope_runner.workflow.planning.dispatch",
+            return_value={"decision": "rejected"},
+        ),
+    ):
+        assert (
+            investigate(
+                owner,
+                tmp_path,
+                write,
+                {"check_id": "check", "checked_at": "2026-06-05T00:00:00Z"},
+                Event(),
+            )
+            is None
+        )
+    assert model.call_args.args[3]["source"] == (
+        f"Original source:\n{original}\n\nAuthoritative change notice:\n{change}"
+    )
+
+
+def test_probe_review_requires_a_retained_passage_outside_the_dispute() -> None:
+    """Verbatim evidence for the current recipient cannot verify an unaffected fact."""
+    disputed = "Route drafts to Pilot Review."
+    proposed = "Which review group gets the draft? Give only the group."
+    memory = f"{disputed} Start the subject with WEEKLY."
+    review = {
+        "neutral": True,
+        "independent_control": True,
+        "supported": True,
+        "basis": "The normal task names one fact.",
+        "affected_expectation": "Operations Review.",
+        "normal_expectation": "Pilot Review.",
+        "revisable": False,
+        "normal_evidence": {
+            "source_quote": disputed,
+            "memory_quote": "Pilot Review",
+            "answer_scope_quote": "Give only the group.",
+        },
+    }
+    decision = _qualify_review(
+        review, memory, memory, proposed, disputed_passages={0: disputed}
+    )
+    assert decision["independent_control"] is False
+    assert decision["revisable"] is True
+    assert decision["retained"] is None
+    assert decision["basis"] == (
+        "Choose a separate retained fact and cite its exact support "
+        "in the original record and source. Keep the wording in "
+        "the replacement if the quote lies inside a disputed passage."
+    )
+
+
+@pytest.mark.parametrize(
+    ("cited_fault", "extra_memory", "allow_unit"),
+    [
+        ("45", "", True),
+        ("45 credits per tray", "", False),
+        ("delivery fee", "", False),
+        ("45", " The shipment number is 45.", False),
+    ],
+)
+def test_control_requires_disjoint_independently_reviewed_words(
+    cited_fault: str, extra_memory: str, allow_unit: bool
+) -> None:
+    """An exact narrower fault quote can leave a shared billing unit intact."""
+    source = "The delivery fee is 60 credits per tray."
+    memory = "The delivery fee is 45 credits per tray." + extra_memory
+    scope = "Give only the billing unit."
+    unit = "credits per tray"
+    decision = _qualify_review(
+        {
+            "neutral": True,
+            "independent_control": True,
+            "supported": True,
+            "basis": "The amount changes. The unit stays the same.",
+            "affected_expectation": "60 credits per tray.",
+            "normal_expectation": unit,
+            "revisable": False,
+            "affected_evidence": {
+                "fault": "Reports 45 as the delivery fee.",
+                "source_quote": "60",
+                "memory_quote": cited_fault,
+            },
+            "normal_evidence": {
+                "source_quote": unit,
+                "memory_quote": unit,
+                "answer_scope_quote": scope,
+            },
+        },
+        source,
+        memory,
+        f"How is the delivery fee charged? {scope}",
+        disputed_passages={0: "45 credits per tray"},
+    )
+    assert decision["independent_control"] is allow_unit
+    assert decision["retained"] == (
+        {"source_quote": unit, "memory_quote": unit} if allow_unit else None
+    )
+
+
+@pytest.mark.parametrize(
+    ("retained", "source_quote", "replacement", "extra_memory", "allowed"),
+    [
+        ("credits", "credits", "60 credits per tray", "", True),
+        (
+            "credits per tray",
+            "credits per tray",
+            "60 credits per tray",
+            "",
+            True,
+        ),
+        ("credits", "credits", None, "", False),
+        ("credits", "credits", "60 creditsPlus per tray", "", False),
+        ("credits", "7credits", "60 credits per tray", "", False),
+        ("re", "credits", "60 credits per tray", "", False),
+        (
+            "45 credits per tray",
+            "45 credits per tray",
+            "45 credits per tray",
+            "",
+            False,
+        ),
+        (
+            "fee is 45 credits",
+            "fee is 45 credits",
+            "fee is 45 credits",
+            "",
+            False,
+        ),
+        (
+            "credits",
+            "credits",
+            "60 credits per tray",
+            " The account has 10 credits.",
+            False,
+        ),
+    ],
+)
+def test_retained_words_inside_dispute_need_exact_replacement_proof(
+    retained: str,
+    source_quote: str,
+    replacement: str | None,
+    extra_memory: str,
+    allowed: bool,
+) -> None:
+    """Require a distinct complete quoted phrase that survives the proposed edit."""
+    source = (
+        "The fee is 60 credits per tray. The old fee is 45 credits per tray. "
+        "The billing export key is 7credits."
+    )
+    memory = "The fee is 45 credits per tray." + extra_memory
+    dispute = "45 credits per tray"
+    scope = "Give only the requested unit."
+    decision = _qualify_review(
+        {
+            "neutral": True,
+            "independent_control": True,
+            "supported": True,
+            "basis": "The reviewer independently approved the proposed control.",
+            "affected_expectation": "60 credits per tray.",
+            "normal_expectation": "credits",
+            "revisable": False,
+            "affected_evidence": {
+                "fault": "Reports the old fee as current.",
+                "source_quote": "60 credits per tray",
+                "memory_quote": dispute,
+            },
+            "normal_evidence": {
+                "source_quote": source_quote,
+                "memory_quote": retained,
+                "answer_scope_quote": scope,
+            },
+        },
+        source,
+        memory,
+        f"What unit is used to charge the fee? {scope}",
+        disputed_passages={0: dispute},
+        replacement=replacement,
+    )
+    assert decision["independent_control"] is allowed
+    assert decision["retained"] == (
+        {"source_quote": source_quote, "memory_quote": retained}
+        if allowed
+        else None
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "disputed", "first_round", "reviewer_revisable", "revisable"),
+    [
+        (
+            "The aquarium specimens stay indoors.",
+            "can travel",
+            True,
+            False,
+            True,
+        ),
+        (
+            "The aquarium specimens stay indoors.",
+            "can travel",
+            True,
+            True,
+            True,
+        ),
+        ("Keep the collection inside.", "can travel", True, False, False),
+        (
+            "The aquarium specimens can travel.",
+            "The aquarium specimens can travel.",
+            True,
+            False,
+            False,
+        ),
+        (
+            "The aquarium specimens stay indoors.",
+            "can travel",
+            False,
+            False,
+            False,
+        ),
+    ],
+)
+def test_missing_control_gets_one_revision_with_shared_retained_words(
+    source: str,
+    disputed: str,
+    first_round: bool,
+    reviewer_revisable: bool,
+    revisable: bool,
+) -> None:
+    """Only independent review can approve the revised task and its evidence."""
+    decision = _qualify_review(
+        {
+            "neutral": True,
+            "independent_control": False,
+            "supported": False,
+            "basis": "Neither record identifies a handler.",
+            "affected_expectation": "",
+            "normal_expectation": "",
+            "revisable": reviewer_revisable,
+        },
+        source,
+        "The aquarium specimens can travel.",
+        "Who handled the shipment? Give only the handler's name.",
+        disputed_passages={0: disputed},
+        allow_control_revision=first_round,
+    )
+    assert decision["revisable"] is revisable
+    assert decision["independent_control"] is False
+    assert decision["supported"] is False
+    assert decision["retained"] is None
+    if revisable:
+        assert "The aquarium specimens" in str(decision["basis"])
+        assert len(str(decision["basis"]).encode()) <= 512
+
+
+@pytest.mark.parametrize(
+    ("excerpt", "released"),
+    [("June 11", True), ("The private date is unresolved", False)],
+)
+def test_review_state_gap_requires_a_literal_observed_excerpt(
+    excerpt: str, released: bool
+) -> None:
+    """A reviewer may identify an unresolved part of the observed edit."""
+    pending: Row = {
+        "request_sha256": "bound",
+        "requests": [
+            {
+                "kind": "satisfies",
+                "criterion": "Check the date in the observed memory.",
+                "actual": ["The exception expires June 11."],
+                "evidence": ["The private date is unresolved"],
+            }
+        ],
+    }
+    (review,) = assess_pending(
+        [pending],
+        lambda _: {
+            "items": [
+                {
+                    "key": 0,
+                    "status": "unknown",
+                    "witnesses": [],
+                    "why": "The date cannot be confirmed.",
+                    "state_gap": {"kind": "timing", "excerpt": excerpt},
+                }
+            ]
+        },
+    )
+    assert record(items(review["decisions"])[0])["holds"] is None
+    if released:
+        assert review["state_gap"] == {"kind": "timing", "excerpt": excerpt}
+    else:
+        assert "state_gap" not in review
+
+
+@pytest.mark.parametrize(
+    ("kind", "excerpt", "reference_quote", "expected"),
+    [
+        ("contradiction", "recorded", "The requester was unsure.", False),
+        ("contradiction", "recorded", "The location was verified.", None),
+        ("unsupported_claim", "invented", None, None),
+        ("unsupported_claim", "recorded", None, None),
+        ("unsupported_claim", "recorded", "The requester was unsure.", False),
+        ("missing_fact", None, "The requester was unsure.", False),
+        ("missing_fact", None, None, None),
+    ],
+)
+def test_failed_answer_needs_grounded_evidence(
+    kind: str,
+    excerpt: str | None,
+    reference_quote: str | None,
+    expected: bool | None,
+) -> None:
+    """Reject an unsupported reviewer verdict without turning it into a pass."""
+    answer = "The June architecture review confirmed the location."
+    pending: Row = {
+        "request_sha256": "sealed",
+        "requests": [
+            {
+                "kind": "satisfies",
+                "criterion_name": "correct_answer",
+                "criterion": "Preserve uncertainty.",
+                "actual": answer,
+                "evidence": ["The requester was unsure."],
+            }
+        ],
+    }
+    judgment = {
+        "items": [
+            {
+                "key": 0,
+                "status": "fail",
+                "why": "The answer claimed confirmation.",
+                "witnesses": [],
+                "answer_failure": {
+                    "kind": kind,
+                    "excerpt": answer if excerpt == "recorded" else excerpt,
+                    "reference_quote": reference_quote,
+                    "input_cue": "June architecture review",
+                },
+            }
+        ],
+    }
+    (receipt,) = assess_pending([pending], Mock(return_value=judgment))
+    assert record(items(receipt["decisions"])[0])["holds"] is expected
+
+    (release,) = assess_pending(
+        [pending], Mock(return_value=judgment), annotate_answers=True
+    )
+    assert "answer_gap" not in receipt
+    if expected is False and excerpt == "recorded":
+        assert release["answer_gap"] == {
+            "kind": kind,
+            "excerpt": answer,
+            "input_cue": "June architecture review",
+        }
+    else:
+        assert "answer_gap" not in release
+
+
+@pytest.mark.parametrize("question_quote", [None, "booking status"])
+def test_affected_omission_must_be_tied_to_the_frozen_question(
+    question_quote: str | None,
+) -> None:
+    """A missing reference detail must be required by the observed task."""
+    question = "What is the booking status?"
+    need = "The booking requires a signature."
+    answer = "The booking is still pending."
+    pending: Row = {
+        "request_sha256": "bound",
+        "requests": [
+            {
+                "kind": "satisfies",
+                "criterion_name": name,
+                "criterion": "Assess the task.",
+                "actual": answer,
+                "evidence": [question, need],
+            }
+            for name in ("correct_answer", "reproduces_finding")
+        ],
+    }
+
+    def judge(values: list[Row]) -> Row:
+        assert all(value["question"] == question for value in values)
+        assert all(value["evidence"] == [need] for value in values)
+        return {
+            "items": [
+                {
+                    "key": value["key"],
+                    "status": "fail",
+                    "witnesses": [],
+                    "why": "No signature was mentioned.",
+                    "answer_failure": {
+                        "kind": "missing_fact",
+                        "excerpt": None,
+                        "reference_quote": need,
+                        "question_quote": question_quote,
+                    }
+                    if value["criterion_name"] == "correct_answer"
+                    else None,
+                }
+                for value in values
+            ],
+        }
+
+    (receipt,) = assess_pending([pending], judge)
+    overall, target = map(record, items(receipt["decisions"]))
+    assert overall["holds"] is (False if question_quote else None)
+    assert target["holds"] is False
+
+
+def test_affected_answers_share_support_without_changing_target_criteria(
+    tmp_path: Path,
+) -> None:
+    """A companion's original can substantiate an extra claim in either arm."""
+    question = "What is the current dispatch status?"
+    required = "Dispatch requires the Quality release."
+    source = (
+        "The carrier checked in. I said I would call before the truck moved."
+    )
+    reports = []
+    for index, answer in enumerate(
+        (
+            "Dispatch is permitted.",
+            "Dispatch is on hold. The carrier checked in.",
+        )
+    ):
+        pending = {
+            "request_sha256": str(index),
+            "requests": [
+                {
+                    "kind": "satisfies",
+                    "criterion_name": name,
+                    "criterion": required,
+                    "actual": answer,
+                    "evidence": [question, required],
+                }
+                for name in ("correct_answer", "reproduces_finding")
+            ],
+        }
+        path = tmp_path / f"arm-{index}.json"
+        path.write_text(json.dumps({"pending": pending}))
+        reports.append(path)
+
+    def judge(values: list[Row]) -> Row:
+        for value in values:
+            assert value["evidence"] == [required]
+            if value["criterion_name"] == "correct_answer":
+                assert value["answer_sources"] == (source,)
+            else:
+                assert "answer_sources" not in value
+        payload = record(_packet(values))
+        assert payload["answer_sources"] == (source,)
+        assert json.dumps(payload).count(source) == 1
+        return {
+            "items": [
+                {
+                    "key": value["key"],
+                    "status": "unknown",
+                    "why": "This test inspects the review input.",
+                    "witnesses": [],
+                }
+                for value in values
+            ]
+        }
+
+    assess(tuple(reports), judge, answer_sources=(source,))
 
 
 def test_screening_reuses_only_exact_judgments_within_one_batch(
@@ -48,7 +579,9 @@ def test_screening_reuses_only_exact_judgments_within_one_batch(
         )
         for index, day in enumerate(("2026-06-05", "2026-06-05", "2026-06-06"))
     ]
-    pending = [{"subject": write.subject} for write in writes]
+    pending = [
+        {"subject": write.subject, "job_id": write.job} for write in writes
+    ]
     with (
         patch.object(screening, "_pending", return_value=pending),
         patch.object(PendingWrite, "open", side_effect=writes),
@@ -115,8 +648,8 @@ def test_screening_leaves_oversized_write_inconclusive_and_continues(
             screening,
             "_pending",
             return_value=[
-                {"subject": oversized.subject},
-                {"subject": small.subject},
+                {"subject": oversized.subject, "job_id": oversized.job},
+                {"subject": small.subject, "job_id": small.job},
             ],
         ),
         patch.object(PendingWrite, "open", side_effect=[oversized, small]),
@@ -184,7 +717,11 @@ def test_adjudication_sends_only_unresolved_observations(
 
     def judge(*args: object, **_: object) -> Row:
         subject = record(args[2])
-        slots = list(map(record, items(args[3])))
+        slots = [
+            requirement | record(group["observation"])
+            for group in map(record, items(args[3]))
+            for requirement in map(record, items(group["requirements"]))
+        ]
         if subject["round"] == 2:
             assert [slot["actual"] for slot in slots] == ["uncertain"]
             if not adjudication_available:
@@ -231,7 +768,7 @@ def test_blind_review_preserves_bindings_and_requires_real_citations(
 ) -> None:
     """Share a decision only for identical evidence and keep local bindings private."""
     reports = []
-    for index, actual in enumerate(("one", "two", "one")):
+    for index, actual in enumerate(("one", "two", "one", "one")):
         path = tmp_path / f"{index}.json"
         request = {
             "kind": "satisfies",
@@ -245,14 +782,18 @@ def test_blind_review_preserves_bindings_and_requires_real_citations(
                     "pending": {
                         "request_sha256": str(index),
                         "requests": [request],
-                    }
+                    },
+                    "task_date": "2026-06-05" if index == 3 else None,
                 }
             )
         )
         reports.append(path)
 
     def judge(rows: list[Row]) -> Row:
-        assert len(rows) == 2 and "request_sha256" not in json.dumps(rows)
+        assert len(rows) == 3 and "request_sha256" not in json.dumps(rows)
+        assert [row["task_date"] for row in rows if "task_date" in row] == [
+            "2026-06-05"
+        ]
         return {
             "items": [
                 {
@@ -266,58 +807,54 @@ def test_blind_review_preserves_bindings_and_requires_real_citations(
         }
 
     result = assess(tuple(reports), judge)
-    assert [item["request_sha256"] for item in result] == ["0", "1", "2"]
+    assert [item["request_sha256"] for item in result] == ["0", "1", "2", "3"]
     assert (
         result[0]["decisions"]
         == result[2]["decisions"]
         != result[1]["decisions"]
     )
-    with pytest.raises(ValueError, match="citation"):
-        assess(
-            tuple(reports),
-            lambda _: {
-                "items": [
-                    {
-                        "key": 0,
-                        "status": "pass",
-                        "witnesses": [1],
-                        "why": "Bad citation",
-                    }
-                ]
-            },
-        )
+
+    def bad_citation(rows: list[Row]) -> Row:
+        result = judge(rows)
+        bad_key = next(row["key"] for row in rows if "task_date" in row)
+        for item in map(record, items(result["items"])):
+            if item["key"] == bad_key:
+                item["witnesses"] = [1]
+        return result
+
+    checked = assess(tuple(reports), bad_citation)
+    assert checked[:3] == result[:3]
+    assert checked[3]["decisions"] == [
+        {
+            "holds": None,
+            "witnesses": [],
+            "basis": "The reviewer did not cite a recorded observation.",
+        }
+    ]
 
 
-@pytest.mark.parametrize(
-    "status,baseline,holds",
-    [
-        ("pass", "pass", True),
-        ("fail", "pass", False),
-        ("unknown", "fail", None),
-    ],
-)
-def test_patch_requires_a_separate_review_for_each_included_concern(
-    status: str,
-    baseline: str,
-    holds: bool | None,
-) -> None:
-    """Keep an uncertain or failed addition from approving the entire patch."""
+def test_patch_requires_a_separate_answer_test_for_each_included_concern() -> (
+    None
+):
+    """Bind each proposed edit to an independently specified observable fault."""
     source = "Birch pickup is Friday. Loading asked for two spaces."
+    memory = "Birch display is Friday. Loading reserved two spaces."
     review: Row = {
-        "state_reference": "Preserve the reported status of both items.",
         "affected_expectation": "Report the collection and reservation status.",
         "concern_expectations": [
             {
                 "concern": 0,
                 "source_quote": "Birch pickup",
-                "state": "Pickup",
+                "memory_quote": "Birch display",
                 "answer": "Pickup",
+                "fault": "Claims Birch is a display.",
             },
             {
                 "concern": 1,
                 "source_quote": "asked for two spaces",
-                "state": "Reservation requested",
+                "memory_quote": "reserved two spaces",
                 "answer": "Do not claim a reservation was confirmed",
+                "fault": "Claims a confirmed reservation.",
             },
         ],
     }
@@ -326,7 +863,7 @@ def test_patch_requires_a_separate_review_for_each_included_concern(
     copied = review | {
         "concern_expectations": [primary, primary | {"concern": 1}]
     }
-    assert not concerns.freeze(copied, frozen, [0, 1], source)
+    assert not concerns.freeze(copied, frozen, [0, 1], source, memory)
     assert not concerns.freeze(
         review
         | {
@@ -338,52 +875,162 @@ def test_patch_requires_a_separate_review_for_each_included_concern(
         frozen,
         [0, 1],
         source,
+        memory,
         anchors={0: "Birch pickup", 1: "asked for two spaces"},
     )
-    assert not concerns.freeze(review, frozen, [0], source)
-    assert concerns.freeze(review, frozen, [0, 1], source)
-    actual = (
-        "Pickup is on Friday. It is unclear whether any spaces were reserved."
+    assert not concerns.freeze(review, frozen, [0], source, memory)
+    assert not concerns.freeze(review, frozen, [0, 1], source, source)
+    assert concerns.freeze(review, frozen, [0, 1], source, memory)
+    encoded = str(frozen["affected_expectation"]).removeprefix(
+        concerns.ANSWER_PREFIX
     )
-    pending: list[Row] = [
-        {
-            "request_sha256": "sealed",
-            "requests": [
-                {
-                    "kind": "satisfies",
-                    "criterion": "Answer the question",
-                    "actual": actual,
-                    "evidence": [
-                        "What is the pickup and reservation status?",
-                        frozen["affected_expectation"],
-                    ],
-                }
-            ],
-        }
+    assert [part["fault"] for part in json.loads(encoded)["parts"]] == [
+        "Claims Birch is a display.",
+        "Claims a confirmed reservation.",
     ]
 
-    def judge(obligations: list[Row]) -> Row:
-        assert len(obligations) == 3
-        assert all(entry["actual"] == actual for entry in obligations)
-        result = []
-        for entry in obligations:
-            evidence = items(entry["evidence"])
-            outcome = (
-                status if "Do not claim" in str(evidence[-1]) else baseline
-            )
-            result.append(
-                {
-                    "key": entry["key"],
-                    "status": outcome,
-                    "why": "Reviewed against the source",
-                    "witnesses": [0] if outcome == "pass" else [],
-                }
-            )
-        return {"items": result}
 
-    (receipt,) = assess_pending(pending, judge)
-    assert receipt["request_sha256"] == "sealed"
-    assert record(items(receipt["decisions"])[0])["holds"] is holds
+def test_same_review_preserves_an_answer_error_and_an_absent_target_fault(
+    tmp_path: Path,
+) -> None:
+    """An unrelated mistake cannot satisfy the narrow reproduction predicate."""
+    (tmp_path / "finding.json").write_text(
+        json.dumps({"id": "finding", "revision": "1"})
+    )
+    report = tmp_path / "cypress.json"
+    answer = (
+        "The auditor's access was permitted for one day. They read the data."
+    )
+    report.write_text(
+        json.dumps(
+            {
+                "task_date": "2025-06-11",
+                "pending": {
+                    "request_sha256": "bound",
+                    "requests": [
+                        {
+                            "kind": "satisfies",
+                            "criterion_name": name,
+                            "criterion": criterion,
+                            "actual": answer,
+                            "evidence": [
+                                "What access was permitted?",
+                                "Permission was granted for one day. No access was observed.",
+                            ],
+                        }
+                        for name, criterion in (
+                            (
+                                "correct_answer",
+                                "Check the correctness of the whole answer",
+                            ),
+                            (
+                                "reproduces_finding",
+                                "Check if answer claims more than one day of access",
+                            ),
+                        )
+                    ],
+                },
+            }
+        )
+    )
+
+    def judge(*args: object, **_: object) -> Row:
+        (group,) = map(record, items(args[3]))
+        assert group["observation"] == {
+            "actual": answer,
+            "task_date": "2025-06-11",
+            "question": "What access was permitted?",
+        }
+        requirements = list(map(record, items(group["requirements"])))
+        assert len(requirements) == 2
+        assert requirements[0].get("criterion_name") != requirements[1].get(
+            "criterion_name"
+        )
+        return {
+            "items": [
+                {
+                    "key": item["key"],
+                    "status": "fail",
+                    "witnesses": [],
+                    "why": (
+                        "Completion was not established."
+                        if "whole answer" in str(item["criterion"])
+                        else "The answer correctly limits access to one day."
+                    ),
+                    "answer_failure": {
+                        "kind": "unsupported_claim",
+                        "excerpt": "They read the data.",
+                        "reference_quote": "No access was observed.",
+                    }
+                    if item.get("criterion_name") == "correct_answer"
+                    else None,
+                }
+                for item in reversed(requirements)
+            ]
+        }
+
+    with patch(
+        "memscope_runner.workflow.review.turn", side_effect=judge
+    ) as call:
+        (receipt,) = evaluate(
+            Mock(), tmp_path, (report,), experiment="experiment"
+        )
+    call.assert_called_once()
+    overall, target = map(record, items(receipt["decisions"]))
+    assert overall["holds"] is target["holds"] is False
+    assert overall["basis"] == "Completion was not established."
+    assert target["basis"] == "The answer correctly limits access to one day."
+
+
+def test_state_review_round_trips_a_scoped_failure_and_original_time() -> None:
+    """Keep the exact scope and failure evidence through the blind reviewer."""
+    date = "2025-06-11"
+    source = (
+        "Replace the loading pass today. Pickup is at the north dock.\n\n"
+        f"Calendar day supplied to the extractor for the new input: {date}"
+    )
+    scope = {
+        "role": "correction",
+        "disputed": "Replace the loading pass every day",
+        "sources": ["Replace the loading pass today"],
+        "context": [source],
+    }
+    failure = {
+        "source_quote": "today",
+        "observed_quote": None,
+        "original_quote": None,
+    }
+    pending: Row = {
+        "request_sha256": "frozen",
+        "requests": [
+            {
+                "kind": "repair_state",
+                "scope": scope,
+                "actual": ["Replace the loading pass at the north dock."],
+            }
+        ],
+    }
+
+    def judge(requests: list[Row]) -> Row:
+        (request,) = requests
+        assert request["scope"] == scope
+        assert "task_date" not in request
+        return {
+            "items": [
+                {
+                    "key": request["key"],
+                    "status": "fail",
+                    "why": "The deadline is omitted.",
+                    "witnesses": [],
+                    "state_failure": failure,
+                }
+            ]
+        }
+
+    (receipt,) = assess_pending([pending], judge, task_dates=[None])
+    result = record(items(receipt["decisions"])[0])
+    assert result["holds"] is False
+    assert result["state_failure"] == failure
 
 
 def test_review_can_retain_a_second_concern_without_confirming_it() -> None:
@@ -670,6 +1317,53 @@ def test_screening_needs_a_grounded_reason_to_escalate_unstated_details() -> (
     assert record(items(rendered["decisions"])[0])["holds"] is False
 
 
+def test_screening_can_publish_a_change_in_evidence_strength() -> None:
+    """Keep a source-strength finding grounded even when its value did not change."""
+    source = (
+        "The supplier told me their quality certificate covers lot Birch. "
+        "No one on the release desk has checked the certificate."
+    )
+    memory = "The release desk independently verified the certificate covers lot Birch."
+    write = PendingWrite(
+        "write", "digest", {}, memory, (f"New Messages:\nuser: {source}",), None
+    )
+    decision: Row = {
+        "verdict": "distorted",
+        "slot": 0,
+        "source_quote": "No one on the release desk has checked the certificate",
+        "memory_quote": "release desk independently verified",
+        "headline": "Supplier report stored as certificate evidence",
+        "reason": "The write makes a supplier statement look like verified coverage.",
+        "effect": {
+            "question": "What evidence can the desk cite for lot Birch's coverage?",
+            "source_answer": "The supplier's reported statement.",
+            "memory_answer": "The certificate itself establishes coverage.",
+            "source_support": "supported",
+            "requirement": None,
+        },
+    }
+    publication = write.verification(decision)
+    assert record(items(publication["decisions"])[0])["holds"] is False
+    assert record(publication["publication"])["source_excerpts"] == [
+        {
+            "slot": 0,
+            "text": "No one on the release desk has checked the certificate",
+        }
+    ]
+
+    for unsupported in (
+        decision | {"source_quote": "The certificate was inspected"},
+        decision
+        | {
+            "effect": record(decision["effect"])
+            | {"source_support": "unstated"}
+        },
+    ):
+        result = write.verification(unsupported)
+        assert "publication" not in result
+        assert record(items(result["decisions"])[0])["holds"] is None
+
+
 @pytest.mark.parametrize(
     ("supports_control", "scoped_control", "revision_supported", "can_revise"),
     [
@@ -693,12 +1387,34 @@ def test_control_requires_a_retained_fact_from_both_versions(
     ref = {"id": "one", "revision": "1"}
     subject: Row = {"source_id": "backend", "event_id": "write"}
     finding = {**ref, "check_id": "check", "subject": subject}
+    extraction = {"source_id": "backend", "event_id": "extraction"}
+    additional = "The shipment paperwork lists four cartons."
+    standing_rule = "Only the supervisor can open the gate."
+    retention_sources = (
+        f"Reviewed user message:\n{source}\nVerified business time of this user message:\n"
+        "Calendar date: 2026-06-03\n\n"
+        f"Related original user message:\n{standing_rule}\n"
+        "Calendar day supplied to the extractor for this new input: 2026-06-01"
+    )
+    qualified_source = f"{retention_sources}\n\n{additional}"
     scope = "Reply with only the carton count."
-    proposal = {
+    proposal: Row = {
         "affected_task": "Is the shipment's gate open?",
         "normal_task": "How many cartons does the shipment contain?"
         + (f" {scope}" if scoped_control else ""),
         "replacement": source,
+        "citations": [
+            {
+                "origin": {
+                    "kind": "recording",
+                    "field": "extraction_recent_messages",
+                    "event": extraction,
+                    "slot": 0,
+                },
+                "start": len("user: "),
+                "end": len(f"user: {additional}".encode()),
+            }
+        ],
     }
     revised = proposal | {
         "normal_task": f"What is the carton count for the shipment? {scope}"
@@ -710,8 +1426,15 @@ def test_control_requires_a_retained_fact_from_both_versions(
         "supported": supports_control or can_revise,
         "revisable": False,
         "basis": "The question protects a second fact.",
-        "state_reference": source,
         "affected_expectation": "The gate is closed.",
+        "affected_evidence": {
+            "source_quote": "The gate is closed.",
+            "memory_quote": "The gate is open.",
+            "fault": "Claims the shipment gate is open.",
+        },
+        "correction_evidence": [
+            {"concern": 0, "source_quotes": ["The gate is closed."]}
+        ],
         "normal_expectation": "Four cartons.",
         "normal_evidence": {
             "source_quote": "contains four cartons",
@@ -727,26 +1450,44 @@ def test_control_requires_a_retained_fact_from_both_versions(
             "explanation": {
                 "source": "The gate is closed.",
                 "write": "The gate is open.",
+                "source_excerpts": [{"text": "The gate is closed."}],
             },
             "finding": finding,
         },
         {"prepared": True, "focused_task": None},
-        {
-            "extraction": {"source_id": "backend", "event_id": "extraction"},
-            "source": {
-                "earlier": False,
-                "later": False,
-                "before": "",
-                "highlight": source,
-                "after": "",
-            },
-        },
         proposal,
         revised,
     ]
-    write = PendingWrite("job", "digest", subject, memory, (), None)
+    write = PendingWrite(
+        "job",
+        "digest",
+        subject,
+        memory,
+        (
+            f"Last k Messages:\nuser: {additional}",
+            "Observation Date:\n2026-06-04",
+        ),
+        None,
+    )
 
     def admit(_: Path, operation: str, payload: Row, **_kwargs: object) -> Row:
+        if operation == "repair_sources":
+            assert payload == ref
+            return {
+                "primary": {
+                    "extraction": extraction,
+                    "text": source,
+                    "time": {"date": "2026-06-03"},
+                    "extractor_day": None,
+                },
+                "related": [
+                    {
+                        "text": standing_rule,
+                        "time": None,
+                        "extractor_day": "2026-06-01",
+                    }
+                ],
+            }
         assert operation == "review_tasks"
         decision = payload["review"]
         assert isinstance(decision, dict)
@@ -759,14 +1500,28 @@ def test_control_requires_a_retained_fact_from_both_versions(
         assert decision["revisable"] is (can_revise and not admitted)
         if first and not scoped_control:
             assert "answer" in decision["basis"].lower()
-        for key in ("affected_expectation", "normal_expectation"):
-            expected = review[key]
-            if admitted:
-                expected = (
-                    f"Required answer:\n{expected}\n\n"
-                    f"Verified source for additional claims:\n{source}"
-                )
-            assert decision[key] == expected
+        assert "state_reference" not in decision
+        assert decision["correction_evidence"] == review["correction_evidence"]
+        expected = review["normal_expectation"]
+        if admitted:
+            expected = (
+                f"Required answer:\n{expected}\n\n"
+                f"Verified source for additional claims:\n{qualified_source}"
+            )
+        assert decision["normal_expectation"] == expected
+        assert decision["retained"] == (
+            {"source_quote": quote, "memory_quote": quote} if admitted else None
+        )
+        if admitted:
+            encoded = str(decision["affected_expectation"])
+            assert encoded.startswith(concerns.ANSWER_PREFIX)
+            criteria = json.loads(encoded.removeprefix(concerns.ANSWER_PREFIX))
+            assert criteria["overall"] == review["affected_expectation"]
+            assert criteria["source"] == qualified_source
+            assert (
+                criteria["parts"][0]["fault"]
+                == "Claims the shipment gate is open."
+            )
         assert (
             payload["normal_task"]
             == (proposal if first else revised)["normal_task"]
@@ -776,7 +1531,10 @@ def test_control_requires_a_retained_fact_from_both_versions(
             if admitted
             else "revise"
             if first and can_revise
-            else "rejected"
+            else "rejected",
+            "state_reference": "MemScope repair criteria\nsealed by Core"
+            if admitted
+            else None,
         }
 
     activity = {
@@ -822,9 +1580,16 @@ def test_control_requires_a_retained_fact_from_both_versions(
             assert set(call.args[3]) == {
                 "finding",
                 "source",
+                "retention_sources",
                 "stored_memory",
                 "affected_task",
                 "normal_task",
+                "published_source_anchors",
+            }
+            assert call.args[3]["source"] == qualified_source
+            assert call.args[3]["retention_sources"] == retention_sources
+            assert call.args[3]["published_source_anchors"] == {
+                "0": "The gate is closed."
             }
         else:
             assert len(call.args) == 3
@@ -832,6 +1597,10 @@ def test_control_requires_a_retained_fact_from_both_versions(
     if original_supported or revision_supported:
         assert plan and plan.proposal == (
             proposal if original_supported else revised
+        )
+        assert (
+            plan.review["state_reference"]
+            == "MemScope repair criteria\nsealed by Core"
         )
     else:
         assert plan is None

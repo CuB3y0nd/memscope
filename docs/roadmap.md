@@ -18,7 +18,8 @@ its own evidence. A completed demonstration does not certify a release.
 | The debugger can explain an observation | Preserve native call behavior. Read the exact authorized historical evidence or show the broken link. Rebuild indexes without changing the answer. |
 | A check confirmed a fault | Approve an evidence profile and question, freeze the actual subject, applicable independent inputs and coverage. Verify the violated obligation and its witness. |
 | A warning arrived in time | Independently confirm a real defect and make it readable in Workbench before first relevant use. Record misses and uncertainty. Report [restored probes](https://github.com/CuB3y0nd/memscope/blob/9fb6e68/benchmarks/repair/README.md#what-happens-when-a-task-starts-without-waiting-for-review) and natural arrivals separately. |
-| One edit addressed the observed behavior | Restore two separate writable copies from one verified baseline. For an eligible historical task, preserve its full input and verify the original model request. Reproduce the failure and recover the affected behavior. Preserve a separate fact from the edited record in a normal task and verify that both requests received their own copy of the record. |
+| The edit set addressed the observed behavior | Restore two separate writable copies from one verified baseline. For an eligible historical task, preserve its full input and verify the original model request. Reproduce the failure and recover the affected behavior. Preserve a separate fact in the normal task and prove which exact versions entered both requests. |
+| The edit set corrected confirmed memory faults | Assess every exact original and replacement record against its own verified source. When neither copy exhibits the target fault in its answer, verify a correct edited answer and comparable passing normal tasks. Report the narrower state correction for the same approval flow. |
 | The demo repair took effect | Approve an exact comparison and one stopped demo independently. Recheck the live precondition, consume one permit, verify the native effect and obtain fresh state and behavior results. Stop on ambiguity. |
 | Automated work is safe to run | Prove scope, isolation, authorized egress, metering, enforceable limits and cleanup for the actual runtime. Keep manual investigation available when a gate fails. |
 | The product is releasable | Reproduce the documented slice from a clean host. Qualify revocation, retention, recovery, non-interference, resource bounds, browser access and workload-specific performance. |
@@ -96,6 +97,35 @@ can demonstrate a protection mechanism. Keep its results separate from
 the frequency of naturally occurring failures. Evaluate original external
 traces independently of new native runs. [Security cases](research/security-benchmark-evidence.md)
 
+## Related-memory investigation and repair
+
+The related-memory flow has separate acceptance for diagnosing a related
+memory, qualifying an exact edit set and applying it. Each stage requires
+its own recorded evidence. Keep controlled checks separate from repeated
+production-path model evaluations.
+
+1. **Follow the affected request.** From a Finding, inspect other memories
+   actually submitted to that request and their own original sources.
+   Identify each by its immutable version and show gaps or revoked access.
+   For Aspen, distinguish the tentative location from the separate note
+   that mentions it. Verify that the latter actually entered both arms.
+2. **Test a specific change.** On independent copies, reuse the affected
+   and normal tasks. Show what changes with a controlled intervention on
+   the related memory. Keep the observed influence distinct from the
+   record's own source-backed assessment.
+3. **Qualify a repair.** Use one candidate flow for a replacement of any
+   admitted record and for a bounded set. Independently assess the change
+   to each record, show the exact inventory difference, and verify recovery
+   and preservation on the same frozen tasks. Include cases where a
+   related record alone is the candidate and where both records are
+   required. Report any remaining Finding obligations.
+4. **Qualify application separately.** Show the exact set in Workbench and
+   bind one approval to it and to a stopped demo. Exercise stale
+   preconditions, partial or uncertain effects where applicable,
+   reconciliation, and a fresh recheck before enabling set application.
+
+[Experiment and application decision](adr/0003-isolate-experiments-and-authorize-native-repair.md#related-memory-repair)
+
 ## Workstream entry points
 
 - Capture, read permissions and coverage are tracked in [#3](https://github.com/CuB3y0nd/memscope/issues/3),
@@ -115,8 +145,8 @@ traces independently of new native runs. [Security cases](research/security-benc
 
 Each capability needs its own qualification. Keep historical observation
 available without a Runner, and manual investigation available without an
-Analyst. The MVP supports a verified replacement on one stopped demo.
-Production writes, search-policy edits, prompt changes, simulated context
+Analyst. The MVP limits application to the verified set on one stopped demo.
+Production writes, search-policy edits, prompt changes, live context
 filters, extra memory backends and deployment-wide automatic mutation are
 out of scope. A correct memory used in the wrong context can be diagnosed
 even when no safe memory edit is available.

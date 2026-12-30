@@ -11,11 +11,13 @@ pub(super) struct Work {
     proposed: bool,
     has_edit: bool,
     analyst_outcome: Option<String>,
+    analyst_abstention: Option<Json<Stop>>,
     review_outcome: Option<String>,
     verification_outcome: Option<String>,
     reviewed: bool,
     admitted: bool,
     rejected: Option<Json<Vec<Stop>>>,
+    revision_rejection: Option<Json<Vec<Stop>>>,
     stopped: Option<Json<Vec<Stop>>>,
     interrupted: bool,
 }
@@ -52,10 +54,16 @@ impl Work {
             Stage::PatchProposed
         } else if self.proposed {
             Stage::HypothesisReady
+        } else if let Some(Json(mut reasons)) = self.revision_rejection {
+            // Lead with the independently established reason the task needs revision.
+            reasons.push(Stop::NoProposal);
+            Stage::Stopped { reasons }
         } else if analyst == Some("completed") {
-            Stage::Stopped {
-                reasons: vec![Stop::NoProposal],
+            let mut reasons = vec![Stop::NoProposal];
+            if let Some(Json(abstention)) = self.analyst_abstention {
+                reasons.push(abstention);
             }
+            Stage::Stopped { reasons }
         } else if analyst.is_some() {
             Stage::Investigating
         } else {

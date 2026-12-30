@@ -91,6 +91,47 @@ def main() -> None:
             {"source_id": EXECUTION_SOURCE, "event_id": events[0]["event_id"]},
         ),
     )["check_id"]
+    subject = {"source_id": EXECUTION_SOURCE, "event_id": events[0]["event_id"]}
+    uncertain = check(
+        "approve", approval_settings("task_behavior", EXECUTION_SOURCE)
+    )
+    registration = check("run", run_body(uncertain, subject))
+    uncertain_receipt = check("read", registration["check_id"])
+    assert uncertain_receipt["outcome"] == "inconclusive"
+    hidden_uncertain = check(
+        "approve",
+        approval_settings("task_behavior", EXECUTION_SOURCE, private=True),
+    )
+    registration = check("run", run_body(hidden_uncertain, subject))
+    hidden_receipt = check("read", registration["check_id"])
+    assert hidden_receipt["outcome"] == "inconclusive"
+
+    triage = "findings/inbox"
+    request(triage, 401, token=EXECUTION_TOKEN)
+    work = request(triage, token=READ_TOKEN)
+    assert work["items"][0]["check"] == uncertain_receipt
+    assert work["items"][0]["kind"] == "inconclusive"
+    cursor = work["next"]
+    assert cursor is not None
+    older_work = request(f"{triage}?after={cursor}", token=READ_TOKEN)
+    first = {
+        row["entry"]["check_id"]
+        for row in work["items"]
+        if row["kind"] == "violation"
+    }
+    older = {
+        row["entry"]["check_id"]
+        for row in older_work["items"]
+        if row["kind"] == "violation"
+    }
+    assert not first & older
+    assert set(ids) <= first | older
+    assert hidden not in first | older
+    assert hidden_receipt["check_id"] not in {
+        row["check"]["check_id"]
+        for row in work["items"] + older_work["items"]
+        if row["kind"] == "inconclusive"
+    }
     overview = request(overview_path, token=READ_TOKEN)
     assert int(overview["open_findings"]) == int(initial["open_findings"]) + 33
     assert len(overview["priority"]) == 5
@@ -110,7 +151,10 @@ def main() -> None:
     checks_path = f"overview/checks?zone=Asia%2FShanghai&day={date}"
     request(checks_path, 401, token=EXECUTION_TOKEN)
     page = request(checks_path, token=READ_TOKEN)
-    assert page["checks"][0]["id"] == ids[-1]
+    assert [row["id"] for row in page["checks"][:2]] == [
+        uncertain_receipt["check_id"],
+        ids[-1],
+    ]
     assert page["next"] is not None
     following = request(f"{checks_path}&after={page['next']}", token=READ_TOKEN)
     first_ids = {row["id"] for row in page["checks"]}
@@ -159,6 +203,11 @@ def main() -> None:
         approval,
     )
     assert revoked.returncode == 0, revoked.stderr
+    assert check_command("revoke", uncertain).returncode == 0
+    assert all(
+        row.get("check") != uncertain_receipt
+        for row in request(triage, token=READ_TOKEN)["items"]
+    )
     assert request("findings", token=READ_TOKEN) == before
     assert (
         request(overview_path, token=READ_TOKEN)["open_findings"]

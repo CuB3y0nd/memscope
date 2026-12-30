@@ -23,13 +23,13 @@ from benchmarks.runner.restored.verification import CapturedRun
 from benchmarks.runner.snapshot import import_snapshot
 
 
-def confirmed_replacement(
+def confirmed_replacements(
     journal: AttemptJournal,
     completed: dict[str, ProducerCompletion | None],
     comparison: Comparison,
     path: Path,
-) -> dict[str, str]:
-    """Require a settled capture and exactly one matching standalone write."""
+) -> list[dict[str, str]]:
+    """Require settled capture of the entire exact edit set."""
     backend = journal.capture["backend"]["id"]
     save_private(
         path.with_name("mutation-completion.json"),
@@ -49,8 +49,7 @@ def confirmed_replacement(
         for report in completed.values()
     ):
         raise ValueError("The native update lacks settled evidence")
-    event = comparison.mutation_reference(list(events), "treatment", backend)
-    return {"source_id": backend, "event_id": text(event)}
+    return comparison.mutation_references(list(events), "treatment", backend)
 
 
 def register_original(
@@ -165,7 +164,7 @@ def register_checkpoint(
     journal: AttemptJournal,
     captured: CapturedRun,
     manifest_file: Path,
-) -> tuple[dict[str, object], list[str]]:
+) -> tuple[dict[str, object], dict[str, str]]:
     """Register the sealed owner readback at the matched actual task entry."""
     manifest_bytes = manifest_file.read_bytes()
     manifest = observed.path.parent / "checkpoint-manifest.json"
@@ -213,6 +212,7 @@ def register_checkpoint(
             },
         },
     )
-    return {"source_id": backend, "event_id": receipt["event_id"]}, list(
-        observed.values.values()
-    )
+    return {
+        "source_id": backend,
+        "event_id": receipt["event_id"],
+    }, observed.values

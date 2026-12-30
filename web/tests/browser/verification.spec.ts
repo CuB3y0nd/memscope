@@ -467,6 +467,16 @@ test("keeps approval and fresh results with their own comparison when edits matc
       capture_complete: true,
     },
   };
+  const invalidRecheck = {
+    ...verified,
+    state: "failed",
+    recheck: {
+      ...verified.recheck,
+      state: "inconclusive",
+      state_scope_invalid: true,
+    },
+  };
+  let currentApproval = verified;
   const partial = {
     target_label: "Second sandbox",
     expires_at: "1799000000",
@@ -480,19 +490,56 @@ test("keeps approval and fresh results with their own comparison when edits matc
   const current = experiment();
   const earlier = experiment();
   const queued = experiment();
-  const pending = experiment();
+  const pending = {
+    ...experiment(),
+    outcome: "state_correction_verified",
+    control: { ...arm("violated"), behavior: result("Booking", "satisfied") },
+    recovery: {
+      ...recovery,
+      affected: { ...recovery.affected, original: recovery.affected.corrected },
+    },
+  };
   const offer = {
     target_id: crypto.randomUUID(),
     target_label: "Stopped travel instance",
     declined: false,
   };
+  const companion = {
+    source_id: "contract-source",
+    event_id: crypto.randomUUID(),
+  };
+  const grouped = {
+    ...experiment(),
+    recovery: {
+      ...recovery,
+      related_changes: [
+        {
+          subject: companion,
+          original_memory: "The team confirmed a booking.",
+          replacement_memory: "The team discussed a booking.",
+        },
+      ],
+    },
+    repair_offer: { ...offer, target_id: crypto.randomUUID() },
+  };
+  const companionOnly = {
+    ...experiment(),
+    recovery: {
+      ...grouped.recovery,
+      replacement_memory: recovery.original_memory,
+      edits: undefined,
+    },
+    repair_approval: verified,
+  };
   let publishOffer = false;
   let publishEdits = false;
+  let publishCompanionOnly = false;
   await page.route(`**/v1/findings/${selection}/experiments`, (route) =>
     route.fulfill({
       json: {
         experiments: [
-          { ...current, repair_approval: verified },
+          ...(publishCompanionOnly ? [companionOnly] : []),
+          { ...current, repair_approval: currentApproval },
           { ...earlier, repair_approval: partial },
           { ...queued, repair_approval: approved },
           publishOffer
@@ -504,6 +551,7 @@ test("keeps approval and fresh results with their own comparison when edits matc
                 repair_offer: offer,
               }
             : pending,
+          grouped,
         ],
         truncated: false,
       },
@@ -545,6 +593,11 @@ test("keeps approval and fresh results with their own comparison when edits matc
   const checks = page.getByRole("region", { name: "Post-application checks" });
   await expect(checks.getByText("Passed", { exact: true })).toHaveCount(3);
   await expect(reports).toContainText("Repair verified");
+  currentApproval = invalidRecheck;
+  await page.evaluate(() => window.dispatchEvent(new Event("journal-commit")));
+  await expect(checks).toContainText(
+    "The fresh memory review did not cite evidence within its approved scope.",
+  );
   const pick = (name: string) =>
     page
       .getByRole("tablist", { name: "Comparisons" })
@@ -584,8 +637,11 @@ test("keeps approval and fresh results with their own comparison when edits matc
     "Apply to Agent Memory",
   );
   await expect(decision.getByRole("button")).toHaveText(["Apply", "Decline"]);
+  await expect(
+    reports.getByText("Target Fault Absent", { exact: true }),
+  ).toBeVisible();
   await expect(decision).toContainText(
-    "Replace this memory with the tested version, then rerun the affected task and the normal task to verify the repair.",
+    "Apply the verified wording to this memory.",
   );
   await decision.getByRole("link", { name: "Review related findings" }).click();
   await expect(
@@ -610,6 +666,40 @@ test("keeps approval and fresh results with their own comparison when edits matc
     target_id: offer.target_id,
     decision: "approve",
   });
+  await pick("Earlier 4");
+  await expect(
+    reports.getByRole("heading", { name: "Tested Memory Changes" }),
+  ).toBeVisible();
+  await expect(
+    reports.getByRole("link", { name: "Open Related Memory Write" }),
+  ).toHaveAttribute("href", new RegExp(companion.event_id));
+  await expect(decision).toContainText("Apply all 2 tested changes together");
+  await expect(
+    decision.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(1);
+  const groupRoute = `/v1/experiments/${grouped.reference.id}/1/decision`;
+  await page.route(`**${groupRoute}`, (route) =>
+    route.fulfill({ json: grouped.reference }),
+  );
+  const groupRequest = page.waitForRequest((candidate) =>
+    candidate.url().endsWith(groupRoute),
+  );
+  await decision.getByRole("button", { name: "Apply", exact: true }).click();
+  expect((await groupRequest).postDataJSON()).toEqual({
+    target_id: grouped.repair_offer.target_id,
+    decision: "approve",
+  });
+  publishCompanionOnly = true;
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: "Finding summary" }).getByRole("status"),
+  ).toHaveText("Related repair verified");
+  await expect(reports.locator("del")).toHaveText(["confirmed"]);
+  await expect(reports.locator("ins")).toHaveText(["discussed"]);
+  await expect(reports).not.toContainText("The user booked a ticket");
+  await expect(reports).toContainText(
+    "The original memory still has an open finding.",
+  );
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);

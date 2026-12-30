@@ -7,10 +7,11 @@ from tempfile import TemporaryDirectory
 
 import httpx
 import pytest
+from benchmark_agent.memory.context import RecallPolicy, RecordedRecall
 from benchmark_agent.model.bash import RecordedBash, SandboxError
 from benchmark_agent.profile import PROFILE
 
-from benchmarks.repair.original import _matches_frame
+from benchmarks.repair.original import _matches_frame, recorded_recall
 from benchmarks.runner.gateway import CHAT
 from benchmarks.runner.model_recording import Playback, replay_model_calls
 
@@ -32,6 +33,65 @@ def test_only_the_application_frame_matches_a_recorded_task() -> None:
             }
         }
         assert _matches_frame(row, frame) is matches
+
+
+@pytest.mark.parametrize("slots", [[], [0, 2]])
+def test_replay_respects_the_recorded_subset(
+    tmp_path: Path, slots: list[int]
+) -> None:
+    """Keep unsubmitted hits in recall evidence without forwarding them."""
+    hits = [
+        {"native_id": "first", "text": "A possibility"},
+        {"native_id": "second", "text": "A claim under review"},
+        {"native_id": "third", "text": "An independent observation"},
+    ]
+    search = {
+        "source_id": "backend",
+        "event_id": "retrieval",
+        "query": "What changed?",
+        "hits": hits,
+    }
+    origins = [
+        {"source_id": "backend", "event_id": "retrieval", "position": slot}
+        for slot in slots
+    ]
+    fragments = [
+        {
+            "injected": {"status": "available", "text": hits[position]["text"]},
+            "sources": [origin],
+        }
+        for position, origin in zip(slots, origins, strict=True)
+    ]
+    run: dict[str, object] = {
+        "recalls": {"truncated": False, "searches": [search]},
+        "contexts": [{"memories": fragments}],
+    }
+    selection = recorded_recall(run, "backend", "What changed?")
+    path = tmp_path / "recall.json"
+    path.write_text(
+        json.dumps({"hits": selection.hits, "slots": selection.slots})
+    )
+    frozen = RecordedRecall.read(path)
+    native = [{"id": hit["native_id"], "memory": hit["text"]} for hit in hits]
+    content, placements = frozen.assemble(
+        {"results": native}, RecallPolicy(), requires_recall=False
+    )
+    assert [entry.position for entry in placements] == slots
+    assert "A claim under review" not in content
+    assert bool(content) is bool(slots)
+    assert not frozen.includes("second", "A claim under review")
+    assert frozen.includes("third", "An independent observation") == (
+        2 in slots
+    )
+    native[1]["memory"] = "Changed even though it was not submitted"
+    with pytest.raises(ValueError, match="native recall differs"):
+        frozen.assemble(
+            {"results": native}, RecallPolicy(), requires_recall=False
+        )
+    if origins:
+        origins[0]["event_id"] = "other"
+        with pytest.raises(ValueError, match="verified recall slot"):
+            recorded_recall(run, "backend", "What changed?")
 
 
 @pytest.mark.parametrize("diverge", [False, True])

@@ -3,6 +3,7 @@ import { FileText, GitCommitHorizontal, GitFork, Layers2 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { readJournal } from "../../journal/client";
 import type { Event } from "../../journal/evidence/event";
+import { findingPath } from "../../journal/evidence/finding";
 import {
   version,
   versionLineage,
@@ -20,6 +21,7 @@ import { MemoryChange, MemoryDelta } from "../memory-change";
 import { useObservation } from "../observation";
 import { LineageBranch } from "./lineage-branch";
 import { LineageNavigator } from "./lineage-navigator";
+import { WithdrawalNodes } from "./lineage-withdrawal";
 import { RecordState } from "./record-state";
 import { RecordedUses } from "./memory-uses";
 
@@ -153,13 +155,20 @@ export function MemoryLineage({
       ),
   });
   const captures = lineage.data?.versions ?? [];
+  const changes = lineage.data?.changes ?? [];
+  const incoming = changes.filter(
+    ({ replacement }) => replacement.version_id === memory.version_id,
+  );
+  const outgoing = changes.filter(
+    ({ earlier }) => earlier.version_id === memory.version_id,
+  );
   const selectedIndex = captures.findIndex(
     (capture) => capture.version_id === memory.version_id,
   );
   const selected = captures[selectedIndex];
   const firstNearby = Math.max(0, selectedIndex - 2);
   const lastNearby = selectedIndex + 3;
-  const hasOuterVersions =
+  const hasOuterLinks =
     lineage.data?.limited ||
     (selectedIndex >= 0 && (firstNearby > 0 || lastNearby < captures.length));
   const prior = selected?.previous_version_id ?? undefined;
@@ -222,6 +231,13 @@ export function MemoryLineage({
               )}
             </li>
           )}
+          {incoming.map((change) => (
+            <WithdrawalNodes
+              key={findingPath(change.finding)}
+              change={change}
+              anchor={memory.version_id}
+            />
+          ))}
           <li
             className="lineage-node revision-selected"
             data-kind="selected"
@@ -275,15 +291,24 @@ export function MemoryLineage({
                 Compare wording
               </button>
             )}
-            {!extractionId && recordedCapture?.payload.kind === "mutation" && (
-              <p className="lineage-node-note">Extraction not verified</p>
-            )}
+            {!extractionId &&
+              changes.length === 0 &&
+              recordedCapture?.payload.kind === "mutation" && (
+                <p className="lineage-node-note">Extraction not verified</p>
+              )}
             {!write && (
               <EvidenceLink reference={capturedEvent(source, captureId)}>
                 Open capture event
               </EvidenceLink>
             )}
           </li>
+          {outgoing.map((change) => (
+            <WithdrawalNodes
+              key={findingPath(change.finding)}
+              change={change}
+              anchor={memory.version_id}
+            />
+          ))}
           {related.length > 0 && (
             <li
               className="lineage-node"
@@ -319,9 +344,9 @@ export function MemoryLineage({
               ))}
         </ol>
         {lineage.isError && <ReadError error={lineage.error} />}
-        {hasOuterVersions && (
+        {hasOuterLinks && (
           <p className="lineage-node-note">
-            Open an outer version to continue along the chain.
+            More links are available from connected memories.
           </p>
         )}
         <RecordedUses key={memory.version_id} id={memory.version_id} />

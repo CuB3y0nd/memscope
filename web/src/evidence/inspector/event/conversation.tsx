@@ -16,20 +16,24 @@ const maxFocusedParts = 256;
 /** Read conversation evidence and reveal the checked selection only on an exact match. */
 export function ConversationInput({
   event,
+  field,
   value,
   focus,
 }: {
   event: Event;
+  field: ConversationHighlight["field"];
   value: CapturedText;
   focus: ConversationHighlight | null | undefined;
 }) {
-  const attachment = event.contents?.find(
-    ({ field }) => field === "extraction_new_messages",
-  );
+  const attachment = event.contents?.find((part) => part.field === field);
+  const label =
+    field === "extraction_recent_messages"
+      ? "Recent Messages"
+      : "Conversation input";
   return (
-    <section className="conversation-input" aria-label="Conversation input">
+    <section className="conversation-input" aria-label={label}>
       <div className="conversation-heading">
-        <h4>Conversation input</h4>
+        <h4>{label}</h4>
       </div>
       {focus === null && (
         <Unknown>
@@ -89,7 +93,7 @@ function AttachedConversation({
     chunks <= maxFocusedParts,
   );
   const parts = useInfiniteQuery({
-    queryKey: ["conversation", source, id, direct],
+    queryKey: ["conversation", source, id, field, direct],
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }) => {
       if (!direct) return readContentPart(source, id, field, pageParam, signal);

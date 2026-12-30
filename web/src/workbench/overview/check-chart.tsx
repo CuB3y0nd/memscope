@@ -47,7 +47,7 @@ export function CheckChart({
     <>
       <dl className="chart-headline">
         <div>
-          <dt>Check Decisions</dt>
+          <dt>Original Check Decisions</dt>
           <dd>{totals.decisions.toLocaleString()}</dd>
         </div>
         <div>

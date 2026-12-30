@@ -1,9 +1,10 @@
-"""Bind the approved proposal to one observed native write and one cold baseline."""
+"""Bind approved writes to their exact observations and one cold baseline."""
 
 import json
 from hashlib import sha256
 from pathlib import Path
 
+from benchmark_agent.memory.context import RecordedRecall
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import read, save_private
 from memscope_runner.workflow import Row, Stopped
@@ -17,21 +18,49 @@ from benchmarks.runner.journal import AttemptJournal
 def freeze(plan: Plan, intake: Path) -> Row:
     """Resolve identity by the exact observation. Never rediscover it by text."""
     origin = intake / "origin"
-    subject = record(plan.finding["subject"])
     raw = (origin / "journal.json").read_bytes()
     events = items(record(json.loads(raw))["events"])
-    (write,) = (
-        record(row["observation"])
-        for row in map(record, events)
-        if row["source_id"] == subject["source_id"]
-        and record(row["observation"])["event_id"] == subject["event_id"]
+    mutations = {}
+    for row in map(record, events):
+        observation = record(row["observation"])
+        key = (text(row["source_id"]), text(observation["event_id"]))
+        mutations[key] = record(observation["payload"])
+    proposed = []
+    if plan.proposal.get("replacement") is not None:
+        proposed.append(
+            (
+                record(plan.finding["subject"]),
+                text(plan.proposal["replacement"]),
+            )
+        )
+    proposed.extend(
+        (record(edit["subject"]), text(edit["replacement"]))
+        for edit in map(record, items(plan.proposal.get("related_edits", [])))
     )
-    mutation = record(write["payload"])
-    if mutation.get("kind") != "mutation" or mutation.get("change") != "write":
-        raise Stopped("This proposal does not identify a committed write.")
-    native_id = text(mutation["native_id"])
-    previous = text(mutation["text"])
-    replacement = text(plan.proposal["replacement"])
+    replacements = []
+    for subject, replacement in proposed:
+        mutation = mutations.get(
+            (text(subject["source_id"]), text(subject["event_id"]))
+        )
+        if (
+            mutation is None
+            or mutation.get("kind") != "mutation"
+            or mutation.get("change") != "write"
+        ):
+            raise Stopped("This proposal does not identify a committed write.")
+        replacements.append(
+            {
+                "native_id": text(mutation["native_id"]),
+                "previous": text(mutation["text"]),
+                "content": replacement,
+            }
+        )
+    if not 1 <= len(replacements) <= 4 or len(
+        {edit["native_id"] for edit in replacements}
+    ) != len(replacements):
+        raise Stopped(
+            "The proposal requires distinct records in one bounded set."
+        )
     history = read_conversation(intake / "input.json")
     receipts = [
         (path.parent, read(path))
@@ -69,8 +98,12 @@ def freeze(plan: Plan, intake: Path) -> Row:
     matching_use = [
         (directory, receipt)
         for directory, receipt in matching_question
-        if {"native_id": native_id, "text": previous}
-        in items(receipt["records"])
+        if all(
+            RecordedRecall.parse(receipt["recall"]).includes(
+                edit["native_id"], edit["previous"]
+            )
+            for edit in replacements
+        )
     ]
     if len(matching_use) > 1:
         raise Stopped(
@@ -92,13 +125,13 @@ def freeze(plan: Plan, intake: Path) -> Row:
             "The original task lacks verified use of the reviewed memory."
         )
     inventory = read(origin / "inventory.json")
-    if (
-        record(inventory["records"]).get(native_id) != previous
-        or previous == replacement
-        or (
-            original is not None
-            and original["checkpoint_sha256"] != inventory["baseline_sha256"]
-        )
+    if any(
+        record(inventory["records"]).get(edit["native_id"]) != edit["previous"]
+        or edit["previous"] == edit["content"]
+        for edit in replacements
+    ) or (
+        original is not None
+        and original["checkpoint_sha256"] != inventory["baseline_sha256"]
     ):
         raise Stopped(
             "The proposed edit no longer matches the native readback."
@@ -107,11 +140,7 @@ def freeze(plan: Plan, intake: Path) -> Row:
         "origin": str(origin),
         "workload": str(intake / "input.json"),
         "inventory": inventory,
-        "replacement": {
-            "native_id": native_id,
-            "previous": previous,
-            "content": replacement,
-        },
+        "replacements": replacements,
         "journal_sha256": sha256(raw).hexdigest(),
         "finding": {
             key: plan.finding[key] for key in ("id", "revision", "subject")

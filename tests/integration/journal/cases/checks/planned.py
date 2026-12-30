@@ -17,7 +17,7 @@ from transport.http import (
     submit,
 )
 
-from benchmarks.repair.review import persist_review
+from benchmarks.repair.review import _MAX_REVIEW_BYTES, persist_review
 
 
 def _observed_attempt(
@@ -222,7 +222,7 @@ def _review_planned_task(
             ),
             (encoded.replace('"holds": true, ', ""), "explicit"),
             ("", "bounded JSON line"),
-            (" " * 8192 + encoded, "bounded JSON line"),
+            (" " * _MAX_REVIEW_BYTES + encoded, "bounded JSON line"),
         )
         for payload, message in invalid:
             try:

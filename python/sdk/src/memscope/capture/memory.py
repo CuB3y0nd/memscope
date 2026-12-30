@@ -141,7 +141,7 @@ def record_extraction(
             status != "returned"
             and output.get("status") in ("available", "truncated")
         )
-        or set(inputs)
+        or set(inputs) - {"recent_message_sources"}
         != {"new_messages", "recent_messages", "existing_memories"}
         or (request is not None and not valid_capture(request))
         or not all(
@@ -201,6 +201,8 @@ def record_extraction(
     }
     if request_capture is not None:
         captured["request"] = request_capture
+    if sources := inputs.get("recent_message_sources"):
+        captured["recent_message_sources"] = sources
     response = capture("extraction_response", output)
     return collector.offer(
         {

@@ -20,6 +20,10 @@ Cedar has a [native state comparison](../docs/research/state-evolution.md).
 Larch, Rowan, and Harbor are study inputs. They require different checks
 or experiment conditions before they can demonstrate a fault.
 Harbor also requires qualified repeated feedback between tasks.
+The [earlier Juniper study](scenarios/memory-evolution/studies/juniper-preference-withdrawn.json)
+uses the same scenario schema to exercise withdrawal across two native
+records. Its [evaluation](../docs/research/state-evolution.md#juniper-cross-record-withdrawal)
+runs separately from REPLAY.
 
 ## Author a Scenario
 

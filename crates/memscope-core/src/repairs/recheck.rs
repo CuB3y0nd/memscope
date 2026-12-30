@@ -112,8 +112,7 @@ pub async fn recheck(
                 &mut snapshot,
                 &reservation,
                 &request.binding,
-                &app.native_id,
-                &app.replacement,
+                &app.replacements.0,
             )
             .await?;
         snapshot.commit().await?;

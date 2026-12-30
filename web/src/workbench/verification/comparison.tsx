@@ -5,6 +5,7 @@ import { ComparisonChecks } from "./checks";
 /** Decision published for a single isolated comparison. */
 const outcomes = {
   passed: "The required comparison checks passed",
+  state_correction_verified: "Memory Correction Verified",
   control_not_reproduced: "The original copy did not reproduce the problem",
   not_met: "The proposed change did not pass verification",
   inconclusive: "There is not enough evidence to verify this change",

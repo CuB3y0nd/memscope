@@ -610,28 +610,65 @@ test("keeps findings without a published comparison in the inbox", async ({
     "Window omitted",
     "Waiver misattributed",
   ];
-  await page.route("**/v1/findings", (route) =>
+  const unresolved = {
+    check_id: "undetermined-check",
+    check: { id: "approval", revision: "1" },
+    check_name: "Source fidelity",
+    subject: { source_id: source, event_id: "unverified-write" },
+    outcome: "inconclusive",
+    requirements: [null],
+    checked_at: "2026-02-17T00:00:00Z",
+    through: "42",
+    method: "local",
+    method_version: 1,
+    input: null,
+    gaps: ["The source is missing."],
+  };
+  await page.route("**/v1/checks/undetermined-check", (route) =>
+    route.fulfill({ json: unresolved }),
+  );
+  await page.route("**/v1/findings/inbox**", (route) =>
     route.fulfill({
-      json: {
-        truncated: false,
-        findings: stories.map((summary, index) => ({
-          id: `finding-${String(index + 1)}`,
-          revision: String(index + 1),
-          check_id: `check-${String(index + 1)}`,
-          check: { id: "approval", revision: "1" },
-          check_name: "Source fidelity",
-          subject_kind: "mutation",
-          investigation: null,
-          has_comparison: index === 0,
-          subject: {
-            source_id: source,
-            event_id: `00000000-0000-4000-8000-00000000000${String(index + 1)}`,
+      json: new URL(route.request().url()).searchParams.has("after")
+        ? {
+            items: [
+              {
+                kind: "inconclusive",
+                check: unresolved,
+                preview: "Unverified collection",
+              },
+            ],
+            next: null,
+          }
+        : {
+            next: "check-4",
+            items: stories.map((summary, index) => ({
+              kind: "violation",
+              entry: {
+                id: `finding-${String(index + 1)}`,
+                revision: String(index + 1),
+                check_id: `check-${String(index + 1)}`,
+                check: { id: "approval", revision: "1" },
+                check_name: "Source fidelity",
+                subject_kind: "mutation",
+                investigation:
+                  index === 3
+                    ? {
+                        stage: "stopped",
+                        reasons: ["treatment_state_undetermined"],
+                      }
+                    : null,
+                has_comparison: index === 0,
+                subject: {
+                  source_id: source,
+                  event_id: `00000000-0000-4000-8000-00000000000${String(index + 1)}`,
+                },
+                through: "42",
+                checked_at: "2026-02-17T00:00:00Z",
+                summary,
+              },
+            })),
           },
-          through: "42",
-          checked_at: "2026-02-17T00:00:00Z",
-          summary,
-        })),
-      },
     }),
   );
   await page.goto(`${credentials().baseUrl}/findings`);
@@ -664,9 +701,23 @@ test("keeps findings without a published comparison in the inbox", async ({
   await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(1);
   await findings.getByLabel("Search findings").fill("refund");
   await expect(findings.getByRole("status")).toHaveText(
-    "No findings match these filters.",
+    "No matches in the checks loaded so far.",
   );
   await chooseOption(status, "All statuses");
   await findings.getByLabel("Search findings").clear();
   await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(4);
+  await findings.getByRole("button", { name: "More results" }).click();
+  await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(5);
+  await chooseOption(status, "Inconclusive");
+  await expect(findings.getByRole("table").locator("tbody tr")).toHaveCount(2);
+  await expect(
+    findings.getByText("Check inconclusive", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    findings.getByText("Repair inconclusive", { exact: true }),
+  ).toBeVisible();
+  await findings.getByRole("link", { name: "Unverified collection" }).click();
+  await expect(
+    inspector(page).getByRole("heading", { name: "Inconclusive", exact: true }),
+  ).toBeVisible();
 });

@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
+import { Fragment } from "react";
 import { EvidenceLink } from "../../evidence/links";
-import { HighlightedText } from "../../evidence/highlighted-text";
 import { useObservation } from "../../evidence/observation";
 import { readJournal } from "../../journal/client";
 import type { FindingDetail } from "../../journal/evidence/finding";
@@ -9,7 +9,8 @@ import {
   capturedEvent,
   capturedMemory,
 } from "../../journal/evidence/references";
-import { ReadError } from "../../ui/status";
+import { Loading, ReadError, Unknown } from "../../ui/status";
+import { EvidenceComparison, EvidenceSource } from "./evidence-comparison";
 
 /** Read the exact notice and version bodies used for this check. */
 export function StateTransitionEvidence({
@@ -35,127 +36,166 @@ export function StateTransitionEvidence({
             ),
   });
   const notice = useObservation(scope.notice.source_id, scope.notice.event_id);
-  const updated = useObservation(
+  const write = useObservation(
     finding.subject.source_id,
     finding.subject.event_id,
   );
-  const before = previous.data?.text;
-  const current = updated.data?.observation.payload;
-  const after = current?.kind === "mutation" ? current.text : null;
+  const current = write.data?.observation.payload;
+  const flaggedText =
+    write.data &&
+    BigInt(write.data.position) <= BigInt(finding.through) &&
+    current?.kind === "mutation" &&
+    current.change === "write"
+      ? current.text
+      : null;
   const input = notice.data?.observation.payload;
-  const versionErrors = [previous.error, updated.error];
+  const noticeText =
+    notice.data &&
+    BigInt(notice.data.position) <= BigInt(finding.through) &&
+    input?.kind === "task_started" &&
+    input.input.status === "available"
+      ? input.input.text
+      : null;
   const sources = explanation?.source_excerpts ?? [];
-  const previousSelection = sources.find(({ slot }) => slot === 0)?.text;
-  const noticeSelection = sources.find(
-    ({ slot }) => slot === (prior === null ? 0 : 1),
-  )?.text;
+  const selectionsAt = (index: number) =>
+    sources.filter(({ slot }) => slot === index).map(({ text }) => text);
 
   return (
-    <>
-      <section
-        className="finding-source"
-        aria-labelledby="transition-evidence-title"
+    <section className="finding-source" aria-labelledby="finding-source">
+      <h2 id="finding-source">Evidence</h2>
+      <EvidenceComparison
+        memory={
+          <>
+            <TransitionQuote
+              text={flaggedText}
+              selections={
+                explanation?.write_excerpt ? [explanation.write_excerpt] : []
+              }
+              pending={write.isPending}
+              error={write.error}
+            />
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {!scope.replacement_version_id && (
+                <EvidenceLink
+                  reference={capturedEvent(
+                    finding.subject.source_id,
+                    finding.subject.event_id,
+                    finding.through,
+                  )}
+                >
+                  Open recorded write
+                </EvidenceLink>
+              )}
+              {scope.original_notice && (
+                <EvidenceLink
+                  reference={capturedEvent(
+                    scope.original_notice.source_id,
+                    scope.original_notice.event_id,
+                    finding.through,
+                  )}
+                >
+                  Open original source
+                </EvidenceLink>
+              )}
+            </div>
+          </>
+        }
       >
-        <h2 id="transition-evidence-title">
-          {prior === null ? "What Was Recorded" : "What Changed"}
-        </h2>
-        <div
-          className="evidence-quotes"
-          data-layout={prior === null ? undefined : "columns"}
-        >
-          {prior !== null && (
-            <figure>
-              <figcaption>Previous Version</figcaption>
-              <blockquote className="wrap-anywhere whitespace-pre-wrap">
-                {typeof before === "string" ? (
-                  <TransitionText text={before} selection={previousSelection} />
-                ) : previous.isSuccess ? (
-                  "Content unavailable."
-                ) : null}
-              </blockquote>
-              <EvidenceLink reference={capturedMemory(prior)}>
-                Open previous version
-              </EvidenceLink>
-            </figure>
-          )}
-          <figure>
-            <figcaption>
-              {prior === null ? "Initial Memory" : "Updated Memory"}
-            </figcaption>
-            <blockquote className="wrap-anywhere whitespace-pre-wrap">
-              {typeof after === "string" ? (
-                <TransitionText
-                  text={after}
-                  selection={explanation?.write_excerpt}
-                />
-              ) : updated.isSuccess ? (
-                "Content unavailable."
-              ) : null}
-            </blockquote>
-            <EvidenceLink
-              reference={capturedEvent(
-                finding.subject.source_id,
-                finding.subject.event_id,
-                finding.through,
-              )}
-            >
-              {prior === null ? "Open write" : "Open update"}
+        <EvidenceSource label="Change Notice">
+          <TransitionQuote
+            text={noticeText}
+            selections={selectionsAt(prior === null ? 0 : 1)}
+            pending={notice.isPending}
+            error={notice.error}
+          />
+          <EvidenceLink
+            reference={capturedEvent(
+              scope.notice.source_id,
+              scope.notice.event_id,
+              finding.through,
+            )}
+          >
+            Open change notice
+          </EvidenceLink>
+        </EvidenceSource>
+        {prior !== null && (
+          <EvidenceSource label="Previous Version">
+            <TransitionQuote
+              text={previous.data?.text ?? null}
+              selections={selectionsAt(0)}
+              pending={previous.isPending}
+              error={previous.error}
+            />
+            <EvidenceLink reference={capturedMemory(prior)}>
+              Open previous version
             </EvidenceLink>
-          </figure>
-        </div>
-        {versionErrors.map(
-          (error, index) => error && <ReadError key={index} error={error} />,
+          </EvidenceSource>
         )}
-      </section>
-      <section className="finding-source" aria-labelledby="change-notice">
-        <h2 id="change-notice">Change Notice</h2>
-        <div className="evidence-quotes">
-          <figure>
-            {input?.kind === "task_started" &&
-              input.input.status === "available" && (
-                <blockquote className="wrap-anywhere whitespace-pre-wrap">
-                  <TransitionText
-                    text={input.input.text}
-                    selection={noticeSelection}
-                  />
-                </blockquote>
-              )}
-            <EvidenceLink
-              reference={capturedEvent(
-                scope.notice.source_id,
-                scope.notice.event_id,
-                finding.through,
-              )}
-            >
-              Open original notice
-            </EvidenceLink>
-          </figure>
-        </div>
-        {notice.error && <ReadError error={notice.error} />}
-      </section>
-    </>
+      </EvidenceComparison>
+    </section>
+  );
+}
+
+function TransitionQuote({
+  text,
+  selections,
+  pending,
+  error,
+}: {
+  text: string | null;
+  selections: string[];
+  pending: boolean;
+  error: Error | null;
+}) {
+  if (pending) return <Loading>Reading the recorded evidence…</Loading>;
+  if (error) return <ReadError error={error} />;
+  if (text === null)
+    return <Unknown>The recorded text is unavailable.</Unknown>;
+  return (
+    <blockquote className="wrap-anywhere whitespace-pre-wrap">
+      <TransitionText text={text} selections={selections} />
+    </blockquote>
   );
 }
 
 function TransitionText({
   text,
-  selection,
+  selections,
 }: {
   text: string;
-  selection: string | null | undefined;
+  selections: string[];
 }) {
-  const start = selection ? text.indexOf(selection) : -1;
-  if (!selection || start < 0 || start !== text.lastIndexOf(selection))
-    return text;
+  const ranges = selections
+    .flatMap((selection) => {
+      const start = text.indexOf(selection);
+      return selection && start >= 0 && start === text.lastIndexOf(selection)
+        ? [{ start, end: start + selection.length }]
+        : [];
+    })
+    .sort((a, b) => a.start - b.start);
+  const merged: typeof ranges = [];
+  for (const range of ranges) {
+    const previous = merged.at(-1);
+    if (previous && range.start < previous.end) {
+      previous.end = Math.max(previous.end, range.end);
+    } else {
+      merged.push(range);
+    }
+  }
+  const context = merged.map(({ start }, index) =>
+    text.slice(merged[index - 1]?.end ?? 0, start),
+  );
+  const tail = text.slice(merged.at(-1)?.end ?? 0);
+  if (!/[\p{L}\p{N}]/u.test(context.join("") + tail)) return text;
   return (
-    <HighlightedText
-      excerpt={{
-        before: text.slice(0, start),
-        highlight: selection,
-        after: text.slice(start + selection.length),
-        earlier: false,
-        later: false,
-      }}
-    />
+    <>
+      {merged.map(({ start, end }, index) => (
+        <Fragment key={start}>
+          {context[index]}
+          <mark>{text.slice(start, end)}</mark>
+        </Fragment>
+      ))}
+      {tail}
+    </>
   );
 }

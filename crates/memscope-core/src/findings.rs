@@ -1,6 +1,7 @@
 //! Admission and authorized reads for independently established problems.
 
 mod guard;
+mod list;
 mod memory_use;
 mod progress;
 
@@ -23,12 +24,17 @@ const INBOX_LIMIT: u16 = 32;
 /// Read visible checks, experiment links and the approved reason in one query.
 /// The reason was verified at publication. Check whether its immutable inputs
 /// still exist without downloading, reconstructing or parsing their bodies.
+/// A completed task revision with no new proposal retains the preceding
+/// review rejection without reading its private feedback.
 pub(crate) const FINDING_QUERY: &str = "
     SELECT f.finding_id, f.revision, f.result, f.current, b.subject_kind,
-        CASE WHEN state.position IS NOT NULL THEN jsonb_build_object(
+        CASE WHEN state.position IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
             'notice', jsonb_build_object('source_id', state.notice_source, 'event_id', state.notice_event),
-            'prior_version_id', state.previous_version_id
-        ) END AS transition,
+            'original_notice', CASE WHEN original.position IS NOT NULL THEN
+                 jsonb_build_object('source_id', original.notice_source, 'event_id', original.notice_event)
+            END,
+            'replacement_version_id', replacement.observed_version_id
+        )) || jsonb_build_object('prior_version_id', state.previous_version_id) END AS transition,
         EXISTS (
             SELECT 1 FROM finding_experiments e
             WHERE e.finding_revision = f.revision AND e.withdrawn_at IS NULL
@@ -36,15 +42,19 @@ pub(crate) const FINDING_QUERY: &str = "
         i.finding_revision IS NOT NULL AS prepared,
         i.interrupted_at IS NOT NULL AS interrupted,
         p.finding_revision IS NOT NULL AS proposed,
-        p.proposal ->> 'replacement' IS NOT NULL AS has_edit,
-        analyst.outcome AS analyst_outcome, reviewer.outcome AS review_outcome,
+        (p.proposal ->> 'replacement' IS NOT NULL
+            OR COALESCE(jsonb_array_length(p.proposal->'related_edits'), 0)>0) AS has_edit,
+        analyst.outcome AS analyst_outcome, analyst.abstention AS analyst_abstention,
+        reviewer.outcome AS review_outcome,
         verification.outcome AS verification_outcome,
         (trial.criteria_digest IS NOT NULL OR COALESCE(p.round = 3, false)
-            AND p.proposal ->> 'replacement' IS NOT NULL) AS reviewed,
+            AND p.proposal ->> 'replacement' IS NOT NULL
+            AND COALESCE(jsonb_array_length(p.proposal->'related_edits'),0)=0) AS reviewed,
         attempt.experiment_id IS NOT NULL AS admitted, trial.rejected, attempt.stops AS stopped,
+        prior_review.rejected AS revision_rejection,
         CASE WHEN a.proof #>> '{verification,publication,reason}' IS NOT NULL AND CASE
             WHEN b.registered_check = 'state_transition' THEN EXISTS (
-                SELECT FROM reviewable_state_change_at(r.source_id, r.event_id, a.through)
+                SELECT FROM reviewable_state_change_at(r.source_id, r.event_id, a.through, r.basis_position)
             ) ELSE EXISTS (
                 SELECT FROM reviewable_write_sources provenance
                 WHERE provenance.source_id = r.source_id AND provenance.write_event_id = r.event_id
@@ -60,11 +70,15 @@ pub(crate) const FINDING_QUERY: &str = "
     JOIN check_registrations r ON r.registration_id = f.finding_id
     JOIN check_attempts a ON a.attempt_id = f.result ->> 'check_id'
     JOIN check_bindings b ON b.approval_id = r.approval_id
-    LEFT JOIN LATERAL state_change_at(r.source_id, r.event_id, a.through) state
+    LEFT JOIN LATERAL state_change_at(r.source_id, r.event_id, a.through, r.basis_position) state
        ON b.registered_check = 'state_transition'
+    LEFT JOIN LATERAL state_change_at(r.source_id, r.event_id, a.through) original
+       ON r.basis_position IS NOT NULL
+    LEFT JOIN journal_events replacement ON replacement.position = r.basis_position
+       AND replacement.source_id = r.source_id
     LEFT JOIN finding_investigations i ON i.finding_revision = f.revision AND f.current
     LEFT JOIN LATERAL (
-        SELECT round, outcome FROM finding_turns WHERE identity = i.finding_revision::text
+        SELECT round, outcome, abstention FROM finding_turns WHERE identity = i.finding_revision::text
             AND purpose = 'investigation' AND dispatched_at IS NOT NULL
         ORDER BY round DESC LIMIT 1
     ) analyst ON TRUE
@@ -75,6 +89,9 @@ pub(crate) const FINDING_QUERY: &str = "
     ) p ON TRUE
     LEFT JOIN finding_task_reviews trial ON trial.finding_revision = p.finding_revision
         AND trial.round = p.round
+    LEFT JOIN finding_task_reviews prior_review ON prior_review.finding_revision = i.finding_revision
+        AND prior_review.round = 1 AND prior_review.feedback IS NOT NULL
+        AND analyst.round = 2 AND analyst.outcome = 'completed' AND p.round IS NULL
     LEFT JOIN finding_turns reviewer ON reviewer.identity = i.finding_revision::text
         AND reviewer.purpose = 'probe_review' AND reviewer.round = p.round
         AND reviewer.dispatched_at IS NOT NULL
@@ -166,6 +183,8 @@ pub(crate) struct ReviewedFinding {
     pub(crate) current: bool,
     /// Approved record and notice for a qualified state transition.
     pub(crate) transition: Option<TransitionEvidence>,
+    /// Later creation that qualified the selected earlier record.
+    pub(crate) basis_position: Option<i64>,
     /// Source-fidelity explanation verified against retained original evidence.
     pub(crate) review: Option<ReviewEvidence>,
     /// Approved explanation anchored to the reviewed native change and notice.
@@ -173,6 +192,13 @@ pub(crate) struct ReviewedFinding {
 }
 
 impl ReviewedFinding {
+    /// The currently readable, independently published result and excerpts.
+    pub(crate) fn explanation(&self) -> Option<&FindingExplanation> {
+        self.transition_explanation
+            .as_ref()
+            .or_else(|| self.review.as_ref().map(|review| &review.explanation))
+    }
+
     /// Use the same verified publication for Workbench and the scoped Analyst.
     pub(crate) fn take_explanation(&mut self) -> Option<FindingExplanation> {
         self.transition_explanation
@@ -279,7 +305,7 @@ impl Journal {
             "SELECT EXISTS (
                 SELECT FROM public_finding_revisions f
                 JOIN check_registrations r ON r.registration_id=f.finding_id
-                JOIN LATERAL state_change_at(r.source_id, r.event_id, (f.result->>'through')::bigint) e ON true
+                JOIN LATERAL state_change_at(r.source_id, r.event_id, (f.result->>'through')::bigint, r.basis_position) e ON true
                 LEFT JOIN memory_version_content old ON old.position=e.previous_position
                 JOIN memory_version_content new ON new.position=e.position
                 WHERE f.revision=$1 AND f.current
@@ -306,8 +332,24 @@ impl Journal {
         id: &str,
         revision: &str,
     ) -> Result<Option<FindingEvidence>, Error> {
-        let detail = self.finding_review(token, id, revision).await?;
-        Ok(detail.review.map(ReviewEvidence::excerpts))
+        self.authorize_read(token)?;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let detail = Self::finding_at(&mut tx, id, parse_revision(revision)?).await?;
+        let evidence = if let Some(review) = detail.review {
+            let time = review
+                .source_time(&mut tx, detail.finding.through.get())
+                .await?;
+            let mut evidence = review.excerpts();
+            evidence.source_time = time;
+            Some(evidence)
+        } else {
+            None
+        };
+        tx.commit().await?;
+        Ok(evidence)
     }
 
     /// Resolve the exact public revision and revalidate its approved text.
@@ -326,7 +368,7 @@ impl Journal {
     }
 
     /// Use the caller's snapshot for Findings and related authorized reads.
-    async fn finding_at(
+    pub(crate) async fn finding_at(
         tx: &mut PgConnection,
         id: &str,
         revision: i64,
@@ -345,19 +387,24 @@ impl Journal {
         let current = row.current;
         let transition = row.transition.take();
         let finding = row.finding();
-        let publication = sqlx::query_scalar::<_, Option<Json<FindingExplanation>>>(
-            "SELECT NULLIF(proof #> '{verification,publication}', 'null'::jsonb)
-             FROM check_attempts WHERE attempt_id = $1",
+        let (publication, basis_position) = sqlx::query_as::<
+            _,
+            (Option<Json<FindingExplanation>>, Option<i64>),
+        >(
+            "SELECT NULLIF(proof #> '{verification,publication}', 'null'::jsonb), r.basis_position
+             FROM check_attempts JOIN check_registrations r USING (registration_id)
+             WHERE attempt_id = $1",
         )
         .bind(&finding.check_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(Error::NotFound)?
-        .map(|Json(explanation)| explanation);
+        .ok_or(Error::NotFound)?;
+        let publication = publication.map(|Json(explanation)| explanation);
         let (review, transition_explanation) = if transition.is_some() {
             (
                 None,
-                finding_explanation::readable_transition(tx, &finding, publication).await?,
+                finding_explanation::readable_transition(tx, &finding, publication, basis_position)
+                    .await?,
             )
         } else {
             (
@@ -369,6 +416,7 @@ impl Journal {
             finding,
             current,
             transition,
+            basis_position,
             review,
             transition_explanation,
         })

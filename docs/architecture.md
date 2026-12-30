@@ -127,7 +127,7 @@ require the verified predecessor. Missing evidence stays inconclusive.
 
 ## Validate and apply a repair
 
-A Candidate Patch binds an exact one-record replacement to a verified native baseline. Deletion and creation are separate backend capabilities and are outside this application path. Replacements and removals bind the expected native identity, version, and necessary physical preconditions. Creation binds an approved native scope, current absence evidence, persistence obligation, and authoritative source. Qualify scope, content, duplicates, identity assignment, index effects, and unknown outcomes per operation. Execute the same qualified adapter semantics through separately registered local entry points for experimentation and demo application. The MVP performs native store interventions. Use historical evidence to diagnose retrieval, context, or application mechanisms, and report mechanism defects as such.
+A Candidate Patch binds an ordered set of exact replacements to a verified native baseline. Deletion and creation are separate backend capabilities and are outside this application path. Replacements and removals bind the expected native identity, version, and necessary physical preconditions. Creation binds an approved native scope, current absence evidence, persistence obligation, and authoritative source. Qualify scope, content, duplicates, identity assignment, index effects, and unknown outcomes per operation. Execute the same qualified adapter semantics through separately registered local entry points for experimentation and demo application. The MVP performs native store interventions. Use historical evidence to diagnose retrieval, context, or application mechanisms, and report mechanism defects as such.
 
 Prepare a single complete cold baseline from an approved quiescent test instance. Freeze the materialized native indexes, memory and history stores, behavior-relevant task state, and dependency and identity mappings. The manifest binds actual source scope, consistency cut, configuration, per-file integrity, and the associated Journal boundary. A captured state observation supports evidence checks. Native restarts require the complete executable artifact. Secure and qualify the restore in a disposable copy before admitting an experiment. Take observer-sensitive state measurements at qualified side-effect-free boundaries or from verified separate observation copies.
 
@@ -141,15 +141,39 @@ Before dispatch, freeze the tasks, configuration, checkpoints, roles, repetition
 
 Every required slot must resolve to a real subject in the admitted run. A blank inventory, an absent event, an incomplete capture and an unresolved judgment have different meanings. Verify the relevant coverage before relying on absence. A failed or missing normal control cannot authorize application.
 
-For a repair of one written memory, freeze an affected task and a normal task
-before testing. The affected task should fail under the original evidence and
-recover after the edit. The normal task checks a different useful fact that
-the same record should continue to supply. It must pass in both copies.
+For a memory repair, freeze an affected task and a normal task
+before testing. The Reviewer establishes which specific wrong behavior the
+affected task can reproduce. One blind review records both that behavior and
+overall correctness for each answer. The state review reads each exact replaced
+record and its own independent source. Core freezes the exact corrective excerpts selected independently
+within the published Finding. The preservation check uses the original record
+and approved normal question. A verified change notice governs the facts it
+updates. The prior version supports facts that remain in force.
+Bounded related passages can substantiate a conflict with an assertion in the
+edited record. A scoped rejection requires a literal citation within the
+approved evidence. A contextual conflict also requires a literal quote from the
+edited record. An unsupported rejection leaves that copy's evidence unresolved.
+Core verifies the complete inventory difference. The edited copy
+must answer correctly without the targeted fault. The normal task
+checks a different useful fact carried by the edited record and must pass on
+both copies.
+
+A recovery claim requires the original answer to reproduce the targeted
+fault. When independent review establishes its absence on both copies, the
+same comparison can verify a correction to the stored memory. That outcome
+requires the original record to fail its source-backed check and the edited
+record to pass. Both outcomes can qualify the same exact edit for separate
+approval. Workbench identifies the scope of the evidence before application.
+
 Core checks each real model request against the exact record and text in its
-own sealed checkpoint. It compares the recall rank and the request after
-masking just the changed memory text. A passing answer with missing or
-different use evidence leaves preservation unverified. A task supported by
-another record can check for spillover as a separate experiment.
+own sealed checkpoint. It compares the request with the edited text masked.
+A native update can re-rank the edited record. Core accepts that movement
+only when it can verify every submitted memory in the same contiguous
+context block, the other memories keep their order, and the remaining
+request is identical. This tests the effect of applying the native edit,
+including its effect on that record's rank. A passing answer with missing
+or different use evidence leaves preservation unverified. A task supported
+by another record can check for spillover as a separate experiment.
 [Probe design](research/repair-probe-design.md)
 
 An observed task has its own replay eligibility. The known input must be
@@ -175,6 +199,43 @@ consume one further execution with fresh copies and no new Analyst turn.
 Inconclusive checks, a failed original control and incompatible recall stop
 the iteration. A second blind review of an ambiguous observation can record
 disagreement. A disputed judgment stays inconclusive.
+
+### Investigate related memory
+
+Use the Finding as the starting observation. A corrected record can be
+present in an affected request while an unchanged record still contributes
+to the mistake. The first failed, comparable repair can list unchanged
+companion slots that both copies actually submitted. Core qualifies them
+against the same cold baseline and the corresponding original writes.
+Slot order, equal text alone, and semantic similarity supply no authority.
+The revision reads each qualified slot or its original source only when
+needed. Related slots carry no fault verdict and no permission to edit.
+
+In an isolated diagnostic, compare the same recorded request with and
+without one verified slot. Freeze question, model, time and every other
+request field. Judge the specific failure on both responses and retain
+uncertain or unchanged outcomes. This can establish influence for that
+request. A legitimate record can influence an incorrect conclusion,
+especially when the task asks for more certainty than the record supports.
+
+The repair workflow uses one sealed set of exact changes, including sets
+of size one. An independently confirmed defect and a source-grounded
+replacement qualify each target. A related record can be the sole target
+when the evidence supports changing it. If the Finding's record is still
+wrong, its original check remains open even when a different edit fixes
+the answer. Compare the approved set on fresh cold copies through native
+updates. Verify each preimage, state correction, preserved fact, and the
+exact remainder of the inventory. Run the same affected and normal tasks,
+and check all actual requests. Use targeted diagnostics before adding
+candidate combinations to avoid a search over every subset.
+
+Apply requires one approval of the complete tested change. For the stopped
+Mem0 demo, the executor verifies the staged Qdrant and SQLite state and
+renews permission just before exchanging the entire state directory.
+A fresh release check reads the promoted state and binds it to the frozen
+tasks. An uncertain exchange keeps both generations and the intent
+for reconciliation before the instance can resume.
+[Repair ADR](adr/0003-isolate-experiments-and-authorize-native-repair.md)
 
 Freeze each execution's evidence and checks by revision. Late evidence can produce a new review without changing the prior result. Runner completion, SDK evidence reception, evaluation, and authorization are separate conditions for application.
 
@@ -279,9 +340,12 @@ open. Snapshots remain available through evidence links and state checks.
 An extraction shows the memories written by that operation. A write shows its own version and links to the extraction. Its activity row links directly to approved findings for that exact write. A published finding can pinpoint the reviewed source message. A link from a write to a shared extraction establishes which operation produced the write.
 
 Each Finding opens with the confirmed discrepancy and a link to the approved
-check. A memory write pairs the source with the actual stored wording. While
-a repair is still proposed, its changes and recorded sources appear before
-the Memory Trace. Published experiments show the tested repair.
+check. The **Evidence** view pairs the **Flagged Memory** with the supporting
+source message or change notice. The supporting evidence includes the
+verified previous version when the check spans versions of the same record.
+A separate write associated with a cross-record change can be opened from
+**Memory Trace**. While a repair is still proposed, its changes and recorded
+sources appear before the trace. Published experiments show the tested repair.
 The **Memory Trace** follows qualified observations at the check's boundary.
 Verified use points to the actual model request at its own evidence boundary.
 If investigation stops at a task check, Workbench shows the recorded stop
@@ -311,6 +375,10 @@ The Inspector opens a lineage graph with a current write in Memory Activity.
 Separate connectors represent verified version changes, extraction outputs,
 and model use. A dashed connection leads to snapshot or deletion evidence for
 the same native record. This connection leaves native version order unknown.
+For a confirmed cross-record change, a distinct connector links the earlier
+record, the later change notice and the write observed in the other session.
+The Finding and both capture references open directly from the relationship.
+Native deletion or a repair remains a separate observed event.
 The graph pages verified model requests and groups each page by session. Task
 previews show the recorded question and answer when available. Use evidence
 establishes model input. Demonstrating an effect on the answer requires
