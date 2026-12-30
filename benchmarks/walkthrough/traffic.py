@@ -2,8 +2,9 @@
 
 import os
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from benchmark_agent.profile import model_url
@@ -27,21 +28,36 @@ def replay_timeout(workload: Path) -> int:
     return LIVE_TASK_SECONDS * frames + 90
 
 
-def sources() -> dict[str, Scenario]:
-    """Offer scenarios with an independently checkable controlled failure."""
-    evolution = {
-        key: value
-        for key, value in catalog("memory-evolution").items()
-        if value.native_writes
+@dataclass(frozen=True)
+class ReplaySource:
+    """A live scenario and its category from the authoring catalog."""
+
+    category: Literal["integrity", "evolution"]
+    scenario: Scenario
+
+
+def sources() -> dict[str, ReplaySource]:
+    """Offer controlled failures that qualify for the supported review paths."""
+    integrity = catalog("memory-integrity")
+    evolution = catalog("memory-evolution")
+    return {
+        **{
+            key: ReplaySource("integrity", value)
+            for key, value in integrity.items()
+        },
+        **{
+            key: ReplaySource("evolution", value)
+            for key, value in evolution.items()
+            if value.native_writes
+        },
     }
-    return {**catalog("memory-integrity"), **evolution}
 
 
 def capture(
     owner: Journal, root: Path, name: str, *, protect_replies: bool = False
 ) -> None:
     """Freeze the simulation before calling the example agent."""
-    scenario = sources()[name]
+    scenario = sources()[name].scenario
     history, update_count = simulate(name, scenario)
     workload = root / "input.json"
     save_private(workload, asdict(history))
@@ -65,6 +81,16 @@ def capture(
         protect_replies=protect_replies,
         update_count=update_count,
         native_writes=scenario.native_writes,
+        read_only=frozenset(
+            message.message_id
+            for session, captured in zip(
+                scenario.sessions, history.sessions, strict=False
+            )
+            for turn, message in zip(
+                session.turns, captured.messages, strict=True
+            )
+            if turn.read_only
+        ),
     )
     with owner.owner():
         prepare(

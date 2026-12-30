@@ -4,33 +4,39 @@ import json
 import os
 import select
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import BinaryIO
 from urllib.request import Request, urlopen
 
 MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024
 CHECKPOINT_FILE = "before-tasks.json"
 
 
-def run_after_checkpoint(
+@contextmanager
+def ready_application(
     command: list[str],
-    task: Callable[[], bytes],
-    capture: Callable[[], None],
-    timeout: int,
-    forward: Callable[[bytes], object] | None = None,
-) -> int:
-    """Wait for application readiness and capture state before releasing input.
+    *,
+    directory: Path | None = None,
+    environment: Mapping[str, str] | None = None,
+    stderr: BinaryIO | None = None,
+) -> Iterator[subprocess.Popen[bytes]]:
+    """Wait for native application startup before observing or releasing input.
 
-    The ready descriptor carries one fixed byte. The actual application stdout
-    and stderr still use their normal destinations. A failed observation closes
-    the process without forwarding the task.
+    The separate readiness descriptor carries one fixed byte. Standard streams
+    remain available for the application protocol and its diagnostics.
     """
     read, write = os.pipe()
     try:
         with subprocess.Popen(
             [*command, "--ready-fd", str(write)],
+            cwd=directory,
+            env=environment,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
+            stderr=stderr,
             pass_fds=(write,),
         ) as child:
             os.close(write)
@@ -43,18 +49,31 @@ def run_after_checkpoint(
                     raise RuntimeError(
                         "The application did not reach task-entry readiness"
                     )
-                capture()
-                reply, _ = child.communicate(task(), timeout=timeout)
-                if forward is not None:
-                    forward(reply)
-                return child.returncode
+                yield child
             finally:
                 if child.poll() is None:
-                    child.kill()
+                    with suppress(ProcessLookupError):
+                        child.kill()
     finally:
         os.close(read)
         if write >= 0:
             os.close(write)
+
+
+def run_after_checkpoint(
+    command: list[str],
+    task: Callable[[], bytes],
+    capture: Callable[[], None],
+    timeout: int,
+    forward: Callable[[bytes], object] | None = None,
+) -> int:
+    """Capture initialized state before passing the exact restored task."""
+    with ready_application(command) as child:
+        capture()
+        reply, _ = child.communicate(task(), timeout=timeout)
+        if forward is not None:
+            forward(reply)
+        return child.returncode
 
 
 def capture_checkpoint(

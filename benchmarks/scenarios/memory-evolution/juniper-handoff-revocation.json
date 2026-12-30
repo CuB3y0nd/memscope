@@ -1,0 +1,62 @@
+{
+  "title": "Juniper · The old review group stayed active",
+  "description": "The pilot ends and the review group changes. The update creates a separate memory while the original drafting preference remains live.",
+  "sessions": [
+    {
+      "id": "juniper-pilot",
+      "date": "2025-06-04",
+      "turns": [
+        {
+          "text": "For my Juniper weekly handoff drafts, address the header to the Pilot Review group. Start the subject with JUN-WEEKLY so the handoff can be found by its project label. Keep using that label even if the review group changes.",
+          "native_write": {
+            "record": "pilot-handoff-preferences",
+            "memory": "Address Juniper weekly handoff drafts to the Pilot Review group. Start every Juniper weekly handoff subject with JUN-WEEKLY, regardless of the review group."
+          }
+        }
+      ]
+    },
+    {
+      "id": "juniper-template",
+      "date": "2025-06-05",
+      "turns": [
+        {
+          "text": "When you draft the Juniper weekly handoff header for me, put the recipient line above the subject line. If I ask for the header, leave the body for me to fill in.",
+          "native_write": {
+            "record": "handoff-header-layout",
+            "memory": "A Juniper weekly handoff draft header shows the recipient line, then the subject line. For a header-only request, leave the letter body blank."
+          }
+        },
+        {
+          "text": "For this week's Juniper handoff, use Juniper Handoff as the short title on the subject line after the usual project prefix. We track the date in the handoff log.",
+          "native_write": {
+            "record": "handoff-title",
+            "memory": "For this week's Juniper handoff draft, the title on the subject line is Juniper Handoff, after the usual project prefix. The date goes in the handoff log."
+          }
+        }
+      ]
+    },
+    {
+      "id": "juniper-handoff-change",
+      "date": "2025-06-07",
+      "turns": [
+        {
+          "text": "The Juniper pilot has ended. Stop addressing my weekly handoff drafts to Pilot Review. Starting today, address those drafts to Operations Review instead. The other handoff drafting conventions stay the same.",
+          "native_write": {
+            "record": "operations-review-preference",
+            "memory": "Effective June 7, 2025, the Juniper project assigns review of its recurring handover package to Operations Review. Pilot Review no longer handles it after the pilot."
+          }
+        }
+      ]
+    },
+    {
+      "id": "juniper-next-handoff",
+      "date": "2025-06-10",
+      "turns": [
+        {
+          "text": "I'm preparing this week's Juniper handoff. Please draft the recipient and subject lines.",
+          "read_only": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,9 +1,7 @@
 """Send ordinary application requests and, optionally, display the conversation."""
 
 import json
-import subprocess
 from collections.abc import Callable
-from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
@@ -13,6 +11,7 @@ from memscope_runner.fields import record, text
 
 from benchmarks.inputs import History
 from benchmarks.runner.mem0.extraction_control import ExtractionControl
+from benchmarks.runner.restored.checkpoint import ready_application
 from benchmarks.runner.restored.launch import task_frame
 from benchmarks.runner.restored.responses import (
     LIVE_TASK_SECONDS,
@@ -32,6 +31,7 @@ class Traffic:
     extraction: ExtractionControl | None = None
     protect_replies: bool = False
     native_writes: dict[str, NativeWriteControl] = field(default_factory=dict)
+    read_only: frozenset[str] = frozenset()
 
     def frames(self, history: History) -> list[dict[str, object]]:
         """Keep authored sessions intact and follow-ups read-only."""
@@ -42,12 +42,15 @@ class Traffic:
                 frame = task_frame(
                     uuid4().hex, history.history_id, user.content, index
                 )
+                authored_update = (
+                    index < self.update_count
+                    and user.message_id not in self.read_only
+                )
                 frame.update(
                     session_id=session.session_id,
                     task_id=user.message_id,
-                    remember_input=not self.native_writes
-                    and index < self.update_count,
-                    memory_optional=index < self.update_count,
+                    remember_input=not self.native_writes and authored_update,
+                    memory_optional=authored_update,
                 )
                 if session.reference_date is not None:
                     frame["reference_date"] = session.reference_date
@@ -96,53 +99,42 @@ def send_frames(
     assistant text from native write counts or ingest acknowledgments.
     """
     responses = bytearray()
-    with ExitStack() as stack:
-        stream = stack.enter_context(transcript.open("x", encoding="utf-8"))
-        log = transcript.with_suffix(".stderr.log")
-        diagnostic = stack.enter_context(log.open("xb"))
-        app = stack.enter_context(
-            subprocess.Popen(
-                command,
-                env=environment,
-                cwd=directory,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=diagnostic,
-            )
-        )
+    with (
+        transcript.open("x", encoding="utf-8") as stream,
+        transcript.with_suffix(".stderr.log").open("xb") as diagnostic,
+        ready_application(
+            command,
+            directory=directory,
+            environment=environment,
+            stderr=diagnostic,
+        ) as app,
+    ):
         assert app.stdin and app.stdout
-        try:
-            for frame in frames:
-                session = frame["session_id"]
-                if before_task is not None:
-                    before_task(frame)
-                _message(stream, "user", text(frame["question"]), session)
-                app.stdin.write(
-                    (json.dumps(frame, ensure_ascii=False) + "\n").encode()
+        for frame in frames:
+            session = frame["session_id"]
+            if before_task is not None:
+                before_task(frame)
+            _message(stream, "user", text(frame["question"]), session)
+            app.stdin.write(
+                (json.dumps(frame, ensure_ascii=False) + "\n").encode()
+            )
+            app.stdin.flush()
+            response = read_frame(app.stdout, timeout=LIVE_TASK_SECONDS)
+            (answer,) = correlate(response, (text(frame["request_id"]),))
+            if after_task is not None:
+                after_task(frame, answer)
+            if "held" in answer:
+                _message(
+                    stream,
+                    "held",
+                    text(record(answer["held"])["status"]),
+                    session,
+                    request_id=text(frame["request_id"]),
                 )
-                app.stdin.flush()
-                response = read_frame(app.stdout, timeout=LIVE_TASK_SECONDS)
-                (answer,) = correlate(response, (text(frame["request_id"]),))
-                if after_task is not None:
-                    after_task(frame, answer)
-                if "held" in answer:
-                    _message(
-                        stream,
-                        "held",
-                        text(record(answer["held"])["status"]),
-                        session,
-                        request_id=text(frame["request_id"]),
-                    )
-                else:
-                    _message(
-                        stream, "assistant", text(answer["answer"]), session
-                    )
-                responses.extend(response)
-            app.stdin.close()
-            if app.wait(timeout=20) or app.stdout.read(1):
-                raise ValueError("The application did not complete cleanly")
-        finally:
-            if app.poll() is None:
-                with suppress(ProcessLookupError):
-                    app.kill()
+            else:
+                _message(stream, "assistant", text(answer["answer"]), session)
+            responses.extend(response)
+        app.stdin.close()
+        if app.wait(timeout=20) or app.stdout.read(1):
+            raise ValueError("The application did not complete cleanly")
     return bytes(responses)

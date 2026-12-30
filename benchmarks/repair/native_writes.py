@@ -36,8 +36,17 @@ def replay_writes(
             return
         session = text(frame["session_id"])
         history = text(frame["history_id"])
+        day = frame.get("reference_date")
+        # The simulated administrative entry uses the same authored business
+        # day as the conversation. Its captured input freezes that day with
+        # the notice instead of asking the reviewer to infer it from receipt time.
+        submitted = (
+            notice
+            if day is None
+            else f"Business reference date: {text(day)}\n{notice}"
+        )
         with sdk.task(
-            input=notice, session_id=session, principal=principal
+            input=submitted, session_id=session, principal=principal
         ) as task:
             if change.record in records:
                 store.update(records[change.record], text=change.memory)

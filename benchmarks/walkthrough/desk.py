@@ -154,11 +154,9 @@ class Desk:
             result["sources"] = [
                 {
                     "name": key,
-                    "title": source.title,
-                    "description": source.description,
-                    "category": "evolution"
-                    if source.native_writes
-                    else "integrity",
+                    "title": source.scenario.title,
+                    "description": source.scenario.description,
+                    "category": source.category,
                 }
                 for key, source in self._sources.items()
             ]
@@ -218,7 +216,7 @@ class Desk:
                 )
             )
         result["turns"] = turns
-        result["title"] = self._sources[name].title
+        result["title"] = self._sources[name].scenario.title
         return result
 
 
