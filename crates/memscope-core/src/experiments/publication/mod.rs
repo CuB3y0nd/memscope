@@ -3,10 +3,12 @@
 mod arm;
 pub(super) mod origin;
 
-use memscope_protocol::check::CheckInputDataRef;
+use memscope_protocol::check::{CheckInputDataRef, CheckResult};
+use memscope_protocol::evidence::EventRef;
 use memscope_protocol::experiment::{
-    BehaviorGoal, ExperimentArm, ExperimentRef, ExperimentReport, FindingExperiments,
-    RecoveryEvidence, RepairApproval, RepairOffer, VerificationOutcome,
+    AnswerTrace, BehaviorGoal, ExperimentArm, ExperimentRef, ExperimentReport, FindingExperiments,
+    NativeReplacement, RecoveryChange, RecoveryEvidence, RepairApproval, RepairOffer,
+    VerificationOutcome,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{postgres::PgPoolOptions, types::Json};
@@ -21,6 +23,7 @@ use crate::findings::parse_revision;
 use crate::{Error, Journal};
 use memscope_protocol::finding::{FindingRef, InvestigationStop};
 use memscope_protocol::investigation::evidence::PublishedResult;
+use memscope_protocol::investigation::proposal::RelatedEdit;
 
 /// Bound the comparison history returned with one Finding revision.
 const REPORT_LIMIT: usize = 8;
@@ -57,6 +60,122 @@ impl PublishedComparison {
             recovery: self.recovery,
             repair_offer: None,
             repair_approval,
+        }
+    }
+}
+
+/// Independently reviewed writes retained in proposal order.
+struct WriteSet {
+    anchor: mutation::OriginWrite,
+    primary: bool,
+    originals: Vec<mutation::OriginWrite>,
+    related: Vec<RelatedEdit>,
+}
+
+impl WriteSet {
+    async fn resolve(
+        tx: &mut sqlx::PgConnection,
+        admission: &ExperimentAdmission,
+        owner: Uuid,
+        version: i64,
+        anchor: &CheckResult,
+        readback: &EventRef,
+    ) -> Result<Self, ExperimentError> {
+        let (original, _) = mutation::origin(tx, anchor, &admission.plan, Some(readback)).await?;
+        let proposal = super::trial::verified_proposal(tx, version, admission.plan.id).await?;
+        let primary = proposal
+            .as_ref()
+            .is_none_or(|value| value.replacement.is_some());
+        let related = proposal.map_or_else(Vec::new, |value| value.related_edits);
+        let mut originals = if primary {
+            vec![original.clone()]
+        } else {
+            Vec::new()
+        };
+        for edit in &related {
+            let revision = parse_revision(&edit.finding.revision)?;
+            let (journal, result, kind, _) =
+                origin::current_finding(tx, &edit.finding.id, revision).await?;
+            if journal != owner
+                || kind != "mutation"
+                || result.subject != edit.subject
+                || anchor.subject.source_id != result.subject.source_id
+                || !result.gaps.is_empty()
+            {
+                return Err(ExperimentError::Invalid(
+                    "a related repair lost its independent evidence",
+                ));
+            }
+            let (write, _) = mutation::origin(tx, &result, &admission.plan, None).await?;
+            if originals
+                .iter()
+                .any(|prior| prior.native_id == write.native_id)
+            {
+                return Err(ExperimentError::Invalid("repair targets must be distinct"));
+            }
+            originals.push(write);
+        }
+        Ok(Self {
+            anchor: original,
+            primary,
+            originals,
+            related,
+        })
+    }
+
+    fn native(&self, replacements: &[String]) -> Result<Vec<NativeReplacement>, ExperimentError> {
+        if self.originals.len() != replacements.len()
+            || !self
+                .related
+                .iter()
+                .zip(&replacements[usize::from(self.primary)..])
+                .all(|(edit, body)| &edit.replacement == body)
+        {
+            return Err(ExperimentError::Invalid(
+                "the observed edit set differs from the reviewed proposal",
+            ));
+        }
+        Ok(self
+            .originals
+            .iter()
+            .zip(replacements)
+            .map(|(write, body)| NativeReplacement {
+                native_id: write.native_id.clone(),
+                original_memory: write.body.clone(),
+                replacement_memory: body.clone(),
+            })
+            .collect())
+    }
+
+    fn show_related(
+        &self,
+        evidence: &mut RecoveryEvidence,
+        changes: &[NativeReplacement],
+    ) -> Result<(), ExperimentError> {
+        evidence.related_changes = self
+            .related
+            .iter()
+            .zip(&changes[usize::from(self.primary)..])
+            .map(|(edit, change)| {
+                Ok(RecoveryChange {
+                    subject: edit.subject.clone(),
+                    original_memory: recovery::publishable_text(Some(&change.original_memory))?
+                        .into(),
+                    replacement_memory: recovery::publishable_text(Some(
+                        &change.replacement_memory,
+                    ))?
+                    .into(),
+                })
+            })
+            .collect::<Result<_, ExperimentError>>()?;
+        Ok(())
+    }
+
+    fn displayed_anchor<'a>(&'a self, replacements: &'a [String]) -> &'a str {
+        if self.primary {
+            &replacements[0]
+        } else {
+            &self.anchor.body
         }
     }
 }
@@ -103,12 +222,12 @@ impl ExperimentAdministration {
             "state_observed" => &plan.control.state,
             "task_result" => &plan.control.behavior,
             "mutation" => {
-                let (_, readback) = mutation::origin(&mut tx, &result, &plan, None).await?;
+                let (write, readback) = mutation::origin(&mut tx, &result, &plan, None).await?;
                 let admission = self
                     .admit_in_scope(
                         plan,
                         scope(Some(readback)),
-                        Some((&mut tx, version, task_pointer)),
+                        Some((&mut tx, version, task_pointer, &write)),
                     )
                     .await?;
                 tx.commit().await?;
@@ -177,6 +296,7 @@ impl ExperimentAdministration {
 
     /// Record verified stops on a reviewed public recovery. Passing answer
     /// checks still require comparable normal-task use of the edited record.
+    /// An explicit input release includes only the affected task's verified memories.
     ///
     /// # Errors
     /// Rejects a missing arm, unrelated owner, private comparison, or stale grant.
@@ -185,7 +305,13 @@ impl ExperimentAdministration {
         origin: &str,
         id: Uuid,
         release_task_text: Option<&str>,
+        release_affected_inputs: bool,
     ) -> Result<Vec<InvestigationStop>, ExperimentError> {
+        if release_affected_inputs && release_task_text.is_none() {
+            return Err(ExperimentError::Invalid(
+                "releasing model input requires an approved task and answer release",
+            ));
+        }
         let mut control = arm::read(&self.control).await?;
         let report = verification(&mut control, id).await?;
         let ExperimentScope::Finding {
@@ -203,12 +329,20 @@ impl ExperimentAdministration {
         };
         let mut reasons = super::recovery_stops(Some(before), Some(after));
         let mut treatment = arm::read(&self.treatment).await?;
-        arm::project(&mut control, &report.admission, Arm::Control, Some(before)).await?;
+        arm::project(
+            &mut control,
+            &report.admission,
+            Arm::Control,
+            Some(before),
+            report.outcome,
+        )
+        .await?;
         arm::project(
             &mut treatment,
             &report.admission,
             Arm::Treatment,
             Some(after),
+            report.outcome,
         )
         .await?;
         let pool = PgPoolOptions::new()
@@ -221,55 +355,103 @@ impl ExperimentAdministration {
         if owner != *journal_id || original.check_id != *check_id {
             return Err(ExperimentError::NotFound);
         }
-        let (write, _) =
-            mutation::origin(&mut tx, &original, &report.admission.plan, Some(readback)).await?;
-        let replacement =
-            if reasons.is_empty() || InvestigationStop::permits_repair_revision(&reasons) {
-                match mutation::verify_comparison(
-                    (&mut control, &report.admission.control, before),
-                    (&mut treatment, &report.admission.treatment, after),
-                    &write,
-                )
-                .await
-                {
-                    Ok(replacement) => Some(replacement),
-                    Err(ExperimentError::NormalUseUnverified) => {
-                        reasons.push(InvestigationStop::NormalTaskUseUnverified);
-                        None
-                    }
-                    Err(ExperimentError::Invalid(_)) => {
-                        reasons.push(InvestigationStop::ComparisonUseUnverified);
-                        None
-                    }
-                    Err(error) => return Err(error),
-                }
-            } else if release_task_text.is_some()
-                && reasons.contains(&InvestigationStop::BaselineFailed)
+        let writes = WriteSet::resolve(
+            &mut tx,
+            &report.admission,
+            owner,
+            version,
+            &original,
+            readback,
+        )
+        .await?;
+        let write = &writes.anchor;
+        let mut affected_requests = None;
+        let replacements = if reasons.is_empty()
+            || InvestigationStop::permits_repair_revision(&reasons)
+            || reasons.contains(&InvestigationStop::ImpactNotReproduced)
+        {
+            match mutation::verify_comparison(
+                (&mut control, &report.admission.control, before),
+                (&mut treatment, &report.admission.treatment, after),
+                &writes.originals,
+            )
+            .await
             {
-                // A failed control cannot authorize revision. Release its answer only
-                // if the execution still used the exact approved one-record change.
-                match mutation::checkpoint_replacement(
-                    (&mut control, before),
-                    (&mut treatment, after),
-                    &write,
-                )
-                .await
-                {
-                    Ok(replacement) => Some(replacement),
-                    Err(ExperimentError::Invalid(_)) => None,
-                    Err(error) => return Err(error),
+                Ok(edit) => {
+                    if release_affected_inputs {
+                        affected_requests = Some((edit.control, edit.treatment));
+                    }
+                    Some(edit.replacements)
                 }
-            } else {
-                None
-            };
+                Err(ExperimentError::NormalUseUnverified) => {
+                    reasons.push(InvestigationStop::NormalTaskUseUnverified);
+                    None
+                }
+                Err(ExperimentError::Invalid(_)) => {
+                    reasons.push(InvestigationStop::ComparisonUseUnverified);
+                    None
+                }
+                Err(error) => return Err(error),
+            }
+        } else if release_task_text.is_some()
+            && reasons.contains(&InvestigationStop::BaselineFailed)
+        {
+            // A failed control cannot authorize revision. Release its answer only
+            // if the execution still used the exact approved edit set.
+            match mutation::checkpoint_replacements(
+                (&mut control, before),
+                (&mut treatment, after),
+                &writes.originals,
+            )
+            .await
+            {
+                Ok(replacements) => Some(replacements),
+                Err(ExperimentError::Invalid(_)) => None,
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
         if reasons.is_empty() {
             return Ok(reasons);
         }
+        let mut state_gap = None;
+        if release_task_text.is_some()
+            && writes.primary
+            && reasons.contains(&InvestigationStop::TreatmentStateUndetermined)
+            && let Some(gap) = recovery::proposed_state_gap(&mut treatment, &after.state).await?
+        {
+            match mutation::checkpoint_replacements(
+                (&mut control, before),
+                (&mut treatment, after),
+                &writes.originals,
+            )
+            .await
+            {
+                Ok(replacements)
+                    if gap.cites(&replacements[0]) && writes.native(&replacements).is_ok() =>
+                {
+                    match super::trial::verify_edit(&mut tx, version, id, &replacements[0]).await {
+                        Ok(_) => state_gap = Some(gap),
+                        Err(ExperimentError::Invalid(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(_) | Err(ExperimentError::Invalid(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
         let mut evidence = None;
         let mut feedback = None;
-        if let (Some(replacement), Some(pointer)) = (replacement, release_task_text) {
-            super::trial::verify_edit(&mut tx, version, id, &replacement).await?;
-            if InvestigationStop::permits_repair_revision(&reasons) {
+        if let (Some(replacements), Some(pointer)) = (replacements, release_task_text) {
+            let changes = writes.native(&replacements)?;
+            let replacement = writes.displayed_anchor(&replacements);
+            let edits = if writes.primary {
+                super::trial::verify_edit(&mut tx, version, id, replacement).await?
+            } else {
+                Vec::new()
+            };
+            if writes.related.is_empty() && InvestigationStop::permits_repair_revision(&reasons) {
                 feedback = match recovery::rejected_feedback(
                     recovery::RecoveryArm {
                         connection: &mut treatment,
@@ -277,13 +459,27 @@ impl ExperimentAdministration {
                         verified: after,
                     },
                     &report.admission.plan.treatment,
-                    &replacement,
+                    replacement,
                     pointer,
                     &reasons,
                 )
                 .await
                 {
-                    Ok(value) => Some(value),
+                    Ok(mut value) => {
+                        if value.affected_answer.is_some()
+                            && let Some((before_request, after_request)) = &affected_requests
+                        {
+                            value.related_memories = recovery::companions(
+                                &mut tx,
+                                readback,
+                                (&mut control, before_request),
+                                (&mut treatment, after_request),
+                                &write.native_id,
+                            )
+                            .await?;
+                        }
+                        Some(value)
+                    }
                     Err(ExperimentError::Invalid(_)) => None,
                     Err(error) => return Err(error),
                 };
@@ -300,12 +496,44 @@ impl ExperimentAdministration {
                     verified: after,
                 },
                 &write.body,
-                &replacement,
+                replacement,
                 pointer,
             )
             .await
             {
-                Ok(value) => Some(value),
+                Ok(mut value) => {
+                    value.edits = edits;
+                    writes.show_related(&mut value, &changes)?;
+                    let edited: Vec<_> = changes
+                        .iter()
+                        .map(|change| change.native_id.as_str())
+                        .collect();
+                    if let Some((before_request, after_request)) = affected_requests {
+                        let original = recovery::answer_input(
+                            &mut control,
+                            &before_request,
+                            &before.behavior,
+                            &edited,
+                            &value.affected.original,
+                        )
+                        .await?;
+                        let corrected = recovery::answer_input(
+                            &mut treatment,
+                            &after_request,
+                            &after.behavior,
+                            &edited,
+                            &value.affected.corrected,
+                        )
+                        .await?;
+                        if let (Some(original), Some(corrected)) = (original, corrected) {
+                            value.answer_trace = Some(AnswerTrace {
+                                original,
+                                corrected,
+                            });
+                        }
+                    }
+                    Some(value)
+                }
                 Err(ExperimentError::Invalid(_)) => None,
                 Err(error) => return Err(error),
             };
@@ -314,7 +542,7 @@ impl ExperimentAdministration {
         let row = sqlx::query(
             "UPDATE finding_experiment_attempts t SET stops = $3, evidence = $4,
                     repair_feedback = CASE WHEN t.round < 3 THEN $5 END,
-                    verified_arms = $6, revisable = $7 AND t.round < 3
+                    verified_arms = $6, revisable = $7 AND t.round < 3, state_gap = $8
              WHERE t.finding_revision = $1 AND t.experiment_id = $2 AND t.stops IS NULL
                AND EXISTS (SELECT FROM reserved_work w JOIN work_receipts r USING (attempt_id)
                    WHERE w.identity = $2::text AND w.purpose = 'verification'
@@ -329,6 +557,7 @@ impl ExperimentAdministration {
         .bind(feedback.as_ref().map(Json))
         .bind(Json((before, after)))
         .bind(revisable)
+        .bind(state_gap.as_ref().map(Json))
         .execute(&mut *tx)
         .await?;
         if row.rows_affected() != 1 {
@@ -378,6 +607,7 @@ impl ExperimentAdministration {
                 &report.admission,
                 Arm::Control,
                 report.control.as_ref(),
+                report.outcome,
             )
             .await?,
             recovery: None,
@@ -386,6 +616,7 @@ impl ExperimentAdministration {
                 &report.admission,
                 Arm::Treatment,
                 report.treatment.as_ref(),
+                report.outcome,
             )
             .await?,
         };
@@ -405,28 +636,43 @@ impl ExperimentAdministration {
         }
         let mut candidate = None;
         if kind == "mutation" {
-            let (Some(before), Some(after), VerificationOutcome::Passed) =
-                (&report.control, &report.treatment, report.outcome)
-            else {
+            let (Some(before), Some(after)) = (&report.control, &report.treatment) else {
                 return Err(ExperimentError::Invalid(
-                    "a write recovery requires decisive passing control, correction, and regression checks",
+                    "a repair requires two verified copies",
                 ));
             };
+            if !report.outcome.qualifies_repair() {
+                return Err(ExperimentError::Invalid(
+                    "the memory correction and required task checks did not qualify",
+                ));
+            }
             let readback = baseline_readback
                 .as_ref()
                 .ok_or(ExperimentError::NotFound)?;
-            let (write, _) =
-                mutation::origin(&mut tx, &original, &report.admission.plan, Some(readback))
-                    .await?;
-            let replacement = mutation::verify_comparison(
-                (&mut control, &report.admission.control, before),
-                (&mut treatment, &report.admission.treatment, after),
-                &write,
+            let writes = WriteSet::resolve(
+                &mut tx,
+                &report.admission,
+                origin_id,
+                version,
+                &original,
+                readback,
             )
             .await?;
-            let edits =
-                super::trial::verify_edit(&mut tx, version, report.admission.plan.id, &replacement)
-                    .await?;
+            let write = &writes.anchor;
+            let verified = mutation::verify_comparison(
+                (&mut control, &report.admission.control, before),
+                (&mut treatment, &report.admission.treatment, after),
+                &writes.originals,
+            )
+            .await?;
+            let changes = writes.native(&verified.replacements)?;
+            let replacement = writes.displayed_anchor(&verified.replacements);
+            let edits = if writes.primary {
+                super::trial::verify_edit(&mut tx, version, report.admission.plan.id, replacement)
+                    .await?
+            } else {
+                Vec::new()
+            };
             if let Some(pointer) = recovery_task_text {
                 let mut evidence = recovery::public_evidence(
                     recovery::RecoveryArm {
@@ -440,22 +686,27 @@ impl ExperimentAdministration {
                         verified: after,
                     },
                     &write.body,
-                    &replacement,
+                    replacement,
                     pointer,
                 )
                 .await?;
                 evidence.edits = edits;
+                writes.show_related(&mut evidence, &changes)?;
                 published.recovery = Some(evidence);
                 let contract = super::recheck::RecheckContract::seal(
                     &mut treatment,
                     origin_id,
                     &report.admission,
                     after,
-                    &write.native_id,
-                    &replacement,
+                    &changes,
                 )
                 .await?;
-                candidate = Some((write.native_id, contract));
+                let related_findings = writes
+                    .related
+                    .into_iter()
+                    .map(|edit| edit.finding)
+                    .collect::<Vec<_>>();
+                candidate = Some((changes, related_findings, contract));
             }
         } else {
             if recovery_task_text.is_some() {
@@ -487,18 +738,19 @@ impl ExperimentAdministration {
         if withdrawn || saved != published || finding_revision != version {
             return Err(ExperimentError::Conflict);
         }
-        if let Some((native_id, contract)) = candidate {
+        if let Some((changes, related_findings, contract)) = candidate {
             let plan = &report.admission.plan;
             sqlx::query(
                 "INSERT INTO repair_candidates
-                    (comparison_revision, baseline_sha256, comparison_sha256, native_scope, native_id, image_sha256, recheck_contract)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (comparison_revision) DO NOTHING",
+                    (comparison_revision, baseline_sha256, comparison_sha256, native_scope, replacements, related_findings, image_sha256, recheck_contract)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (comparison_revision) DO NOTHING",
             )
             .bind(saved_revision)
             .bind(&plan.baseline_sha256)
             .bind(&plan.comparison_sha256)
             .bind(&plan.control.native_scope)
-            .bind(native_id)
+            .bind(Json(&changes))
+            .bind(Json(&related_findings))
             .bind(&plan.image_sha256)
             .bind(Json(&contract))
             .execute(&mut *tx)
@@ -570,7 +822,7 @@ impl Journal {
                  WHERE finding_revision = f.revision AND withdrawn_at IS NULL
                  ORDER BY revision DESC LIMIT $3
              ) e ON true
-             LEFT JOIN repair_targets r ON $4 AND f.current AND r.comparison_revision = e.revision
+             LEFT JOIN repair_targets r ON $4 AND f.current AND r.comparison_revision = e.revision AND repair_candidate_current(e.revision)
              WHERE f.finding_id = $1 AND f.revision = $2
              ORDER BY e.revision DESC",
         )

@@ -103,10 +103,12 @@ export function RunCheckButton({ entry }: { entry: Entry }) {
 export function QueuedCheckSheet({
   check,
   subject,
+  job,
   close,
 }: {
   check: CheckApproval;
   subject: EventRef;
+  job: string | undefined;
   close: () => void;
 }) {
   return (
@@ -116,6 +118,7 @@ export function QueuedCheckSheet({
       choices={[check]}
       created={undefined}
       close={close}
+      job={job}
     />
   );
 }
@@ -127,6 +130,7 @@ function RunCheckSheet({
   created,
   close,
   create,
+  job,
 }: {
   title: string;
   entry: Entry;
@@ -134,6 +138,7 @@ function RunCheckSheet({
   created: CheckApproval["check"] | undefined;
   close: () => void;
   create?: () => void;
+  job?: string | undefined;
 }) {
   const [dirty, setDirty] = useState(false);
   const [requested, setRequested] = useState(created ?? choices[0]?.check);
@@ -213,9 +218,10 @@ function RunCheckSheet({
         )}
         {check && subject && (
           <PreparedCheck
-            key={JSON.stringify([check.check, subject])}
+            key={JSON.stringify([check.check, subject, job])}
             check={check}
             subject={subject}
+            job={job}
             onDirty={setDirty}
           />
         )}

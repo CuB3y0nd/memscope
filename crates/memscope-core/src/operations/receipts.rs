@@ -5,7 +5,7 @@
 //! complete an earlier partial report but cannot rewrite its measured work.
 
 use memscope_protocol::experiment::ExperimentRef;
-use memscope_protocol::finding::FindingRef;
+use memscope_protocol::finding::{FindingRef, InvestigationStop};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
@@ -71,9 +71,7 @@ impl Work {
             }
             Self::Investigation { finding, .. } | Self::ProbeReview { finding, .. } => {
                 let round = self.round();
-                if !matches!(round, 1..=3)
-                    || (round == 3 && !matches!(self, Self::Investigation { .. }))
-                {
+                if !matches!(round, 1..=3) {
                     return Err(Error::InvalidEvidenceRequest);
                 }
                 sqlx::query_scalar(
@@ -91,7 +89,9 @@ impl Work {
                            SELECT FROM finding_experiment_attempts prior
                            WHERE prior.finding_revision = f.revision AND prior.revisable
                        )))
-                       AND CASE WHEN $4 THEN p.proposal->>'replacement' IS NOT NULL
+                       AND CASE WHEN $4 THEN
+                                              (p.proposal->>'replacement' IS NOT NULL OR jsonb_array_length(p.proposal->'related_edits')>0)
+                                              AND ($3<3 OR jsonb_array_length(p.proposal->'related_edits')>0)
                                               AND t.finding_revision IS NULL
                                 ELSE p.finding_revision IS NULL END)",
                 )
@@ -339,6 +339,8 @@ pub struct UsageReceipt {
     speed: Option<String>,
     reasoning: Option<String>,
     outcome: Outcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    abstention: Option<InvestigationStop>,
     #[serde(with = "decimal_count")]
     elapsed_ms: u64,
     tokens: Option<Tokens>,
@@ -367,6 +369,18 @@ impl UsageReceipt {
                 .is_some_and(|raw| !super::decimal(raw))
             || (self.provider == "local"
                 && (self.rates.is_some() || self.charged_credits.is_some()))
+            || self.abstention.is_some_and(|reason| {
+                !matches!(self.subject, Work::Investigation { .. })
+                    || self.provider == "local"
+                    || self.outcome != Outcome::Completed
+                    || self.tokens.is_none()
+                    || !matches!(
+                        reason,
+                        InvestigationStop::Inconclusive
+                            | InvestigationStop::UnsupportedTask
+                            | InvestigationStop::MissingControl
+                    )
+            })
             || self.rates.as_ref().is_some_and(|r| {
                 self.speed.is_none()
                     || !r.source.starts_with("https://")
@@ -409,6 +423,7 @@ impl UsageReceipt {
                     })
             } else {
                 self.outcome == earlier.outcome
+                    && self.abstention == earlier.abstention
                     && self.elapsed_ms == earlier.elapsed_ms
                     && earlier
                         .tokens
@@ -458,6 +473,17 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
             .await?;
     }
     receipt.subject.authorize(&mut tx).await?;
+    if receipt.abstention.is_some()
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM work_receipts
+             WHERE attempt_id = $1 AND dispatched_at IS NOT NULL)",
+        )
+        .bind(receipt.attempt_id)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        return Err(Error::InvalidEvidenceRequest);
+    }
     if let Some(revision) = reserve {
         let status = super::summary(&mut tx).await?;
         let investigation = matches!(receipt.subject, Work::Investigation { .. });
@@ -564,6 +590,22 @@ async fn store(url: &str, receipt: UsageReceipt, reserve: Option<&str>) -> Resul
     }
     tx.commit().await?;
     Ok(receipt.attempt_id)
+}
+
+/// Whether the exact dispatched Analyst turn saved a proposal in its round.
+///
+/// # Errors
+/// Returns a storage error if the private worker cannot resolve the receipt.
+pub async fn turn_has_proposal(url: &str, attempt: Uuid) -> Result<bool, Error> {
+    let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM reserved_work w JOIN work_receipts r USING (attempt_id)
+         JOIN finding_proposals p ON p.finding_revision::text = w.identity AND p.round = w.round
+         WHERE w.attempt_id = $1 AND w.purpose = 'investigation' AND r.dispatched_at IS NOT NULL)",
+    )
+    .bind(attempt)
+    .fetch_one(&pool)
+    .await?)
 }
 
 /// One non-replayable authorization. The owner chooses a reservation, never

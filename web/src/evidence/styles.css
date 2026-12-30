@@ -19,6 +19,10 @@
     @apply max-w-[72ch] text-base leading-relaxed;
   }
 
+  mark.evidence-passage {
+    @apply block border-s-2 border-warn/70 bg-transparent ps-3;
+  }
+
   .evidence-quotes > figure + figure {
     @apply border-t border-rule bg-canvas/60;
   }
@@ -32,7 +36,7 @@
   }
 
   .evidence-quotes figcaption {
-    @apply text-sm font-semibold text-muted;
+    @apply flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-semibold text-muted;
   }
 
   .memory-change {
@@ -238,6 +242,14 @@
     @apply pointer-events-none absolute inset-y-0 left-0 w-8 bg-canvas/50;
   }
 
+  .lineage-canvas[data-layout="sequence"] .lineage-world {
+    @apply ps-3;
+  }
+
+  .lineage-canvas[data-layout="sequence"] .lineage-world::before {
+    display: none;
+  }
+
   .lineage-board,
   .revision-grid {
     @apply relative grid min-w-0 gap-3;
@@ -265,6 +277,11 @@
   .lineage-wires > path[data-relation="state"] {
     stroke: var(--ms-muted);
     stroke-dasharray: 3 3;
+  }
+
+  .lineage-wires > path[data-relation="withdrawal"] {
+    stroke: var(--ms-warn);
+    stroke-dasharray: 5 3;
   }
 
   .lineage-canvas[data-focused] .lineage-wires > path[data-active="false"] {
@@ -302,6 +319,10 @@
 
   .lineage-node[data-kind="selected"] {
     @apply border-accent-border bg-accent-bg;
+  }
+
+  .lineage-node[data-kind="withdrawal"] {
+    @apply border-dashed;
   }
 
   .lineage-node .lineage-compare {

@@ -1,11 +1,13 @@
-//! Bounded traversal of verified native transitions within one Journal cut.
+//! Bounded native transitions and published cross-record changes within one Journal cut.
 
 use memscope_protocol::evidence::{EventRef, JournalPosition, MemoryKey};
-use serde::Serialize;
+use memscope_protocol::finding::FindingRef;
+use serde::{Deserialize, Serialize};
 
 use crate::{Error, Journal};
 
 const MAX_HOPS: u8 = 8;
+const MAX_CHANGES: u8 = 4;
 
 /// Verified neighbors around one exact observed version.
 #[derive(Serialize)]
@@ -14,8 +16,40 @@ pub struct VersionLineage {
     pub through: String,
     /// Captures in native order, including the requested version.
     pub versions: Vec<LineageCapture>,
-    /// At least one verified neighbor lies outside the requested radius.
+    /// Published, separately verified cross-record changes for the exact anchor.
+    pub changes: Vec<LineageChange>,
+    /// At least one verified relation lies outside the requested bounds.
     pub limited: bool,
+}
+
+/// A later authorized change that left a distinct earlier record in conflict.
+#[derive(Serialize, sqlx::FromRow)]
+pub struct LineageChange {
+    /// Version the Finding identifies as inconsistent with the later notice.
+    #[sqlx(json)]
+    pub earlier: ChangeCapture,
+    /// Actual distinct write from the change. Presence does not prove retirement.
+    #[sqlx(json)]
+    pub replacement: ChangeCapture,
+    /// Published source of the change.
+    #[sqlx(json)]
+    pub notice: EventRef,
+    /// Exact independent decision for this relationship.
+    #[sqlx(json)]
+    pub finding: FindingRef,
+}
+
+/// A structural reference to one write in a published change.
+#[derive(Deserialize, Serialize)]
+pub struct ChangeCapture {
+    /// Exact observed version.
+    pub version_id: String,
+    /// Captured write, in its original session and source.
+    pub captured_by: EventRef,
+    /// Original session, when observed.
+    pub session_id: Option<String>,
+    /// Journal receipt time.
+    pub received_at: String,
 }
 
 /// Evidence for a version in the verified chain.
@@ -37,10 +71,10 @@ pub struct LineageCapture {
 }
 
 impl Journal {
-    /// Return only verified native neighbors of the authorized observed version.
+    /// Return verified native neighbors and published cross-record changes.
     ///
     /// The optional key requires the same exact native identity as an MCP
-    /// memory reference. The query reads structural evidence without bodies.
+    /// memory reference. The response contains structural references only.
     ///
     /// # Errors
     /// Rejects an unauthorized caller, invalid radius, or unavailable version/cut.
@@ -58,19 +92,34 @@ impl Journal {
             return Err(Error::InvalidEvidenceRequest);
         }
         let native_id = key.map(|key| self.exact_native_id(key)).transpose()?;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
         let rows = sqlx::query_as::<_, LineageRow>(include_str!("lineage.sql"))
             .bind(&self.sources.backend.id)
             .bind(version_id)
             .bind(native_id)
             .bind(through.map(JournalPosition::get))
             .bind(i32::from(hops))
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await?;
         let first = rows.first().ok_or(Error::NotFound)?;
+        let mut changes = sqlx::query_as::<_, LineageChange>(include_str!("lineage_changes.sql"))
+            .bind(&self.sources.backend.id)
+            .bind(version_id)
+            .bind(first.through)
+            .bind(i64::from(MAX_CHANGES + 1))
+            .fetch_all(&mut *tx)
+            .await?;
+        let limited = first.limited || changes.len() > usize::from(MAX_CHANGES);
+        changes.truncate(usize::from(MAX_CHANGES));
+        tx.commit().await?;
         Ok(VersionLineage {
             through: first.through.to_string(),
-            limited: first.limited,
+            limited,
             versions: rows.into_iter().map(|row| row.capture).collect(),
+            changes,
         })
     }
 }

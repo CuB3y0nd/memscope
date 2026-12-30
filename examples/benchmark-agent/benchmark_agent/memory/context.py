@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from pathlib import Path
 
 from benchmark_agent.model.prompt import MEMORY_PREFIX
 
@@ -48,6 +50,85 @@ class Placement:
     identity: str
     text: str
     span: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class RecordedRecall:
+    """Owner-verified recall and submitted slots for one isolated replay."""
+
+    hits: list[dict[str, str]]
+    slots: list[int]
+
+    @classmethod
+    def read(cls, path: Path) -> RecordedRecall:
+        """Read a private capability supplied by the isolated Runner."""
+        return cls.parse(json.loads(path.read_bytes()))
+
+    @classmethod
+    def parse(cls, value: object) -> RecordedRecall:
+        """Validate the retained native results and referenced positions."""
+        if (
+            not isinstance(value, dict)
+            or value.keys() != {"hits", "slots"}
+            or not isinstance(hits := value["hits"], list)
+            or any(
+                not isinstance(hit, dict)
+                or hit.keys() != {"native_id", "text"}
+                or any(not isinstance(field, str) for field in hit.values())
+                for hit in hits
+            )
+            or not isinstance(slots := value["slots"], list)
+            or any(
+                type(slot) is not int or not 0 <= slot < len(hits)
+                for slot in slots
+            )
+        ):
+            raise ValueError("Invalid recorded recall")
+        return cls(hits, slots)
+
+    def includes(self, native_id: str, body: str) -> bool:
+        """Identify a record submitted to the model in the retained selection."""
+        expected = {"native_id": native_id, "text": body}
+        return any(self.hits[slot] == expected for slot in self.slots)
+
+    def assemble(
+        self, hits: object, policy: RecallPolicy, *, requires_recall: bool
+    ) -> tuple[str, list[Placement]]:
+        """Apply the recorded selection only to the same actual native results."""
+        results = hits.get("results") if isinstance(hits, dict) else None
+        if not isinstance(results, list) or [
+            (item.get("id"), item.get("memory"))
+            if isinstance(item, dict)
+            else None
+            for item in results
+        ] != [(hit["native_id"], hit["text"]) for hit in self.hits]:
+            raise ValueError(
+                "The native recall differs from the recorded results"
+            )
+        content, placements, _ = pack_recorded(
+            hits, policy, self.slots, requires_recall=requires_recall
+        )
+        return content, placements
+
+
+def pack_recorded(
+    hits: object,
+    policy: RecallPolicy,
+    slots: list[int],
+    *,
+    requires_recall: bool,
+) -> tuple[str, list[Placement], bool]:
+    """Rebuild the submitted packet and report whether it was filtered."""
+    content, placements = pack(hits, policy)
+    positions = [entry.position for entry in placements]
+    if slots == positions:
+        return content, placements, False
+    if slots != [position for position in positions if position in slots] or (
+        requires_recall and slots[:1] != positions[:1]
+    ):
+        raise ValueError("Recorded slots violate the original recall policy")
+    content, placements = pack(hits, policy, include=slots)
+    return content, placements, True
 
 
 def assemble_reply(

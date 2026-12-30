@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from benchmark_agent.memory.context import pack
+from benchmark_agent.memory.context import RecordedRecall, pack_recorded
 from benchmark_agent.memory.observation_time import extraction_day
 from benchmark_agent.profile import PROFILE
 from benchmark_agent.protocol import TaskRequest, parse_request, read_request_id
@@ -96,41 +96,20 @@ def retain_original_task(
     contexts = list(map(record, items(run["contexts"])))
     if not contexts:
         raise ValueError("The original task has no observed model invocation")
-    context = contexts[0]
-    recalls = record(run["recalls"])
-    (recall,) = map(record, items(recalls["searches"]))
-    if (
-        recalls["truncated"]
-        or recall["source_id"] != backend
-        or recall["query"] != task.question
-    ):
-        raise ValueError(
-            "The original model request lacks a verified native recall"
-        )
-    hits = list(map(record, items(recall["hits"])))
-    injected, placements = pack(
+    recall = recorded_recall(run, backend, task.question)
+    injected, _, filtered = pack_recorded(
         {
             "results": [
                 {"id": item["native_id"], "memory": item["text"]}
-                for item in hits
+                for item in recall.hits
             ]
         },
         task.recall,
+        recall.slots,
+        requires_recall=task.requires_recall,
     )
-    for placed, fragment in zip(
-        placements, map(record, items(context["memories"])), strict=True
-    ):
-        (origin,) = map(record, items(fragment["sources"]))
-        if (
-            origin["source_id"] != backend
-            or origin["event_id"] != recall["event_id"]
-            or origin["position"] != placed.position
-            or fragment["injected"]
-            != {"status": "available", "text": placed.text}
-        ):
-            raise ValueError(
-                "The original memory fragment lacks a verified recall slot"
-            )
+    if filtered and contexts[0]["mapping_coverage"] != "complete":
+        raise ValueError("The filtered request has incomplete recall mappings")
     observed_models = recorded_model_requests(get, source, run)
     tape = Playback.parse(dependencies["models"])
     native_days = {
@@ -176,7 +155,7 @@ def retain_original_task(
             "recall_policy": asdict(task.recall),
             "model_request": model,
             "model_requests": observed_models,
-            "recall_hits": recall_hits(run, backend),
+            "recall": asdict(recall),
             "tools": recorded_tools(get, source, run),
             "dependencies_sha256": sha256(
                 (path.parent / "dependencies.json").read_bytes()
@@ -186,14 +165,11 @@ def retain_original_task(
             "mutations": mutations_for_run(rows, run_id, backend),
             "requires_dependency_replay": (
                 task.remember_input
+                or filtered
                 or len(messages) != (3 if injected else 2)
                 or bool(dependencies["tool_enabled"])
                 or len(observed_models) != 1
             ),
-            "records": [
-                {"native_id": placed.identity, "text": placed.text}
-                for placed in placements
-            ],
         },
     )
     return entry
@@ -266,20 +242,42 @@ def recorded_model_requests(
     ]
 
 
-def recall_hits(
-    run: dict[str, object], backend: str
-) -> list[dict[str, object]]:
-    """Keep the native identities in actual order, independently of version labels."""
+def recorded_recall(
+    run: dict[str, object], backend: str, question: str
+) -> RecordedRecall:
+    """Bind actual submitted fragments to their ordered native recall slots."""
     recalled = record(run["recalls"])
     (search,) = map(record, items(recalled["searches"]))
-    if recalled["truncated"] or search["source_id"] != backend:
+    if (
+        recalled["truncated"]
+        or search["source_id"] != backend
+        or search["query"] != question
+    ):
         raise ValueError(
             "The original recall sequence is incomplete or unrelated"
         )
-    return [
-        {"native_id": hit["native_id"], "text": hit["text"]}
+    hits = [
+        {"native_id": text(hit["native_id"]), "text": text(hit["text"])}
         for hit in map(record, items(search["hits"]))
     ]
+    context = record(items(run["contexts"])[0])
+    slots: list[int] = []
+    for fragment in map(record, items(context["memories"])):
+        (origin,) = map(record, items(fragment["sources"]))
+        slot = origin["position"]
+        if (
+            type(slot) is not int
+            or not 0 <= slot < len(hits)
+            or origin["source_id"] != backend
+            or origin["event_id"] != search["event_id"]
+            or fragment["injected"]
+            != {"status": "available", "text": hits[slot]["text"]}
+        ):
+            raise ValueError(
+                "The original memory fragment lacks a verified recall slot"
+            )
+        slots.append(slot)
+    return RecordedRecall(hits, slots)
 
 
 def mutations_for_run(

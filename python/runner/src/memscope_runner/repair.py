@@ -8,7 +8,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from uuid import UUID
 
@@ -32,7 +32,13 @@ class RepairOwner:
         A timeout after a claim or receipt requires owner reconciliation.
         This client never retries a native mutation.
         """
-        if action not in ("claim", "record", "prepare_recheck", "recheck"):
+        if action not in (
+            "claim",
+            "authorize_promotion",
+            "record",
+            "prepare_recheck",
+            "recheck",
+        ):
             raise ValueError("The executor cannot grant repair authority")
         if not self.recheck or self.recheck == self.origin:
             raise ValueError("A fresh, independent Journal is required")
@@ -71,7 +77,16 @@ class RepairOwner:
 
 
 @dataclass(frozen=True)
-class ApprovedReplacement:
+class ApprovedEdit:
+    """One exact member of the frozen native change set."""
+
+    native_id: str
+    original_memory: str
+    replacement_memory: str
+
+
+@dataclass(frozen=True)
+class ApprovedRepair:
     """Physical and logical preconditions independently pinned by the owner."""
 
     target_id: UUID
@@ -79,24 +94,22 @@ class ApprovedReplacement:
     comparison_sha256: str
     image_sha256: str
     native_scope: str
-    native_id: str
-    original_memory: str
-    replacement_memory: str
+    replacements: tuple[ApprovedEdit, ...]
     previous_points_sha256: str
 
     def require_match(
         self, grant: dict[str, object], before_points_sha256: str
     ) -> None:
-        """Reject a substituted or expired change at the native write boundary."""
+        """Reject a substituted or expired change at the promotion boundary."""
         if (
             grant.get("target_id") != str(self.target_id)
             or grant.get("baseline_sha256") != self.baseline_sha256
             or grant.get("comparison_sha256") != self.comparison_sha256
             or grant.get("image_sha256") != self.image_sha256
             or grant.get("native_scope") != self.native_scope
-            or grant.get("native_id") != self.native_id
-            or grant.get("original_memory") != self.original_memory
-            or grant.get("replacement_memory") != self.replacement_memory
+            or grant.get("staged") is not True
+            or grant.get("replacements")
+            != [asdict(edit) for edit in self.replacements]
             or before_points_sha256 != self.previous_points_sha256
         ):
             raise ValueError(

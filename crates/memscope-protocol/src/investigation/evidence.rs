@@ -5,11 +5,13 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::InvestigationEvidenceKind;
 use crate::evidence::{EventRef, JournalPosition};
 use crate::experiment::ExperimentRef;
 use crate::finding::FindingRef;
+use crate::observation::BusinessTime;
 
 /// Start the assigned investigation.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -37,6 +39,8 @@ pub enum LinkedEvidenceKind {
     SourceMessage,
     /// Verified previous version of the updated record.
     PreviousMemory,
+    /// The earlier record's own trusted input before a later withdrawal.
+    OriginalNotice,
     /// Memory fragment in the verified model request.
     ModelUse,
     /// Summary supplied to the extractor.
@@ -59,6 +63,21 @@ pub enum LinkedEvidenceKind {
     TaskModelRequest,
     /// Observed final answer for that task.
     TaskAnswer,
+    /// Another memory actually submitted to the failed repair's affected task.
+    RepairCompanionMemory,
+    /// Original user input independently bound to that memory's exact write.
+    RepairCompanionSource,
+}
+
+impl LinkedEvidenceKind {
+    /// Whether the selector requires a slot from the previous repair attempt.
+    #[must_use]
+    pub fn is_repair_companion(self) -> bool {
+        matches!(
+            self,
+            Self::RepairCompanionMemory | Self::RepairCompanionSource
+        )
+    }
 }
 
 impl From<InvestigationEvidenceKind> for LinkedEvidenceKind {
@@ -82,6 +101,8 @@ pub struct ReadLinkedEvidence {
     pub kind: LinkedEvidenceKind,
     /// Omit initially, then follow available directions.
     pub continuation: Option<Direction>,
+    /// Zero-based position listed in repair feedback, for a companion field only.
+    pub repair_slot: Option<usize>,
 }
 
 /// A precise part of an approved, published comparison.
@@ -150,6 +171,19 @@ pub enum Origin {
         /// Journal receipt time, separate from the event's business time.
         received_at: String,
     },
+    /// An original Journal field pinned to a slot in one failed repair attempt.
+    RepairCompanion {
+        /// The companion memory or its original source.
+        field: LinkedEvidenceKind,
+        /// Immutable identity of the failed isolated execution.
+        experiment: Uuid,
+        /// Zero-based recall position in the affected request.
+        recall_position: usize,
+        /// Immutable original write or extraction.
+        event: EventRef,
+        /// Byte offset of the original source message, when reading an extraction.
+        source_offset: Option<usize>,
+    },
     /// Explicitly published independent reason at this Finding revision.
     Review,
     /// One admitted result field. Never a handle to an experiment's private Journal.
@@ -191,6 +225,9 @@ pub enum Passage {
         /// One-based position in the actual backend response, for a recall hit.
         #[serde(skip_serializing_if = "Option::is_none")]
         recall_position: Option<usize>,
+        /// Original business time independently verified for this source message.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source_time: Option<Box<BusinessTime>>,
         /// More text is available immediately before the known region.
         earlier: bool,
         /// More text is available immediately after the known region.
@@ -254,7 +291,7 @@ pub struct InvestigationContext {
     pub revision_feedback: Option<RevisionFeedback>,
     /// Qualified failed answers from the one preceding candidate.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub repair_feedback: Option<RepairFeedback>,
+    pub repair_feedback: Option<RepairFeedback<usize>>,
     /// Up to eight currently readable comparisons pinned at launch.
     pub comparisons: Vec<PublishedResult>,
     /// Additional results outside this bounded scope were not included.
@@ -277,7 +314,8 @@ pub struct RevisionFeedback {
 /// Evidence released only to a revision of a rejected native patch.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct RepairFeedback {
+#[serde(bound(deserialize = "T: Deserialize<'de>"))]
+pub struct RepairFeedback<T = RepairCompanion> {
     /// Preserve the original affected task.
     pub affected_task: String,
     /// Preserve the original normal task.
@@ -293,4 +331,47 @@ pub struct RepairFeedback {
     pub normal_answer: Option<String>,
     /// Established failed obligations, without private evaluation material.
     pub reasons: Vec<crate::finding::InvestigationStop>,
+    /// Verified companions. The Analyst receives their allowed positions only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_memories: Vec<T>,
+}
+
+/// Owner-only locator for a verified unchanged memory in the affected request.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepairCompanion {
+    /// Zero-based recall position in the failed treatment request.
+    pub recall_position: usize,
+    /// Its exact write in the original Journal.
+    pub write: EventRef,
+}
+
+impl RepairFeedback {
+    /// Transfer the failed obligations and their allowed slots without owner locators.
+    #[must_use]
+    pub fn for_peer(self) -> RepairFeedback<usize> {
+        let Self {
+            affected_task,
+            normal_task,
+            replacement,
+            covered_concerns,
+            affected_answer,
+            normal_answer,
+            reasons,
+            related_memories,
+        } = self;
+        RepairFeedback {
+            affected_task,
+            normal_task,
+            replacement,
+            covered_concerns,
+            affected_answer,
+            normal_answer,
+            reasons,
+            related_memories: related_memories
+                .into_iter()
+                .map(|memory| memory.recall_position)
+                .collect(),
+        }
+    }
 }

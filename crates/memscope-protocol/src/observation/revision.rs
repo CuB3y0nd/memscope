@@ -53,6 +53,10 @@ pub struct NativeWrite {
     pub scope_lifecycle: String,
     /// Completed native write position as a canonical unsigned decimal string.
     pub position: String,
+    /// Opaque user partition observed on a qualified single-record write.
+    /// Equality is scoped to this storage incarnation and conveys no authority.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_scope: Option<String>,
     /// True for an observed update and false for an observed add. Absent if unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<bool>,

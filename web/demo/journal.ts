@@ -6,12 +6,18 @@ import type {
   FindingDetail,
   FindingEntry,
   FindingExcerpt,
+  FindingListItem,
 } from "../src/journal/evidence/finding";
-import type { Version } from "../src/journal/evidence/memory";
+import type {
+  LineageChange,
+  Version,
+  VersionLineage,
+} from "../src/journal/evidence/memory";
 import type { RunEvidence } from "../src/journal/evidence/run";
 import type { OverviewData } from "../src/journal/overview";
 import type { Operations } from "../src/journal/operations";
-import { taskInputPreview } from "../src/evidence/task-input.ts";
+import { capturedTurns } from "../src/evidence/captured-conversation.ts";
+import { eventPreview } from "../src/evidence/activity/event-title.ts";
 import {
   findingHeadline,
   groupedReview,
@@ -126,6 +132,10 @@ function overview(
           outcome: report.outcome,
           repair: report.repair_approval?.state ?? null,
           declined: !!report.repair_offer?.declined,
+          ...(report.recovery &&
+          report.recovery.original_memory === report.recovery.replacement_memory
+            ? { related_only: true as const }
+            : {}),
         }
       : null,
   }));
@@ -153,18 +163,27 @@ function tasks(events: Event[], scenario: ReplayCase | undefined) {
   // The transcript binds each actual conversation turn to its recorded start.
   // Trusted change notices have their own runs and stay in the evidence history.
   const starts = new Set(scenario?.turns.map(({ input }) => input));
-  for (const event of scenario?.retry?.events ?? []) {
-    if (event.observation.payload.kind === "task_started")
-      starts.add(event.position);
-  }
+  const retryStarts = new Set(
+    scenario?.retries.flatMap(({ events }) =>
+      events.flatMap(({ observation }) =>
+        observation.payload.kind === "task_started"
+          ? [observation.event_id]
+          : [],
+      ),
+    ),
+  );
   return events
     .flatMap(
       ({
         position,
         source_id,
-        observation: { payload, run_id, session_id },
+        observation: { event_id, payload, run_id, session_id },
       }) => {
-        if (!starts.has(position) || payload.kind !== "task_started" || !run_id)
+        if (
+          (!starts.has(position) && !retryStarts.has(event_id)) ||
+          payload.kind !== "task_started" ||
+          !run_id
+        )
           return [];
         const result = events.findLast(
           (event) =>
@@ -313,12 +332,22 @@ function findCapture(events: RecordedEvent[], version: Version) {
   );
 }
 
+function lineageCapture(item: Version, event: RecordedEvent) {
+  return {
+    version_id: item.version_id,
+    captured_by: reference(event),
+    received_at: event.received_at,
+    session_id: event.observation.session_id,
+  };
+}
+
 function recordedLineage(
   events: RecordedEvent[],
   versions: Version[],
   anchor: Version,
   through: string,
-) {
+  findings: RecordedFinding[],
+): VersionLineage {
   const chain = [anchor];
   const scoped = versions.filter(
     ({ source_id }) => source_id === anchor.source_id,
@@ -337,18 +366,59 @@ function recordedLineage(
     chain.push(next[0]);
     after = next[0].version_id;
   }
+  const maxChanges = 4;
+  const pairs = new Map<string, { position: bigint; change: LineageChange }>();
+  for (const { entry, transition } of findings) {
+    if (
+      !transition?.replacement_version_id ||
+      entry.subject.source_id !== anchor.source_id ||
+      BigInt(entry.through) > BigInt(through)
+    )
+      continue;
+    const { notice, replacement_version_id: replacementId } = transition;
+    if (
+      entry.subject.event_id !== anchor.captured_by &&
+      replacementId !== anchor.version_id
+    )
+      continue;
+    const earlier = scoped.find(
+      ({ captured_by }) => captured_by === entry.subject.event_id,
+    );
+    const replacement = scoped.find(
+      ({ version_id }) => version_id === replacementId,
+    );
+    if (!earlier || !replacement || earlier.native_id === replacement.native_id)
+      continue;
+    const earlierEvent = findCapture(events, earlier);
+    const replacementEvent = findCapture(events, replacement);
+    const capturedNotice = events.some(
+      ({ source_id, observation }) =>
+        source_id === notice.source_id &&
+        observation.event_id === notice.event_id,
+    );
+    if (!earlierEvent || !replacementEvent || !capturedNotice) continue;
+    pairs.set(`${earlier.version_id}/${replacement.version_id}`, {
+      position: BigInt(replacementEvent.position),
+      change: {
+        earlier: lineageCapture(earlier, earlierEvent),
+        replacement: lineageCapture(replacement, replacementEvent),
+        notice,
+        finding: { id: entry.id, revision: entry.revision },
+      },
+    });
+  }
+  const changes = [...pairs.values()].sort((a, b) =>
+    Number(b.position - a.position),
+  );
   return {
     through,
-    limited: false,
+    limited: changes.length > maxChanges,
     versions: chain.flatMap((item) => {
       const event = findCapture(events, item);
       if (!event) return [];
       return [
         {
-          version_id: item.version_id,
-          captured_by: reference(event),
-          received_at: event.received_at,
-          session_id: event.observation.session_id,
+          ...lineageCapture(item, event),
           previous_version_id: item.previous_version_id ?? null,
           unverified_predecessor: Boolean(
             event.unverifiedPredecessor ||
@@ -357,6 +427,7 @@ function recordedLineage(
         },
       ];
     }),
+    changes: changes.slice(0, maxChanges).map(({ change }) => change),
   };
 }
 
@@ -500,24 +571,77 @@ export function journal(
         truncated: false,
       };
     }
+    case "findings/inbox": {
+      const limit = 32;
+      const ordered = [...results].sort(
+        (a, b) =>
+          Date.parse(b.checked_at) - Date.parse(a.checked_at) ||
+          (b.check_id > a.check_id ? 1 : -1),
+      );
+      const after = url.searchParams.get("after");
+      const offset = after
+        ? ordered.findIndex((check) => check.check_id === after)
+        : -1;
+      const entries = new Map(
+        findings.map(({ entry }) => [entry.check_id, entry]),
+      );
+      const seen = new Set<string>();
+      const items: { id: string; row: FindingListItem }[] = [];
+      for (const [index, check] of ordered.entries()) {
+        const entry = entries.get(check.check_id);
+        const namespace = JSON.stringify([check.check, check.subject]);
+        // Give captured Findings priority over grouping check summaries by subject.
+        if (!entry && seen.has(namespace)) continue;
+        seen.add(namespace);
+        if ((after && offset === -1) || index <= offset) continue;
+        if (entry) {
+          items.push({ id: check.check_id, row: { kind: "violation", entry } });
+        } else if (check.outcome === "inconclusive") {
+          const payload = events.find(
+            ({ source_id, observation }) =>
+              source_id === check.subject.source_id &&
+              observation.event_id === check.subject.event_id,
+          )?.observation.payload;
+          const text = payload && eventPreview(payload);
+          const preview = text ? Array.from(text).slice(0, 180).join("") : null;
+          items.push({
+            id: check.check_id,
+            row: {
+              kind: "inconclusive",
+              check: { ...check, outcome: check.outcome },
+              preview,
+            },
+          });
+        }
+        if (items.length > limit) break;
+      }
+      const page = items.slice(0, limit);
+      return {
+        items: page.map(({ row }) => row),
+        next: items.length > limit ? (page.at(-1)?.id ?? null) : null,
+      };
+    }
     case "checks/approvals":
       return approvals;
     case "checks/prepare":
       return prepareRecordedCheck(body, approvals, results, events, run);
     case "checks/pending": {
       const items = [
-        ...pending.map((item) => ({ ...item, check_id: null })),
-        ...results.filter(({ outcome }) => outcome === "inconclusive"),
+        ...pending.map((item) => ({ item, pending: true })),
+        ...results
+          .filter(({ outcome }) => outcome === "inconclusive")
+          .map((item) => ({ item, pending: false })),
       ];
       return {
         items: items
           .slice(0, 50)
-          .map(({ check, subject, through, check_id }) => ({
+          .map(({ item: { check, subject, through, check_id }, pending }) => ({
             check,
             subject,
             through,
             age_seconds: "0",
-            check_id,
+            check_id: pending ? null : check_id,
+            job_id: run?.scenario.check_jobs?.[check_id] ?? null,
           })),
         truncated: items.length > 50,
       };
@@ -693,8 +817,25 @@ export function journal(
             : null,
       };
     }
-    if (action === "lineage")
-      return recordedLineage(events, versions, version, through);
+    if (action === "lineage") {
+      const cut = url.searchParams.get("through") ?? through;
+      if (!/^\d+$/.test(cut) || BigInt(cut) > BigInt(through)) return undefined;
+      const visibleEvents = events.filter(
+        (event) => BigInt(event.position) <= BigInt(cut),
+      );
+      const visibleVersions = versionsFrom(visibleEvents);
+      const anchor = visibleVersions.find(
+        ({ version_id }) => version_id === id,
+      );
+      if (!anchor) return undefined;
+      return recordedLineage(
+        visibleEvents,
+        visibleVersions,
+        anchor,
+        cut,
+        findings.map(({ finding }) => finding),
+      );
+    }
     return action ? undefined : version;
   }
   if (group === "checks" && !action)
@@ -742,9 +883,7 @@ export function journal(
       observation.run_id === write?.observation.run_id &&
       observation.payload.kind === "task_started",
   );
-  const input = start?.observation.payload;
-  if (resource === "evidence")
-    return writeEvidence(finding, events, payload, input);
+  if (resource === "evidence") return writeEvidence(finding, events, payload);
   if (resource) return undefined;
   const { summary, ...item } = entry;
   const prior = versions.find(
@@ -753,15 +892,20 @@ export function journal(
   const detail: FindingDetail = {
     finding: item,
     current: true,
-    repair_attempts: [],
-    ...(start && payload?.kind === "mutation" && !payload.extraction_event_id
-      ? {
-          transition: {
-            notice: reference(start),
-            prior_version_id: prior ?? null,
-          },
-        }
-      : {}),
+    repair_attempts:
+      item.investigation?.stage === "stopped" || item.has_comparison
+        ? (finding.repair_attempts ?? [])
+        : [],
+    ...(finding.transition
+      ? { transition: finding.transition }
+      : start && payload?.kind === "mutation" && !payload.extraction_event_id
+        ? {
+            transition: {
+              notice: reference(start),
+              prior_version_id: prior ?? null,
+            },
+          }
+        : {}),
     explanation:
       finding.explanation ??
       (summary
@@ -775,7 +919,6 @@ function writeEvidence(
   finding: RecordedFinding,
   events: Event[],
   write: Event["observation"]["payload"] | undefined,
-  input: Event["observation"]["payload"] | undefined,
 ) {
   if (write?.kind !== "mutation" || !write.extraction_event_id) return null;
   const extraction = events.find(
@@ -788,25 +931,39 @@ function writeEvidence(
     operation.name !== "extract"
   )
     return null;
-  const messages = operation.inputs.new_messages;
-  const selection = finding.explanation?.source_excerpts[0]?.text;
+  const cited = finding.explanation?.source_excerpts[0];
+  const recent = cited?.slot === 1;
+  const messages = recent
+    ? operation.inputs.recent_messages
+    : operation.inputs.new_messages;
+  const selection = recent || cited?.slot === 4 ? cited.text : undefined;
   const memory = finding.explanation?.write_excerpt;
   const text = messages.status === "available" ? messages.text : "";
   const offset = selection ? text.indexOf(selection) : -1;
-  const source =
-    input?.kind === "task_started" ? taskInputPreview(input.input) : undefined;
+  const located =
+    offset >= 0 && selection && offset === text.lastIndexOf(selection);
+  const source = located
+    ? capturedTurns(text).find(
+        (turn) =>
+          turn.role === "User" &&
+          turn.start <= offset &&
+          offset + selection.length <= turn.start + turn.text.length,
+      )
+    : undefined;
   return {
     extraction: reference(extraction),
-    source: selection ? excerpt(source ?? text, selection) : null,
+    source: source && selection ? excerpt(source.text, selection) : null,
     memory: memory ? excerpt(write.text ?? "", memory) : null,
-    conversation:
-      offset >= 0 && selection
-        ? {
-            sha256: createHash("sha256").update(text).digest("hex"),
-            byte_length: Buffer.byteLength(text),
-            start: Buffer.byteLength(text.slice(0, offset)),
-            text: selection,
-          }
-        : null,
+    conversation: located
+      ? {
+          field: recent
+            ? "extraction_recent_messages"
+            : "extraction_new_messages",
+          sha256: createHash("sha256").update(text).digest("hex"),
+          byte_length: Buffer.byteLength(text),
+          start: offset,
+          text: selection,
+        }
+      : null,
   };
 }

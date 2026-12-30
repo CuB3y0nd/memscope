@@ -7,11 +7,14 @@ WITH open_findings AS (
             WHERE signal.finding_revision = f.revision
         ) AS verified_use,
         ($1 AND target.target_id IS NOT NULL AND target.declined_at IS NULL
-            AND approval.target_id IS NULL AND latest.report ? 'recovery') AS awaiting_approval,
+            AND approval.target_id IS NULL AND latest.report ? 'recovery'
+            AND repair_candidate_current(latest.revision)) AS awaiting_approval,
         CASE WHEN latest.revision IS NOT NULL THEN jsonb_build_object(
             'outcome', latest.report ->> 'outcome', 'repair', lifecycle.state,
             'declined', $1 AND target.declined_at IS NOT NULL AND approval.target_id IS NULL
-        ) END AS comparison
+        ) || CASE WHEN latest.report #>> '{recovery,original_memory}' = latest.report #>> '{recovery,replacement_memory}'
+             THEN '{"related_only":true}'::jsonb ELSE '{}'::jsonb END
+        END AS comparison
     FROM public_finding_revisions f
     LEFT JOIN LATERAL (
         SELECT revision, report FROM finding_experiments e
@@ -23,7 +26,10 @@ WITH open_findings AS (
         AND target.native_scope = candidate.native_scope AND target.baseline_sha256 = candidate.baseline_sha256
     LEFT JOIN repair_approvals approval ON approval.comparison_revision = latest.revision
     CROSS JOIN LATERAL (SELECT repair_approval(latest.revision, f.current) ->> 'state' AS state) lifecycle
-    WHERE f.current AND lifecycle.state IS DISTINCT FROM 'verified'
+    WHERE f.current AND (
+        lifecycle.state IS DISTINCT FROM 'verified'
+        OR latest.report #>> '{recovery,original_memory}' = latest.report #>> '{recovery,replacement_memory}'
+    )
 ), priority AS (
     SELECT * FROM open_findings
     ORDER BY awaiting_approval DESC, verified_use DESC, revision DESC LIMIT 5

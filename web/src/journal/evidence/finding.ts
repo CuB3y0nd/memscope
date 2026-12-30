@@ -1,12 +1,14 @@
 import { z } from "zod";
+import { checkResult } from "./check.ts";
 import { checkReference } from "./check.ts";
 import { recoveryEvidence } from "./experiment.ts";
 import { eventReference, opaqueReference } from "./references.ts";
-import { journalPosition } from "./schema.ts";
+import { businessTime, journalPosition } from "./schema.ts";
 
 const revision = z.string().regex(/^[1-9][0-9]{0,18}$/);
 
-const stopReason = z.enum([
+/** Public reasons an investigation could not advance. */
+export const stopReason = z.enum([
   "no_proposal",
   "leading_question",
   "missing_control",
@@ -17,6 +19,10 @@ const stopReason = z.enum([
   "treatment_capture_incomplete",
   "control_state_undetermined",
   "treatment_state_undetermined",
+  "state_review_out_of_scope",
+  "control_state_review_out_of_scope",
+  "treatment_state_review_out_of_scope",
+  "state_review_evidence_limit",
   "control_affected_answer_undetermined",
   "treatment_affected_answer_undetermined",
   "control_normal_answer_undetermined",
@@ -71,6 +77,11 @@ const finding = z.strictObject({
   checked_at: z.string(),
 });
 
+const stateGap = z.strictObject({
+  kind: z.enum(["timing", "scope", "attribution", "source_support"]),
+  excerpt: z.string().min(1).max(180),
+});
+
 const repairAttempt = z.strictObject({
   experiment: z.uuid(),
   candidate: z.int().min(1).max(2),
@@ -79,6 +90,7 @@ const repairAttempt = z.strictObject({
   evidence: recoveryEvidence.nullable(),
   verified: z.boolean(),
   revisable: z.boolean(),
+  state_gap: stateGap.optional(),
 });
 
 /** Read one immutable Finding and whether its supporting check still applies. */
@@ -90,6 +102,8 @@ export const findingDetail = z.strictObject({
     .strictObject({
       notice: eventReference,
       prior_version_id: opaqueReference.nullable(),
+      original_notice: eventReference.optional(),
+      replacement_version_id: opaqueReference.optional(),
     })
     .optional(),
   explanation: z
@@ -100,7 +114,7 @@ export const findingDetail = z.strictObject({
         .array(
           z.strictObject({ slot: z.int().nonnegative(), text: z.string() }),
         )
-        .max(2),
+        .max(4),
       concerns: z
         .array(
           z.strictObject({
@@ -132,6 +146,7 @@ const findingExcerpt = z.strictObject({
 });
 
 const conversationHighlight = z.strictObject({
+  field: z.enum(["extraction_new_messages", "extraction_recent_messages"]),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   byte_length: z.int().positive().max(262144),
   start: z.int().nonnegative().max(262144),
@@ -146,6 +161,7 @@ export const findingEvidence = z
   .strictObject({
     extraction: eventReference,
     source: findingExcerpt.nullable(),
+    source_time: businessTime.optional(),
     memory: findingExcerpt.nullable(),
     conversation: conversationHighlight.nullable(),
   })
@@ -167,6 +183,27 @@ export const findingInbox = z.strictObject({
 
 /** Current inbox row, including the approved public summary. */
 export type FindingEntry = z.infer<typeof findingInbox>["findings"][number];
+
+const findingListItem = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("violation"),
+    entry: findingInbox.shape.findings.element,
+  }),
+  z.strictObject({
+    kind: z.literal("inconclusive"),
+    check: checkResult.extend({ outcome: z.literal("inconclusive") }),
+    preview: z.string().nullable(),
+  }),
+]);
+
+/** Page of public checks that need attention, including checks with no verdict. */
+export const findingPage = z.strictObject({
+  items: z.array(findingListItem).max(32),
+  next: opaqueReference.nullable(),
+});
+
+/** Exact workbench row with either a Finding or the original check evidence. */
+export type FindingListItem = z.infer<typeof findingListItem>;
 
 /** A deep link carries only the opaque Finding identity and its exact revision. */
 export const findingSelection = z

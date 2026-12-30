@@ -9,7 +9,7 @@ pub use reference::{
     ImportSource, ImportedReference, LoaderSource, PlannedTaskInput, ReferenceCutoff,
     ReferenceInput, ReferencePlacement, ReferenceProvenance, ReferenceSource,
 };
-pub use semantic::{SemanticRequest, SemanticText};
+pub use semantic::{RepairStateScope, SemanticRequest, SemanticText};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -150,6 +150,13 @@ pub struct TransitionEvidence {
     pub notice: EventRef,
     /// Verified predecessor. A confirmed creation has no previous version.
     pub prior_version_id: Option<String>,
+    /// The earlier record's own authority when the reviewed notice is later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_notice: Option<EventRef>,
+    /// Distinct write observed for the later notice. It does not prove the
+    /// earlier record was retired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement_version_id: Option<String>,
 }
 
 /// Save a registered check and choose the committed observations that trigger it.
@@ -242,6 +249,9 @@ pub struct PrepareCheck {
     pub check: CheckRef,
     /// Immutable recorded event.
     pub subject: EventRef,
+    /// Optional exact job from the review queue. The check and subject must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<String>,
 }
 
 /// Register an explicit historical check using the current approved reference.
@@ -295,7 +305,7 @@ pub struct CheckPreparation {
     pub subject: EventRef,
     /// Evidence available at this preparation boundary.
     pub preview: CheckPreview,
-    /// Currently applicable authorized independent input.
+    /// Authorized independent input for the selected subject or exact review job.
     pub current: Option<BoundReference>,
     /// Same-check approved references that this caller can explicitly reuse.
     pub reusable: Vec<ApprovedReference>,
@@ -375,6 +385,9 @@ pub struct CheckResult {
     pub outcome: CheckOutcome,
     /// Truth of each evaluated requirement in the approved order.
     pub requirements: Vec<Option<bool>>,
+    /// Whether a scoped state judgment lacked authorized citation evidence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub state_scope_invalid: bool,
     /// Explanation of known evidence limits.
     pub gaps: Vec<String>,
 }

@@ -52,8 +52,13 @@ def session_state(path: Path, scope: str, session: str) -> str:
     return sha256(encoded.encode()).hexdigest()
 
 
-def memory_history_state(path: Path, before_ids: set[str]) -> str:
-    """Compare the pinned native history and recent-message store after writeback."""
+def memory_history_state(
+    path: Path,
+    before_ids: set[str],
+    *,
+    replayed_input: tuple[str, str] | None = None,
+) -> str:
+    """Compare native history, pairing only the two observed task references."""
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
         changes = [
             [identity if identity in before_ids else None, *content]
@@ -64,5 +69,17 @@ def memory_history_state(path: Path, before_ids: set[str]) -> str:
         messages = db.execute(
             "SELECT session_scope, role, content, name FROM messages ORDER BY rowid"
         ).fetchall()
+    if replayed_input is not None:
+        replayed, original = replayed_input
+        if any(
+            name == original and name != replayed for _, _, _, name in messages
+        ):
+            raise ValueError(
+                "Replay history retained the original task reference"
+            )
+        messages = [
+            (scope, role, body, original if name == replayed else name)
+            for scope, role, body, name in messages
+        ]
     encoded = json.dumps([changes, messages], sort_keys=True, allow_nan=False)
     return sha256(encoded.encode()).hexdigest()

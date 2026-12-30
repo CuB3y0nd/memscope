@@ -170,12 +170,6 @@ def turn(
                     "The Kimi turn reached its deadline. It may have consumed account allowance. See Overview → Usage for recorded usage."
                 )
             reply = kimi.result(reply, model=profile.model, review=review)
-            if investigation:
-                finding = record(subject["finding"])
-                proposal = owner.api(
-                    f"findings/{text(finding['id'])}/{text(finding['revision'])}/proposal"
-                )
-                reply["proposal_recorded"] = bool(proposal)
         usage = record(reply["usage"])
         cost = profile.estimate(usage)
         final.update(
@@ -206,7 +200,16 @@ def turn(
                 "tools": reply["tools"],
                 "proposal_recorded": reply["proposal_recorded"],
             }
+            abstention = reply.get("abstention")
+            if reply["proposal_recorded"] is False and abstention in (
+                "inconclusive",
+                "unsupported_task",
+                "missing_control",
+            ):
+                result["abstention"] = abstention
             save_private(directory / f"{attempt}.tools.json", result)
+            if "abstention" in result:
+                final["abstention"] = result["abstention"]
         else:
             if reply["tools"]:
                 raise Stopped("A review attempted to use investigation tools.")

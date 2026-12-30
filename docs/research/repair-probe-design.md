@@ -63,12 +63,25 @@ there is independent evidence for its status.
 Freeze the chosen questions, applicable time, criteria and decision rule.
 Send the same tasks through the ordinary Target path on independent copies
 of one verified cold baseline. SWT-Bench uses fail-to-pass to test issue
-reproduction with a known fix. Apply that pattern to the affected task and
-require pass-to-pass for the normal task. Verify the native change, recall
-and submitted context before attributing recovery to the replacement.
+reproduction with a known fix. The affected task must distinguish the flagged
+memory from its verified source. For an exception that has become too broad,
+ask about the boundary where the two versions disagree. The Reviewer freezes
+what would count as the specific fault and judges it separately from overall
+correctness in a single blind review. An unrelated mistake in the original
+answer does not establish reproduction. Require pass-to-pass for the normal
+task. Verify the native change, recall and submitted context before
+attributing recovery to the replacement.
 [Mündler et al., SWT-Bench §3.1](https://papers.neurips.cc/paper_files/paper/2024/file/94f093b41fc2666376fb1f667fe282f3-Paper-Conference.pdf#page=3) ·
 [Repair validation](../architecture.md#validate-and-apply-a-repair) ·
 [Source fidelity and comparison](../benchmark-evaluation.md#verify-source-fidelity-on-the-mainline)
+
+An unchanged correct memory can help the original copy answer correctly
+even while it receives the flawed record. Keep the surrounding memories
+in both actual requests. When every targeted fault is absent from both
+answers, a correct edited answer and passing normal checks can still
+qualify a state correction. Assess the one changed record against the
+verified source in each copy and keep the correction separate from the
+count of observed answer recoveries.
 
 The Reviewer asks for a task that could fail if the edit erased another
 useful fact from the same record. The normal request explicitly asks for
@@ -77,11 +90,13 @@ from the request as well as the retained fact from the source and
 original memory. If the Target still makes an additional assertion,
 the independent review checks it against the source. The trial binds
 both reviewed questions and criteria. Core requires each normal request to include its arm's
-checkpoint record and compares both requests after masking the edited
-text. Each ordinary task runs with the native recall policy. Missing
-context evidence or a change in recall rank or other request text leaves
-preservation inconclusive and withholds the repair offer. Fresh validation
-requires a matching normal request before confirming preservation.
+checkpoint record and compares the actual requests. Each ordinary task
+runs with the native recall policy. A move of the edited record is
+comparable only with identical surrounding request text and the same
+unchanged memories in the same relative order. Missing context evidence or
+a different set of submitted records withholds the repair offer. Fresh
+validation requires the exact verified edited-copy request before
+confirming preservation.
 [Review prompt](../../python/runner/src/memscope_runner/workflow/planning.py) ·
 [Trial binding](../../crates/memscope-core/src/experiments/trial.rs) ·
 [Experiment evidence](../../crates/memscope-core/src/experiments/evidence.rs)

@@ -35,7 +35,7 @@ pub(crate) fn valid_declaration(time: &BusinessTime) -> bool {
 ///
 /// Other sources, events, and partial captures leave the claim unverified. No
 /// current task state, backend read, or clock participates in the verification.
-pub(super) fn matches_task_input(
+pub(crate) fn matches_task_input(
     time: &BusinessTime,
     source: &str,
     event_id: &str,
@@ -55,6 +55,22 @@ pub(super) fn matches_task_input(
             })
         })
         && consistent(time)
+}
+
+/// Compare a linked, complete task input field to the exact captured message.
+pub(crate) fn matches_message(input: &CapturedText, pointer: &str, message: &str) -> bool {
+    let CapturedText::Available { text } = input else {
+        return false;
+    };
+    valid_pointer(pointer)
+        && serde_json::from_str::<&RawValue>(text).is_ok_and(|input| {
+            input::string_at(input, pointer).is_some_and(|value| value == message)
+        })
+}
+
+/// Validate a bounded selector into the original task input.
+pub(crate) fn valid_pointer(pointer: &str) -> bool {
+    input::valid_pointer(pointer)
 }
 
 /// Pair each reported component with its original input selector.

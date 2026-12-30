@@ -13,6 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from agents import set_tracing_disabled
+from benchmark_agent.memory.context import RecordedRecall
 from benchmark_agent.model.bash import Bash, RecordedBash
 from benchmark_agent.model.client import answer_client
 from benchmark_agent.profile import model_url
@@ -39,6 +40,7 @@ def main() -> int:
         help="Use unmodified Mem0 date behavior for a separate control.",
     )
     parser.add_argument("--recorded-native-day", type=date.fromisoformat)
+    parser.add_argument("--recorded-recall", type=Path, help=argparse.SUPPRESS)
     parser.add_argument(
         "--history-db",
         type=Path,
@@ -86,6 +88,12 @@ def main() -> int:
         parser.error(
             "--native-credential requires an existing native collection"
         )
+    if args.recorded_recall is not None and (
+        args.history_db is None
+        or args.native_credential is not None
+        or os.environ.get("MEMSCOPE_PROTECTION_SOCKET")
+    ):
+        parser.error("Recorded recall requires an isolated replay")
     for path in (args.trace_output, args.capture_completion_output):
         if path is not None and path.exists():
             parser.error("Each output must name a new file")
@@ -103,7 +111,12 @@ def main() -> int:
             else None
         )
         endpoint = model_url()
-    except ValueError as error:
+        recall = (
+            RecordedRecall.read(args.recorded_recall)
+            if args.recorded_recall
+            else None
+        )
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
     # This process connects only to approved local services. Native Mem0
@@ -176,6 +189,7 @@ def main() -> int:
                 historical_dates=not args.native_dates,
                 bash=bash,
                 recorded_native_day=args.recorded_native_day,
+                recorded_recall=recall,
             )
             if args.ready_fd is not None:
                 with os.fdopen(args.ready_fd, "wb") as readiness:

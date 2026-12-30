@@ -14,17 +14,13 @@ function tryout() {
       `<div class="spending">
       <h2>Frontend Preview</h2>
       <p>Watch an actual Benchmark Agent run, including the replies, findings and repair checks it recorded. At 1×, replies and checks follow their original recorded timing.</p>
-      <p>Open Workbench during playback to follow the same recording and try the recorded repair. Reply protection was on for this run.</p>
+      <p>Open Workbench during playback to inspect the recorded replies and try the repair.</p>
       <a id="budget-workbench" hidden></a>
     </div>`,
     )
     .replace(
-      /<label class="protection" id="protection">[\s\S]*?<\/label>/,
-      '<span id="protection" style="display:none"><input id="protect-replies" type="checkbox" checked /></span>',
-    )
-    .replace(
-      '<p id="mode"></p>',
-      '<p id="mode"></p><p class="intro">Recorded run</p>',
+      '          </div>\n          <div class="replay-progress">',
+      '            <p class="intro">Recorded run</p>\n          </div>\n          <div class="replay-progress">',
     )
     .replace(
       '          <div class="replay-progress">',
@@ -43,7 +39,7 @@ function tryout() {
       </section>
     </main>
     <style>
-      #preview-wait { display: none; }
+      #protection, #preview-wait { display: none; }
       #log:has(> .operator:last-child) + #preview-wait { display: block; }
       .preview-speed { display: inline-flex; align-items: center; gap: .35rem; color: var(--ms-muted); font-size: .75rem; }
       .preview-speed select { border: 1px solid var(--ms-border); border-radius: var(--ms-radius-sm); padding: .18rem .3rem; background: var(--ms-surface); color: var(--ms-ink); font: inherit; }
@@ -59,10 +55,6 @@ function json(response: ServerResponse, data: unknown, status = 200) {
     "Cache-Control": "no-store",
   });
   response.end(JSON.stringify(data));
-}
-
-function previewEvent(name: string, data: unknown = {}) {
-  return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
 async function readJson(
@@ -84,11 +76,14 @@ async function readJson(
 }
 
 const sources = Object.entries(replayCases).map(
-  ([name, { title, description, category }]) => ({
+  ([name, { title, description, category, findings }]) => ({
     name,
     title,
     description,
     category,
+    repair_negative:
+      findings.length > 0 &&
+      findings.every(({ stops }) => stops.includes("baseline_failed")),
   }),
 );
 
@@ -99,13 +94,8 @@ function knownCase(name: unknown): name is keyof typeof replayCases {
 /** Serve the archived Journal only on the frontend preview server. */
 export function replayDemo(): Plugin {
   let run: Playback | undefined;
-  const listeners = new Set<ServerResponse>();
+  let revision = 0;
   let observed = "";
-
-  function publish(name = "changed", data: unknown = {}) {
-    const message = previewEvent(name, data);
-    for (const client of listeners) client.write(message);
-  }
 
   async function request(req: IncomingMessage, res: ServerResponse, url: URL) {
     const path = url.pathname;
@@ -142,14 +132,12 @@ export function replayDemo(): Plugin {
         );
         return;
       }
-      if (path === "/v1/updates") {
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache",
+      if (path === "/demo/updates") {
+        json(res, {
+          recording: run?.id ?? null,
+          rate: run?.rate ?? null,
+          revision,
         });
-        res.write(previewEvent("preview-rate", run?.rate ?? null));
-        listeners.add(res);
-        res.on("close", () => listeners.delete(res));
         return;
       }
       const value = journal(url, run);
@@ -168,8 +156,7 @@ export function replayDemo(): Plugin {
       }
       if (path === "/demo/reset") {
         run = undefined;
-        publish("preview-reset");
-        publish();
+        revision++;
         res.writeHead(303, { Location: "/replay" }).end();
         return;
       }
@@ -185,8 +172,7 @@ export function replayDemo(): Plugin {
           return;
         }
         run.setRate(rate);
-        publish("preview-rate", run.rate);
-        publish();
+        revision++;
         json(res, { rate });
         return;
       }
@@ -196,8 +182,7 @@ export function replayDemo(): Plugin {
           return;
         }
         run = createPlayback(replayCases[body.scenario]);
-        publish("preview-rate", run.rate);
-        publish();
+        revision++;
         json(res, {});
         return;
       }
@@ -241,7 +226,7 @@ export function replayDemo(): Plugin {
           json(res, { error: "decision_not_available" }, 409);
           return;
         }
-        publish();
+        revision++;
         json(res, reference);
         return;
       }
@@ -271,7 +256,7 @@ export function replayDemo(): Plugin {
         ]);
         if (observed !== key) {
           observed = key;
-          publish();
+          revision++;
         }
       }, 200);
       updates.unref();
@@ -302,6 +287,7 @@ export function replayDemo(): Plugin {
             "/retry",
             "/demo/reset",
             "/demo/speed",
+            "/demo/updates",
           ].includes(url.pathname)
         )) {
           next();
@@ -317,22 +303,6 @@ export function replayDemo(): Plugin {
     transformIndexHtml() {
       return [
         { tag: "meta", attrs: { name: "memscope-recorded-preview" } },
-        {
-          tag: "script",
-          children: `
-            const updates = new EventSource('/v1/updates');
-            const speed = document.getElementById('preview-workbench-speed');
-            updates.addEventListener('preview-rate', (event) => {
-              const rate = JSON.parse(event.data);
-              speed.textContent = rate === null ? '' : 'Playback ' + rate + '×';
-              speed.hidden = rate === null;
-            });
-            updates.addEventListener('preview-reset', () => {
-              updates.close();
-              window.location.replace('/workbench');
-            });`,
-          injectTo: "body",
-        },
         {
           tag: "aside",
           attrs: {

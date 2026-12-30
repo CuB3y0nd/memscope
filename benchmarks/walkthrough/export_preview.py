@@ -12,12 +12,8 @@ from typing import Any
 from memscope.capture.evidence.content import FrozenContent
 
 from benchmarks.walkthrough.desk import render_answer
-
-SCENARIOS = {
-    "dispatch": "memory-integrity/dispatch.json",
-    "disclosure": "memory-integrity/disclosure.json",
-    "cedar-runner-rates": "memory-evolution/cedar-runner-rates.json",
-}
+from benchmarks.walkthrough.retry import VersionFinding, held_questions
+from benchmarks.walkthrough.traffic import sources
 
 
 def read(path: Path) -> Any:
@@ -227,13 +223,9 @@ def meter(root: Path) -> list[dict[str, Any]]:
 
 
 def recorded_retry(
-    root: Path, through: str, attachments: list[dict[str, Any]]
-) -> tuple[dict[str, Any] | None, str | None]:
+    path: Path, attachments: list[dict[str, Any]]
+) -> tuple[dict[str, Any], str]:
     """Export a completed retry only when the running Target recorded one."""
-    paths = list(root.glob("retry_*/retry.json"))
-    if not paths:
-        return None, None
-    (path,) = paths
     retry = read(path)
     execution = read(path.with_name("execution.json"))
     binding = read(path.with_name("retry-origin.json"))
@@ -250,15 +242,167 @@ def recorded_retry(
             retry["events"], key=lambda event: int(event["position"])
         )
     ]
-    for event in events:
-        event["position"] = str(int(through) + int(event["position"]))
     return {
         "id": binding["original"],
+        **(
+            {"comparison": binding["comparison"]}
+            if "comparison" in binding
+            else {}
+        ),
         "events": events,
         "html": render_answer(output),
         "readyMs": round(execution["ready_ns"] / 1_000_000),
         "elapsedMs": round(execution["elapsed_ns"] / 1_000_000),
     }, question
+
+
+def verify_answer_annotations(folder: Path, attempt: dict[str, Any]) -> None:
+    """Match each published annotation to its own executed independent review."""
+    trace = (attempt.get("evidence") or {}).get("answer_trace")
+    if not trace:
+        return
+    execution = attempt["execution"]
+    pair = (
+        folder if execution == 1 else folder / f"execution-{execution}"
+    ) / "pair"
+    for copy, arm in (("original", "control"), ("corrected", "treatment")):
+        answer = trace[copy]
+        annotation = answer.get("review")
+        if annotation is None:
+            continue
+        report = read(pair / "verification.json")
+        receipt = read(pair / arm / "behavior-review.json")
+        bound = report["verification"][arm]["behavior"]
+        proof = receipt["verification"]
+        selected = proof.get("answer_gap") or {}
+        if (
+            report["experiment_id"] != attempt["experiment"]
+            or receipt["result"]["check_id"] != bound["check_id"]
+            or receipt["result"]["outcome"] != "violated"
+            or proof["decisions"][0]["holds"] is not False
+            or annotation
+            != {field: selected.get(field) for field in ("kind", "excerpt")}
+            or any(
+                memory.get("shared_excerpt") is not None
+                and memory["shared_excerpt"] != selected.get("input_cue")
+                for memory in answer["submitted"]
+            )
+        ):
+            raise ValueError(
+                "Annotation does not match its independent answer review"
+            )
+
+
+def recorded_finding(
+    folder: Path,
+    checks: dict[str, Any],
+    finalized: dict[str, Any],
+    finished_at: float | None,
+    attempts: dict[str, Any],
+    transitions: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Keep the published Finding even when its investigation stopped early."""
+    entry = read(folder / "finding.json")
+    explanation = checks[entry["check_id"]]["verification"]["publication"]
+    observed = read(folder / "visibility.json")["finding_read_at"]
+    revisions = sorted(folder.glob("execution-*"))
+    execution = revisions[-1] if revisions else folder
+    verification = execution / "pair/verification.json"
+    publication = execution / "pair/publication.json"
+    comparison = execution / "comparison.json"
+    outcome = (
+        (read(verification)["verification"] or {})
+        if verification.exists()
+        else {}
+    )
+    progress = finalized.get(entry["id"]) or {}
+    stops = progress.get("reasons", outcome.get("stops", []))
+    ready = next(
+        (
+            path.stat().st_mtime
+            for path in (
+                publication,
+                verification,
+                execution / "failure.json",
+                folder / "failure.json",
+            )
+            if path.exists()
+        ),
+        finished_at,
+    )
+    if ready is None or (not publication.exists() and not stops):
+        raise ValueError("The Finding has no recorded terminal outcome")
+
+    candidates = sorted(folder.glob("proposal-*.json"))
+    if execution != folder:
+        candidates.extend(sorted(execution.glob("proposal-*.json")))
+    if comparison.exists():
+        accepted = read(comparison)["proposal"]
+        candidates = [path for path in candidates if read(path) == accepted]
+        if not candidates:
+            raise ValueError("No recorded proposal matches the tested edit")
+    proposal = candidates[-1] if candidates else None
+    reviews = sorted(folder.glob("task-review-*.json"))
+    admitted = next(
+        (
+            run
+            for run in reversed([folder, *revisions])
+            if (run / "pair/admission.json").is_file()
+        ),
+        None,
+    )
+    value: dict[str, Any] = {
+        "entry": entry,
+        "explanation": explanation,
+        "seen": time_of(observed),
+        "ready": ready,
+        "proposal": read(proposal) if proposal else None,
+        "comparison": read(publication) if publication.exists() else None,
+        "stops": stops,
+    }
+    if transitions and (
+        transition := transitions.get("/".join(_finding_reference(entry)))
+    ):
+        value["transition"] = transition
+    if records := attempts.get(entry["id"]):
+        for record in records:
+            verify_answer_annotations(folder, record)
+        value["repair_attempts"] = records
+    if proposal:
+        value["proposed"] = proposal.stat().st_mtime
+    if admitted is not None:
+        if reviews:
+            admission = admitted / "pair/admission.json"
+            value["reviewed"] = reviews[-1].stat().st_mtime
+            value["admitted"] = admission.stat().st_mtime
+        capture = max(
+            (
+                path.stat().st_mtime
+                for path in admitted.glob("pair/*/journal.json")
+            ),
+            default=None,
+        )
+        if capture is not None:
+            value["captured"] = capture
+    recheck = execution / "target/recheck.json"
+    if recheck.exists():
+        value["recheck"] = read(recheck)
+        application = execution / "target/application.json"
+        approved_at = int(read(application)["expires_at"]) - 600
+        value["repairTiming"] = {
+            name: round((path.stat().st_mtime - approved_at) * 1000)
+            for name, path in (
+                ("commitMs", application),
+                ("recheckStartMs", execution / "target/recheck-plan.json"),
+                ("verifiedMs", recheck),
+            )
+        }
+    return value
+
+
+def _finding_reference(entry: dict[str, Any]) -> tuple[str, str]:
+    """Return the exact published revision named by a receipt."""
+    return entry["id"], entry["revision"]
 
 
 def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
@@ -290,72 +434,70 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
         for session in scenario["sessions"]
         for turn in session["turns"]
     ]
-    if [(v["session"], v["text"]) for v in transcript[::2]][
-        : len(authored)
-    ] != authored:
+    captured = [(turn["session"], turn["text"]) for turn in transcript[::2]]
+    if captured[: len(authored)] != authored or (
+        scenario.get("follow_up") is None and captured != authored
+    ):
         raise ValueError(
             "The run does not match the installed fictional scenario"
         )
 
-    check_records = {
-        artifact["result"]["check_id"]: artifact
-        for path in case.glob("write-*.json")
-        if (artifact := read(path)).get("result")
-    }
-    findings: list[dict[str, Any]] = []
-    for folder in sorted(case.glob("finding-*")):
-        entry = read(folder / "finding.json")
-        explanation = check_records[entry["check_id"]]["verification"][
-            "publication"
-        ]
-        observed = read(folder / "visibility.json")["finding_read_at"]
-        verification = folder / "pair/verification.json"
-        publication = folder / "pair/publication.json"
-        outcome = read(verification)["verification"]
-        proposal = folder / "proposal-1.json"
-        value: dict[str, Any] = {
-            "entry": entry,
-            "explanation": explanation,
-            "seen": time_of(observed),
-            "ready": (publication if publication.exists() else verification)
-            .stat()
-            .st_mtime,
-            "proposal": read(proposal),
-            "proposed": proposal.stat().st_mtime,
-            "reviewed": (folder / "task-review-1.json").stat().st_mtime,
-            "admitted": (folder / "pair/admission.json").stat().st_mtime,
-            "captured": max(
-                path.stat().st_mtime
-                for path in folder.glob("pair/*/journal.json")
-            ),
-            "comparison": read(publication) if publication.exists() else None,
-            "stops": outcome.get("stops", []),
+    check_records = {}
+    check_jobs = {}
+    for path in case.glob("write-*.json"):
+        artifact = read(path)
+        if result := artifact.get("result"):
+            check_id = result["check_id"]
+            check_records[check_id] = artifact
+            check_jobs[check_id] = path.stem.removeprefix("write-")
+    completion = case / "findings.json"
+    finalized = (
+        {
+            row["id"]: row["investigation"]
+            for row in read(completion)["findings"]
         }
-        recheck = folder / "target/recheck.json"
-        if recheck.exists():
-            value["recheck"] = read(recheck)
-            application = folder / "target/application.json"
-            # Core stores the approval time, at second precision, plus its
-            # 600-second lifetime in this receipt.
-            approved_at = int(read(application)["expires_at"]) - 600
-            value["repairTiming"] = {
-                name: round((path.stat().st_mtime - approved_at) * 1000)
-                for name, path in (
-                    ("commitMs", application),
-                    ("recheckStartMs", folder / "target/recheck-plan.json"),
-                    ("verifiedMs", recheck),
-                )
-            }
-        findings.append(value)
+        if completion.exists()
+        else {}
+    )
+    finished_at = completion.stat().st_mtime if completion.exists() else None
+    attempts_path = case / "finding-attempts.json"
+    attempts = read(attempts_path) if attempts_path.exists() else {}
+    transitions_path = case / "finding-transitions.json"
+    transitions = read(transitions_path) if transitions_path.exists() else {}
+    findings = [
+        recorded_finding(
+            folder, check_records, finalized, finished_at, attempts, transitions
+        )
+        for folder in sorted(case.glob("finding-*"))
+        if folder.is_dir()
+    ]
+    by_event = {
+        (row["source_id"], row["observation"]["event_id"]): row
+        for row in events
+    }
+    finding_refs = {
+        _finding_reference(finding["entry"]) for finding in findings
+    }
+    published = []
+    for finding in findings:
+        entry = finding["entry"]
+        subject = entry["subject"]
+        row = by_event.get((subject["source_id"], subject["event_id"]))
+        if row is not None and (
+            version := VersionFinding.for_write(entry, row)
+        ):
+            published.append(version)
+    paused = held_questions(case, tuple(published))
 
     attachments: list[dict[str, Any]] = []
-    retry, retry_question = recorded_retry(root, source["through"], attachments)
-    versions = {
-        (event["source_id"], event["observation"]["event_id"]): event.get(
-            "observed_version_id"
-        )
-        for event in events
-    }
+    retries = {}
+    for path in sorted(root.glob("retry_*/retry.json")):
+        retry, question = recorded_retry(path, attachments)
+        if retry["id"] in retries:
+            raise ValueError(
+                "The archive contains two retries for the same request"
+            )
+        retries[retry["id"]] = (retry, question)
     turns = []
     for user, reply in zip(transcript[::2], transcript[1::2], strict=True):
         if user["role"] != "user" or reply["role"] not in ("assistant", "held"):
@@ -375,47 +517,62 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
             turn["html"] = render_answer(reply["text"])
         else:
             request_id = task_payload(start)["request_id"]
-            hold = read(case / "origin/tasks" / request_id / "held.json")
-            if not hold:
+            hold = paused.get(request_id)
+            if (
+                hold is None
+                or hold.frame["request_id"] != request_id
+                or hold.frame["question"] != user["text"]
+                or reply["request_id"] != request_id
+            ):
                 raise ValueError(
-                    "The transcript pause does not have a protection receipt"
+                    "The transcript pause does not match its protection receipt"
                 )
-            recalled = {
-                version
-                for event in events
-                if event["observation"]["run_id"]
-                == start["observation"]["run_id"]
-                for version in event.get("recall_versions", [])
-                if version is not None
-            }
             turn["hold"] = {
                 "id": request_id,
                 "reason": reply["text"],
-                "findings": [],
+                "findings": [
+                    identity
+                    for identity, revision in hold.findings
+                    if (identity, revision) in finding_refs
+                ],
             }
+            required = set(hold.findings)
             verified = []
-            for finding in findings:
-                entry = finding["entry"]
-                subject = entry["subject"]
-                version = versions.get(
-                    (subject["source_id"], subject["event_id"])
-                )
-                if version in recalled:
-                    turn["hold"]["findings"].append(entry["id"])
-                    if finding.get("recheck", {}).get("state") == "verified":
-                        verified.append(entry["id"])
+            if hold.retryable and request_id in retries:
+                comparison = retries[request_id][0].get("comparison")
+                for finding in findings:
+                    if finding.get("recheck", {}).get("state") != "verified":
+                        continue
+                    report = finding["comparison"]
+                    if comparison and report["reference"]["id"] != comparison:
+                        continue
+                    proposal = finding.get("proposal") or {}
+                    covered = {
+                        _finding_reference(edit["finding"])
+                        for edit in proposal.get("related_edits", [])
+                    }
+                    recovery = report["recovery"]
+                    if (
+                        recovery["original_memory"]
+                        != recovery["replacement_memory"]
+                    ):
+                        covered.add(_finding_reference(finding["entry"]))
+                    if required and required <= covered:
+                        verified.append(finding["entry"]["id"])
             if (
-                retry
-                and user["text"] == retry_question
-                and request_id == retry["id"]
+                request_id in retries
+                and user["text"] == retries[request_id][1]
                 and len(verified) == 1
             ):
                 turn["hold"]["canRetry"] = True
         turns.append(turn)
 
-    if retry and not any(
-        turn.get("hold", {}).get("canRetry") for turn in turns
-    ):
+    ready = {
+        turn["hold"]["id"]
+        for turn in turns
+        if turn.get("hold", {}).get("canRetry")
+    }
+    if ready != retries.keys():
         raise ValueError(
             "Could not bind the captured retry to its verified Finding"
         )
@@ -425,26 +582,31 @@ def packaged(root: Path, scenario: dict[str, Any]) -> dict[str, Any]:
         "attachments": attachments,
         "turns": turns,
         "findings": sorted(findings, key=lambda record: record["seen"]),
-        "checks": [artifact["result"] for artifact in check_records.values()],
+        "check_jobs": check_jobs,
+        "checks": sorted(
+            (artifact["result"] for artifact in check_records.values()),
+            key=lambda result: (
+                int(result["through"]),
+                time_of(result["checked_at"]),
+            ),
+        ),
         "triggers": read(case / "triggers.json"),
         "usage": meter(root),
-        "retry": retry,
+        "retries": [retry for retry, _ in retries.values()],
     }
 
 
 def main() -> None:
     """Export one opted-in recording to the frontend fixture directory."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scenario", choices=SCENARIOS)
+    scenarios = sources()
+    parser.add_argument("scenario", choices=scenarios)
     parser.add_argument("run", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    scenario_path = (
-        Path(__file__).resolve().parents[1]
-        / "scenarios"
-        / SCENARIOS[args.scenario]
+    fixture = packaged(
+        args.run.resolve(), scenarios[args.scenario].scenario.model_dump()
     )
-    fixture = packaged(args.run.resolve(), read(scenario_path))
     args.output.write_text(
         json.dumps(fixture, ensure_ascii=False, separators=(",", ":")) + "\n",
         encoding="utf-8",

@@ -1,11 +1,13 @@
 """Re-run one complete observed task from independent native state."""
 
 import json
+from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from memscope.capture.evidence.fields import task_input_name
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import save_private
 from qdrant_client.models import Record
@@ -13,8 +15,8 @@ from qdrant_client.models import Record
 from benchmarks.repair.comparison.evidence import retain_checkpoint
 from benchmarks.repair.original import (
     mutations_for_run,
-    recall_hits,
     recorded_model_requests,
+    recorded_recall,
     recorded_tools,
 )
 from benchmarks.runner.journal import AttemptJournal
@@ -85,6 +87,9 @@ def replay_original(
         tools.chmod(0o444)
     elif original["tools"]:
         raise ValueError("Tool results require the original tool capability")
+    recall = destination / "recall.json"
+    save_private(recall, record(original["recall"]))
+    recall.chmod(0o444)
 
     def check_before(raw: bytes) -> None:
         retain_checkpoint(
@@ -125,6 +130,7 @@ def replay_original(
                 before_tasks=check_before,
                 replay_post_count=post_count,
                 recorded_tools=tools,
+                recorded_recall=recall,
                 recorded_native_day=(
                     text(original["native_day"])
                     if original["native_day"] is not None
@@ -147,13 +153,6 @@ def replay_original(
     if native_state(points, before) != expected:
         raise ValueError(
             "The original post-task native state was not reproduced"
-        )
-    if (
-        memory_history_state(native / "history.sqlite", before)
-        != state["memory_history"]
-    ):
-        raise ValueError(
-            "The original memory history after writeback was not reproduced"
         )
     if (
         session_state(native / SESSION_FILE, scope, text(frame["session_id"]))
@@ -181,6 +180,24 @@ def replay_original(
         or json.loads(text(supplied["text"])) != frame
     ):
         raise ValueError("The replay did not submit the admitted task frame")
+    replayed_input = None
+    if frame.get("remember_input") is True:
+        start = record(original["start"])
+        replayed_input = (
+            task_input_name(execution, text(entry["event_id"]), "/question"),
+            task_input_name(
+                text(start["source_id"]), text(start["event_id"]), "/question"
+            ),
+        )
+    if (
+        memory_history_state(
+            native / "history.sqlite", before, replayed_input=replayed_input
+        )
+        != state["memory_history"]
+    ):
+        raise ValueError(
+            "The original memory history after writeback was not reproduced"
+        )
     run_id = text(entry["run_id"])
     get = journal.reader()
     run = get(f"runs/{execution}/{run_id}")
@@ -190,7 +207,8 @@ def replay_original(
         or record(run["result"])["output"] != original["answer"]
         or recorded_model_requests(get, execution, run)
         != original["model_requests"]
-        or recall_hits(run, backend) != original["recall_hits"]
+        or asdict(recorded_recall(run, backend, text(frame["question"])))
+        != original["recall"]
         or recorded_tools(get, execution, run) != original["tools"]
         or mutations_for_run(rows, run_id, backend) != original["mutations"]
     ):

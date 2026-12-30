@@ -11,7 +11,7 @@ from memscope_runner.repair import stopped_target
 from memscope_runner.worker import read, save_private
 
 from benchmarks.repair.comparison.execution import AppliedTarget, execute
-from benchmarks.runner.deployment import Deployment
+from benchmarks.runner.deployment import MODEL_PORT, Deployment
 from benchmarks.runner.restored.verification import qualified_task
 
 
@@ -59,7 +59,7 @@ class Retry:
                     text(stopped["image_sha256"]),
                     canary,
                     owner.attempt,
-                    8080,
+                    MODEL_PORT,
                     owner.directory / "retry.json",
                     {
                         "records": plan["records"],
@@ -74,7 +74,17 @@ class Retry:
             (run,) = runs
             save_private(
                 owner.directory / "retry-origin.json",
-                {"original": self.frame["request_id"], "retry": run.request_id},
+                {
+                    "original": self.frame["request_id"],
+                    "retry": run.request_id,
+                    "comparison": text(
+                        record(
+                            read(self.repair / "pair/publication.json")[
+                                "reference"
+                            ]
+                        )["id"]
+                    ),
+                },
             )
         return run.answer
 
@@ -138,7 +148,6 @@ class HeldQuestion:
     frame: dict[str, object]
     findings: tuple[tuple[str, str], ...]
     retryable: bool
-    flagged: bool
 
 
 def held_questions(
@@ -159,18 +168,22 @@ def held_questions(
             if any(hit.matches(row) for row in unchecked)
         }
         status = held["status"]
-        flagged = status == "memory_review_pending" or (
-            status == "memory_review_waiting"
-            and len(unchecked) == 1
-            and bool(confirmed)
-            and not known
+        all_bound = all(
+            any(hit.matches(row) for hit in published) for row in unchecked
+        )
+        flagged = all_bound and (
+            status == "memory_review_pending"
+            or (
+                status == "memory_review_waiting"
+                and bool(unchecked)
+                and not known
+            )
         )
         frame = record(held["frame"])
         paused[path.parent.name] = HeldQuestion(
             frame,
             tuple(sorted(known | confirmed)),
             flagged and not frame["remember_input"],
-            flagged,
         )
     return paused
 
@@ -180,10 +193,13 @@ def available_retries(
     verified: dict[tuple[str, str], Path],
     published: tuple[VersionFinding, ...] = (),
 ) -> dict[str, Retry]:
-    """Bind only held questions that a single verified repair can address."""
+    """Bind a held question only to one verified copy covering all its findings."""
     entries = {}
     for request, held in held_questions(directory, published).items():
-        if held.retryable and len(held.findings) == 1:
-            if (repair := verified.get(held.findings[0])) is not None:
+        if held.retryable and held.findings:
+            copies = {verified.get(finding) for finding in held.findings}
+            if len(copies) == 1 and None not in copies:
+                (repair,) = copies
+                assert repair is not None
                 entries[request] = Retry(held.frame, repair)
     return entries

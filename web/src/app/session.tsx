@@ -22,6 +22,7 @@ import {
   type Session,
 } from "../journal/client";
 import { Loading } from "../ui/status";
+import { followRecordedPreview } from "./recorded-preview";
 import { SessionContext } from "./session-context";
 import { WorkbenchNavigation } from "./navigation";
 
@@ -230,10 +231,17 @@ function SessionScope({
 
   useEffect(() => {
     const request = new AbortController();
-    const stream = new EventSource("/v1/updates");
     const refresh = () => {
       void queryClient.invalidateQueries();
     };
+    if (document.querySelector('meta[name="memscope-recorded-preview"]')) {
+      followRecordedPreview(request.signal, refresh, setUpdatesDisconnected);
+      return () => {
+        request.abort();
+      };
+    }
+
+    const stream = new EventSource("/v1/updates");
     function end() {
       if (request.signal.aborted) return;
       stream.close();

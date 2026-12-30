@@ -93,11 +93,12 @@ CREATE TABLE check_registrations (
     source_id text NOT NULL,
     event_id text NOT NULL,
     awaiting_extraction text,
+    basis_position bigint REFERENCES journal_events (position) ON DELETE CASCADE,
     selected_by text NOT NULL,
     selected_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (approval_id, source_id) REFERENCES check_bindings (approval_id, source_id),
     FOREIGN KEY (source_id, event_id) REFERENCES journal_events (source_id, event_id) ON DELETE CASCADE,
-    UNIQUE (approval_id, source_id, event_id)
+    UNIQUE NULLS NOT DISTINCT (approval_id, source_id, event_id, basis_position)
 );
 
 -- A write can arrive before its exact extraction or before the final request

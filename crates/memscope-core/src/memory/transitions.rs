@@ -3,7 +3,7 @@
 use crate::evidence::{MAX_CAPTURED_CONTENT_BYTES, valid_event_id};
 use memscope_protocol::observation::NativeWrite;
 
-/// Validate a native position and any exact predecessor claim.
+/// Validate a native position, optional user scope and exact predecessor claim.
 pub(crate) fn valid_write(
     evidence: &NativeWrite,
     event_id: &str,
@@ -13,6 +13,10 @@ pub(crate) fn valid_write(
         return false;
     };
     operation_id.is_some()
+        && evidence
+            .user_scope
+            .as_deref()
+            .is_none_or(|scope| (1..=128).contains(&scope.len()) && !scope.contains('\0'))
         && evidence.previous.as_ref().is_none_or(|previous| {
             evidence.update != Some(false)
                 && previous.event_id != event_id

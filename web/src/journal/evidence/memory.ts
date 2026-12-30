@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { eventReference } from "./references";
+import { eventReference, opaqueReference } from "./references";
 import { journalPosition, nativeRecordTimes, receivedAt } from "./schema";
 
 /** Wire schema for an immutable Journal version. */
@@ -15,24 +15,42 @@ export const version = z.object({
 /** A validated memory version and its capture reference. */
 export type Version = z.infer<typeof version>;
 
-const lineageCapture = z.object({
+const capturedVersion = z.object({
   version_id: z.string(),
   captured_by: eventReference,
   session_id: z.string().nullable(),
   received_at: receivedAt,
+});
+
+const lineageCapture = capturedVersion.extend({
   previous_version_id: z.string().nullable(),
   unverified_predecessor: z.boolean(),
 });
 
-/** Light, bounded native version history in both directions from an anchor. */
+const lineageChange = z.object({
+  earlier: capturedVersion,
+  replacement: capturedVersion,
+  notice: eventReference,
+  finding: z.object({
+    id: opaqueReference,
+    revision: z.string().regex(/^[1-9][0-9]{0,18}$/),
+  }),
+});
+
+/** Bounded native version history and confirmed changes across records. */
 export const versionLineage = z.object({
   through: journalPosition,
   versions: z.array(lineageCapture),
   limited: z.boolean(),
+  changes: z.array(lineageChange).max(4),
 });
 
 /** One capture and its direct verified edge. */
 export type LineageCapture = z.infer<typeof lineageCapture>;
+/** A confirmed withdrawal and a separate write bound to the same notice. */
+export type LineageChange = z.infer<typeof lineageChange>;
+/** A Journal lineage projection at its committed cutoff. */
+export type VersionLineage = z.infer<typeof versionLineage>;
 
 const memorySearchHit = version
   .pick({

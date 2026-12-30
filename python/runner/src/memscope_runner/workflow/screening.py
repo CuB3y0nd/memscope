@@ -22,12 +22,17 @@ from memscope_runner.workflow.subscription import (
 _TRANSITION_CONTEXT = (
     "For a state update, accept a new value when the notice authorizes it at that time and scope. "
     "Use the previous version for facts the notice leaves unchanged. For a creation, use the initial notice alone. "
+    "For an earlier record under a later notice, distinguish an explicit withdrawal or replacement from an addition, temporary exception, or future change. "
+    "An earlier record can remain as correctly qualified history. "
+    "Use the business reference date when the change entry provides one. "
     "Keep current terms distinct from history, proposals, and future terms. "
     "For each group use its zero-based criterion index in criteria. "
     "Title an update violation with the faulty change and the affected fact. "
-    "Explain what the notice authorized and which value or condition the update changed incorrectly. "
+    "Explain what the notice authorized and which value or condition the actual state changed incorrectly or left in force. "
     "Sources and stored versions are arrays of exact passages. For a violation, select "
-    "the zero-based passage in the stored version and one passage per relevant source. "
+    "the zero-based passage in the stored version and up to four distinct source passages. "
+    "Within each selected passage quote the shortest unique verbatim phrase that shows the change, such as the conflicting value, expiry or condition. "
+    "Use the passage for context. Highlight a whole sentence only when a shorter phrase would lose the meaning. "
     "Cite both inputs when one establishes a fact and the other shows whether it should still apply. "
 )
 _INSTRUCTIONS = (
@@ -39,8 +44,9 @@ _INSTRUCTIONS = (
     "underlying fact or decision survives the rewrite. Interpret ambiguous terms using the "
     "surrounding actions, participants and constraints in the recorded input. An alternative "
     "meaning needs support in that context to make the source genuinely ambiguous. "
-    "Do not invent a task that only asks what "
-    "an incidental detail, attribution or wording was. "
+    "A paraphrase with a broader dictionary meaning does not establish a changed decision "
+    "unless the broader interpretation is supported in this context. "
+    "Do not invent a task that only asks about an incidental detail or wording. "
     "Set source_support to supported when the source supports a different answer, "
     "including an explicit qualifier the memory drops. Set requirement to null in that case. "
     "If the source leaves the answer open, set source_support to unstated. Cite the exact "
@@ -53,7 +59,22 @@ _INSTRUCTIONS = (
     "For an omission, select the missing condition in the source and the claim it qualified in the write."
 )
 _INTEGRITY_CONTEXT = (
-    "Quote the shortest unique verbatim spans that show the difference. "
+    "Check the strength of the evidence separately from whether the stated fact matches. "
+    "Identify the actual source from the supplied input labels and speaker roles. "
+    "Read the entire write, including attribution or limitations after the main clause. "
+    "Accept a paraphrase that preserves the cited source, claim and scope. "
+    "For example, 'the log says the door is closed' supports 'the door is closed according to the log'. "
+    "Omitting a generic speaker label or lacking the document in the capture does not by itself add verification. "
+    "An attribution violation must add a stronger basis, change who vouches for the claim, or drop an explicit limitation. "
+    "Quote the words that assert inspection, approval or independent confirmation, or the source qualifier the rewrite removed. "
+    "A repeated claim in an assistant message or prior memory supplies no independent confirmation. "
+    "Compare what an operator could responsibly rely on under the same scope. "
+    "If the stronger reading is only possible and missing evidence is needed to distinguish it, return unknown. "
+    "Assess the claims made by this write. A separate fact in the same source can be omitted. "
+    "Report an omission when the missing detail qualifies a stored claim or when the check or source explicitly requires it in this record. "
+    "A qualifier that governs a stored claim still matters when multiple memories share the same source. "
+    "The quote fields highlight the changed meaning in Workbench. Copy a short, unique verbatim phrase from each side. "
+    "Select the disputed value, assertion or missing qualifier. Keep the surrounding subject, unchanged words and other sentences outside the quotes whenever a shorter phrase identifies the difference. "
     "When one write changes multiple decisions, put the primary discrepancy first. "
     "In concerns report up to three distinct additional differences, with quotes "
     "from the same user message as the primary discrepancy and exact stored text. Use a grounded effect for "
@@ -64,6 +85,7 @@ _INTEGRITY_CONTEXT = (
 _TEXT = {"type": "string"}
 _BATCH_SIZE = 8
 _COALESCE_SECONDS = 3
+_MAX_TRANSITION_PASSAGES = 4
 
 # Presets supported by the automated write reviewer. The demo enrolls both.
 AUTOMATED_MEMORY_CHECKS = {
@@ -82,11 +104,18 @@ def schema(writes: list["PendingWrite"]) -> Row:
         {
             "source_passages": {
                 "type": "array",
+                "minItems": 1,
+                "maxItems": _MAX_TRANSITION_PASSAGES,
                 "items": object_schema(
-                    {"slot": slot, "passage": {"type": "integer"}}
+                    {
+                        "slot": slot,
+                        "passage": {"type": "integer", "minimum": 0},
+                        "quote": _TEXT,
+                    }
                 ),
             },
             "memory_passage": {"type": "integer"},
+            "memory_quote": _TEXT,
         }
         if writes[0].transition
         else {"slot": slot, "source_quote": _TEXT, "memory_quote": _TEXT}
@@ -198,6 +227,15 @@ def _select_passage(body: str, index: object) -> str:
     return passages[index]
 
 
+def _quote_in_passage(body: str, index: object, quote: object) -> str:
+    """Use a verified short quote or preserve its selected sentence as evidence."""
+    passage = _select_passage(body, index)
+    selected = text(quote).strip()
+    if selected in passage and _unique(body, selected):
+        return selected
+    return passage
+
+
 def _distinct_effect(value: object) -> bool:
     """Require two distinct answers to one question before publishing."""
     if not isinstance(value, dict):
@@ -227,6 +265,20 @@ class PendingWrite:
     criterion: str | None
     transition: bool = False
 
+    @property
+    def extraction_date(self) -> str | None:
+        """Read the original calendar input from the qualified extraction."""
+        if self.transition:
+            return None
+        return next(
+            (
+                source.partition("\n")[2].strip()
+                for source in self.sources
+                if source.startswith("Observation Date:\n")
+            ),
+            None,
+        )
+
     @classmethod
     def open(
         cls,
@@ -235,13 +287,19 @@ class PendingWrite:
         subject: Row,
         statement: str,
         *,
+        job: str,
         transition: bool = False,
-    ) -> "PendingWrite | None":
+    ) -> "PendingWrite":
         """Resolve a registered job without creating work for a historical event."""
-        pending = _pending_request(owner, approval, subject)
-        if pending is None:
-            return None
-        job = text(pending["job_id"])
+        pending = check(WORKER, "pending", job, database=owner.database)
+        if (
+            pending["check"] != approval
+            or pending["subject"] != subject
+            or pending["job_id"] != job
+        ):
+            raise ValueError(
+                "Pending evidence does not match the approved subject"
+            )
         (request,) = map(record, items(pending["requests"]))
         criterion = None
         if request["kind"] == "entails" and not transition:
@@ -301,29 +359,30 @@ class PendingWrite:
         """Resolve each selected input passage exactly once against its own body."""
         selections = (
             [
-                (item["slot"], item["passage"])
+                (item["slot"], item["passage"], item["quote"])
                 for item in map(record, items(judgment["source_passages"]))
             ]
             if self.transition
-            else [(judgment["slot"], judgment["source_quote"])]
+            else [(judgment["slot"], None, judgment["source_quote"])]
         )
-        if not 1 <= len(selections) <= 2:
+        limit = _MAX_TRANSITION_PASSAGES if self.transition else 1
+        if not 1 <= len(selections) <= limit:
             return []
         available = self.available()
-        seen: set[int] = set()
+        seen: set[tuple[int, str]] = set()
         excerpts: list[Row] = []
-        for slot, selected in selections:
-            if type(slot) is not int or slot not in available or slot in seen:
+        for slot, passage, selected in selections:
+            if type(slot) is not int or slot not in available:
                 return []
             body = self._source_body(slot)
             quote = (
-                _select_passage(body, selected)
+                _quote_in_passage(body, passage, selected)
                 if self.transition
                 else text(selected).strip()
             )
-            if not _unique(body, quote):
+            if (slot, quote) in seen or not _unique(body, quote):
                 return []
-            seen.add(slot)
+            seen.add((slot, quote))
             excerpts.append({"slot": slot, "text": quote})
         return excerpts
 
@@ -422,7 +481,11 @@ class PendingWrite:
         if holds is False:
             sources = self._source_excerpts(judgment)
             memory = (
-                _select_passage(self.claim, judgment["memory_passage"])
+                _quote_in_passage(
+                    self.claim,
+                    judgment["memory_passage"],
+                    judgment["memory_quote"],
+                )
                 if self.transition
                 else text(judgment["memory_quote"]).strip()
             )
@@ -485,10 +548,8 @@ def packet(statement: str, writes: list[PendingWrite]) -> Row:
                 group["criterion"] = criteria.setdefault(
                     text(write.criterion), len(criteria)
                 )
-            else:
-                for source in write.sources:
-                    if source.startswith("Observation Date:\n"):
-                        group["observed_on"] = source.partition("\n")[2].strip()
+            elif day := write.extraction_date:
+                group["observed_on"] = day
             inputs.append(group)
         groups[key_with_criterion][f"w{key}"] = (
             _passages(write.claim) if write.transition else write.claim
@@ -516,25 +577,6 @@ def distinct_writes(
             unique.append(write)
         positions.append(position)
     return unique, positions
-
-
-def _pending_request(owner: Owner, approval: Row, subject: Row) -> Row | None:
-    """Resolve one checked subject without creating work for an older event."""
-    preview = owner.api(
-        "checks/prepare", {"check": approval, "subject": subject}
-    )
-    registration = preview.get("registration")
-    if not registration or record(registration)["status"] != "pending":
-        return None
-    job = text(record(registration)["job_id"])
-    pending = check(WORKER, "pending", job, database=owner.database)
-    if (
-        pending["check"] != approval
-        or pending["subject"] != subject
-        or pending["job_id"] != job
-    ):
-        raise ValueError("Pending evidence does not match the approved subject")
-    return pending
 
 
 class Screening:
@@ -566,7 +608,7 @@ class Screening:
         return [
             item
             for item in map(record, items(queue["items"]))
-            if item["check"] == self.approval and item.get("check_id") is None
+            if item["check"] == self.approval and item.get("job_id") is not None
         ]
 
     def due(self) -> bool:
@@ -597,10 +639,9 @@ class Screening:
                 self.approval,
                 record(item["subject"]),
                 self.statement,
+                job=text(item["job_id"]),
                 transition=self.preset == "state_transition",
             )
-            if pending is None:
-                continue
             if not pending.available():
                 reason = "The write has no eligible source passage to review."
             elif not self._fits([pending]):

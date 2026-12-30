@@ -70,6 +70,9 @@ pub(super) fn validate(
     check: &QualifiedCheck<'_>,
     verified: &VerifiedCheck,
 ) -> Result<(), CheckError> {
+    if verified.answer_gap.is_some() {
+        return Err(CheckError::InvalidJudgment);
+    }
     let (Some(write), [request], [decision]) = (
         check.write(),
         check.requests(),

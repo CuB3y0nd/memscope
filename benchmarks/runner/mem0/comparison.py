@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from benchmark_agent.memory.store import Memory
-from memscope_runner.fields import record, text
+from memscope_runner.fields import items, record, text
 from qdrant_client.models import Record
 
 from benchmarks.runner.mem0.paired import (
@@ -20,7 +20,7 @@ from benchmarks.runner.mem0.replacement import (
     Replacement,
     bodies,
     points_digest,
-    replace_content,
+    replace_on_copy,
 )
 
 
@@ -29,7 +29,7 @@ class Comparison:
     """Freeze both arms to one baseline, original task, and independent reference."""
 
     baseline: PairedSnapshot
-    replacement: Replacement
+    replacements: tuple[Replacement, ...]
     digest: str
 
     @classmethod
@@ -54,14 +54,9 @@ class Comparison:
             raise ValueError(
                 "Expected an absolute baseline path and approved manifest digest"
             )
-        edit = record(data["replacement"])
         return cls(
             PairedSnapshot(baseline, digest),
-            Replacement(
-                text(edit["native_id"]),
-                text(edit["previous"]),
-                text(edit["content"]),
-            ),
+            replacement_set(data["replacements"]),
             sha256(content).hexdigest(),
         )
 
@@ -76,12 +71,15 @@ class Comparison:
         base_url: str,
     ) -> tuple[dict[str, Record], dict[str, object]]:
         """Verify the frozen precondition and seal the actual state before dispatch."""
-        self.replacement.expected_after(bodies(before))
-        after = (
-            replace_content(store, binding.scope, before, self.replacement)
-            if arm == "treatment"
-            else before
-        )
+        if arm == "treatment":
+            after = replace_on_copy(
+                store, binding.scope, before, self.replacements
+            )
+        else:
+            values = bodies(before)
+            for edit in self.replacements:
+                edit.expected_after(values)
+            after = before
         capture_pair(
             store,
             bundle,
@@ -96,42 +94,73 @@ class Comparison:
             "baseline_sha256": self.baseline.sha256,
             "previous_points_sha256": points_digest(before),
             "task_entry_points_sha256": points_digest(after),
-            "changed_records": int(arm == "treatment"),
+            "changed_records": len(self.replacements)
+            if arm == "treatment"
+            else 0,
         }
 
-    def mutation_reference(
+    def mutation_references(
         self,
         events: list[object],
         arm: Literal["control", "treatment"],
         source: str,
-    ) -> str | None:
-        """Identify the captured edit without treating delivery order as execution order."""
-        observations = [
-            (event, record(event["observation"]))
-            for event in map(record, events)
+    ) -> list[dict[str, str]]:
+        """Bind each actual standalone write to its immutable edit position."""
+        expected = {
+            entry.native_id: entry.content for entry in self.replacements
+        }
+        mutations: dict[str, str] = {}
+        operations: set[str] = set()
+        for event in map(record, events):
+            observation = record(event["observation"])
+            payload = record(observation["payload"])
+            if payload["kind"] != "mutation":
+                continue
+            native_id = text(payload["native_id"])
+            operation = observation.get("operation_id")
+            if (
+                arm != "treatment"
+                or event["source_id"] != source
+                or native_id not in expected
+                or native_id in mutations
+                or payload.get("text") != expected[native_id]
+                or payload["change"] != "write"
+                or not isinstance(operation, str)
+                or not operation
+                or operation in operations
+                or observation.get("run_id") is not None
+            ):
+                raise ValueError(
+                    "The captured mutations differ from the approved set"
+                )
+            mutations[native_id] = text(observation["event_id"])
+            operations.add(operation)
+        if arm == "control":
+            return []
+        if mutations.keys() != expected.keys() or len(
+            set(mutations.values())
+        ) != len(mutations):
+            raise ValueError("The capture does not cover the complete edit set")
+        return [
+            {"source_id": source, "event_id": mutations[edit.native_id]}
+            for edit in self.replacements
         ]
-        mutations = [
-            (event, observation)
-            for event, observation in observations
-            if record(observation["payload"])["kind"] == "mutation"
-        ]
-        if arm == "control" and not mutations:
-            return None
-        if arm != "treatment" or len(mutations) != 1:
-            raise ValueError(
-                "Unexpected mutation coverage in the comparison arm"
-            )
-        ((event, observed),) = mutations
-        payload = record(observed["payload"])
-        if (
-            event["source_id"] != source
-            or payload["native_id"] != self.replacement.native_id
-            or payload["text"] != self.replacement.content
-            or payload["change"] != "write"
-            or not observed.get("operation_id")
-            or observed.get("run_id") is not None
-        ):
-            raise ValueError(
-                "The captured mutation does not match the approved standalone update"
-            )
-        return text(observed["event_id"])
+
+
+def replacement_set(raw: object) -> tuple[Replacement, ...]:
+    """Parse the ordered exact replacements frozen by the owner."""
+    result = tuple(
+        Replacement(
+            text(edit["native_id"]),
+            text(edit["previous"]),
+            text(edit["content"]),
+        )
+        for edit in map(record, items(raw))
+    )
+    if not 1 <= len(result) <= 4 or len(
+        {edit.native_id for edit in result}
+    ) != len(result):
+        raise ValueError(
+            "A candidate requires one to four distinct replacement records"
+        )
+    return result

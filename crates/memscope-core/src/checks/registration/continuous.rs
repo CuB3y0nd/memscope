@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use memscope_protocol::check::{CheckPreset, CheckRef};
 use memscope_protocol::evidence::EventRef;
-use memscope_protocol::observation::Observation;
+use memscope_protocol::observation::{Observation, ObservationEvent};
 use sqlx::types::Json;
 
 use super::{Selection, register};
@@ -39,6 +39,7 @@ struct WaitingWrite {
 #[derive(sqlx::FromRow)]
 struct WaitingTransition {
     event_id: String,
+    position: i64,
     #[sqlx(flatten)]
     approval: ClaimedBinding,
 }
@@ -94,8 +95,8 @@ impl Journal {
             .ok_or(CheckError::Invalid)?;
         let events = sqlx::query_as::<_, (i64, Json<Observation>)>(
             "SELECT position, observation FROM journal_events candidate
-             WHERE source_id = $1 AND observation #>> '{payload,kind}' = $2
-               AND position > $3 AND position <= $4
+             WHERE position > $3 AND position <= $4 AND (
+               (source_id = $1 AND observation #>> '{payload,kind}' = $2
                AND CASE $6
                    WHEN 'source_fidelity' THEN observation #>> '{payload,change}' = 'write'
                        AND observation #>> '{payload,extraction_event_id}' IS NOT NULL
@@ -108,7 +109,15 @@ impl Journal {
                              AND notice.position <= $4
                        )
                    ELSE true
-               END
+               END) OR ($6 = 'state_transition'
+                   AND observation #>> '{payload,kind}' = 'task_result'
+                   AND observation #>> '{payload,outcome}' = 'completed'
+                   AND EXISTS (
+                       SELECT FROM trusted_change_notices notice
+                       WHERE candidate.source_id = notice.source_id
+                         AND candidate.run_id = notice.run_id AND candidate.session_id = notice.session_id
+                         AND notice.position <= $4
+                   )))
              ORDER BY position LIMIT $5",
         )
         .bind(&claimed.binding.source_id)
@@ -138,9 +147,33 @@ impl Journal {
                     } else {
                         *position
                     },
+                    basis_position: None,
                     input: None,
                 };
+                if claimed.binding.profile.preset == CheckPreset::StateTransition
+                    && matches!(event.payload, ObservationEvent::TaskResult { .. })
+                {
+                    Self::admit_completed_retirements(
+                        &mut tx,
+                        actor,
+                        &claimed.binding,
+                        &selection,
+                        event,
+                    )
+                    .await?;
+                    continue;
+                }
                 register(&mut tx, actor, &selection, &claimed.binding, event, None).await?;
+                if claimed.binding.profile.preset == CheckPreset::StateTransition {
+                    Self::admit_retirements(
+                        &mut tx,
+                        actor,
+                        &claimed.binding,
+                        &selection,
+                        *position,
+                    )
+                    .await?;
+                }
             }
         }
         let processed = match events.last() {
@@ -198,6 +231,7 @@ impl Journal {
                     event_id: waiting.event_id,
                 },
                 through: approval.journal_through,
+                basis_position: None,
                 input: None,
             };
             let event = subject(
@@ -205,6 +239,7 @@ impl Journal {
                 &approval.binding,
                 &selection.subject,
                 selection.through,
+                None,
             )
             .await?;
             register(&mut tx, actor, &selection, &approval.binding, &event, None).await?;
@@ -231,7 +266,7 @@ impl Journal {
         event_id: &str,
     ) -> Result<bool, CheckError> {
         let waiting = sqlx::query_as::<_, WaitingTransition>(
-            "SELECT candidate.event_id, b.*, j.position AS journal_through
+            "SELECT candidate.event_id, candidate.position, b.*, j.position AS journal_through
              FROM trusted_change_notices notice
              JOIN journal_events candidate
                ON candidate.run_id = notice.run_id AND candidate.session_id = notice.session_id
@@ -251,6 +286,7 @@ impl Journal {
                    SELECT FROM check_registrations r
                    WHERE r.approval_id = b.approval_id
                      AND r.source_id = b.source_id AND r.event_id = candidate.event_id
+                     AND r.basis_position IS NULL
                )
              ORDER BY candidate.position, b.approval_id LIMIT 1 FOR UPDATE OF b",
         )
@@ -273,10 +309,84 @@ impl Journal {
                 event_id: waiting.event_id,
             },
             through: approval.journal_through,
+            basis_position: None,
             input: None,
         };
-        let event = subject(tx, &approval.binding, &selection.subject, selection.through).await?;
+        let event = subject(
+            tx,
+            &approval.binding,
+            &selection.subject,
+            selection.through,
+            None,
+        )
+        .await?;
         register(tx, actor, &selection, &approval.binding, &event, None).await?;
+        Self::admit_retirements(tx, actor, &approval.binding, &selection, waiting.position).await?;
         Ok(true)
+    }
+
+    /// Recheck distinct records under the same approval and frozen evidence cut.
+    /// Each creation owns its own decisions about the candidate versions.
+    async fn admit_retirements(
+        tx: &mut sqlx::PgConnection,
+        actor: &CheckActor,
+        binding: &Binding,
+        change: &Selection,
+        position: i64,
+    ) -> Result<(), CheckError> {
+        let candidates = sqlx::query_as::<_, (String, Json<Observation>)>(
+            "SELECT subject.event_id, subject.observation
+             FROM retirement_candidates_at($1, $2) candidate
+             JOIN journal_events subject ON subject.position = candidate.position",
+        )
+        .bind(position)
+        .bind(change.through)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (event_id, Json(observation)) in candidates {
+            let selection = Selection {
+                check: change.check.clone(),
+                subject: EventRef {
+                    source_id: binding.source_id.clone(),
+                    event_id,
+                },
+                through: change.through,
+                basis_position: Some(position),
+                input: None,
+            };
+            register(tx, actor, &selection, binding, &observation, None).await?;
+        }
+        Ok(())
+    }
+
+    /// A valid task can create a replacement and retire the old record in
+    /// separate native calls. Check its settled effects after completion.
+    async fn admit_completed_retirements(
+        tx: &mut sqlx::PgConnection,
+        actor: &CheckActor,
+        binding: &Binding,
+        change: &Selection,
+        event: &Observation,
+    ) -> Result<(), CheckError> {
+        let positions = sqlx::query_scalar::<_, i64>(
+            "SELECT position FROM journal_events
+             WHERE source_id = $1 AND run_id = $2 AND session_id = $3
+               AND position > $4 AND position <= $5
+               AND observation #>> '{payload,native_write,update}' = 'false'
+               AND observation #>> '{payload,native_write,user_scope}' IS NOT NULL
+             ORDER BY position LIMIT $6",
+        )
+        .bind(&binding.source_id)
+        .bind(&event.run_id)
+        .bind(&event.session_id)
+        .bind(binding.approved_through)
+        .bind(change.through)
+        .bind(i64::from(BATCH_SIZE))
+        .fetch_all(&mut *tx)
+        .await?;
+        for position in positions {
+            Self::admit_retirements(tx, actor, binding, change, position).await?;
+        }
+        Ok(())
     }
 }

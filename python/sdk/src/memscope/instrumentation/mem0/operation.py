@@ -42,6 +42,7 @@ class MemoryCall:
     update_reads: int = 0
     predecessor: tuple[str, PreviousWrite] | None = None
     write_uncertain: bool = False
+    recent_messages: tuple[tuple[str, str, str | None], ...] = ()
 
     def record_gap(self) -> None:
         """Report missing evidence under this native operation's real scope."""

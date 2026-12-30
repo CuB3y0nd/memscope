@@ -22,10 +22,12 @@ import { ReferenceForm, ReferenceSummary } from "./reference";
 export function PreparedCheck({
   check,
   subject,
+  job,
   onDirty,
 }: {
   check: CheckApproval;
   subject: EventRef;
+  job: string | undefined;
   onDirty: (dirty: boolean) => void;
 }) {
   const csrf = useCsrf();
@@ -36,7 +38,7 @@ export function PreparedCheck({
   const [draftRevision, setDraftRevision] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const prepared = useQuery({
-    queryKey: ["prepare-check", check.check, subject],
+    queryKey: ["prepare-check", check.check, subject, job],
     queryFn: ({ signal }) =>
       readJournal(
         "checks/prepare",
@@ -45,6 +47,7 @@ export function PreparedCheck({
         {
           check: check.check,
           subject,
+          ...(job ? { job_id: job } : {}),
         },
         csrf,
       ),

@@ -204,6 +204,7 @@ pub(super) async fn subject(
     binding: &Binding,
     event: &EventRef,
     through: i64,
+    basis_position: Option<i64>,
 ) -> Result<Observation, CheckError> {
     if event.source_id != binding.source_id {
         return Err(CheckError::NotFound);
@@ -211,7 +212,9 @@ pub(super) async fn subject(
     let Json(observation) = sqlx::query_scalar(
         "SELECT observation FROM journal_events WHERE source_id = $1 AND event_id = $2
          AND observation #>> '{payload,kind}' = $3 AND position <= $4
-         AND (NOT $5 OR (position > $6 AND ($7::bigint IS NULL OR position <= $7)))",
+         AND (NOT $5 OR (COALESCE($8, position) > $6
+                         AND COALESCE($8, position) <= $4
+                         AND ($7::bigint IS NULL OR COALESCE($8, position) <= $7)))",
     )
     .bind(&event.source_id)
     .bind(&event.event_id)
@@ -220,6 +223,7 @@ pub(super) async fn subject(
     .bind(binding.mode() == CheckMode::Continuous)
     .bind(binding.approved_through)
     .bind(binding.superseded_through)
+    .bind(basis_position)
     .fetch_optional(tx)
     .await?
     .ok_or(CheckError::NotFound)?;

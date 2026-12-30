@@ -7,7 +7,7 @@ use memscope_core::{Error, Journal};
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::experiment::FindingExperiments;
 use memscope_protocol::finding::{
-    FindingDetail, FindingEvidence, FindingInbox, FindingMemoryUse, FindingRef,
+    FindingDetail, FindingEvidence, FindingInbox, FindingMemoryUse, FindingPage, FindingRef,
 };
 use memscope_protocol::investigation::InvestigationPreview;
 use memscope_protocol::investigation::proposal::AnalystProposal;
@@ -19,6 +19,7 @@ use super::{ApiError, Bearer};
 pub(super) fn routes() -> Router<Journal> {
     Router::new()
         .route("/findings", get(findings))
+        .route("/findings/inbox", get(finding_page))
         .route("/findings/{id}/{revision}", get(finding))
         .route("/findings/{id}/{revision}/evidence", get(finding_evidence))
         .route(
@@ -34,6 +35,25 @@ pub(super) fn routes() -> Router<Journal> {
             "/findings/{id}/{revision}/experiments",
             get(finding_experiments),
         )
+}
+
+/// Page the Workbench check exceptions without granting any action rights.
+async fn finding_page(
+    State(journal): State<Journal>,
+    bearer: Bearer,
+    Query(query): Query<FindingPageQuery>,
+) -> Result<Json<FindingPage>, ApiError> {
+    Ok(Json(
+        journal
+            .finding_page(bearer.token(), query.after.as_deref())
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FindingPageQuery {
+    after: Option<String>,
 }
 
 /// List public violations through the same current authority as CheckResult.

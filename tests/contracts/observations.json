@@ -18,7 +18,8 @@
         "native_write": {
           "native_scope": "control-history",
           "scope_lifecycle": "a560049d-c8b9-43fc-8f47-f006caf67686",
-          "position": "9007199254740993"
+          "position": "9007199254740993",
+          "user_scope": "deployment-operator"
         }
       }
     },

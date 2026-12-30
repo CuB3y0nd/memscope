@@ -38,6 +38,7 @@ export function FindingEvidence({ detail }: { detail: FindingDetail }) {
           observation={observed.data}
           through={finding.through}
           selection={current ? findingPath(finding) : undefined}
+          transition={detail.transition}
         />
       )}
     </section>
@@ -48,10 +49,12 @@ function CheckedTrace({
   observation,
   through,
   selection,
+  transition,
 }: {
   observation: Event;
   through: string;
   selection: string | undefined;
+  transition: FindingDetail["transition"];
 }) {
   if (BigInt(observation.position) > BigInt(through)) {
     return (
@@ -72,6 +75,7 @@ function CheckedTrace({
         }
         through={through}
         selection={selection}
+        transition={transition}
       />
     );
   }
@@ -113,11 +117,13 @@ function WriteTrace({
   extraction,
   through,
   selection,
+  transition,
 }: {
   observation: Event;
   extraction: string | undefined;
   through: string;
   selection: string | undefined;
+  transition: FindingDetail["transition"];
 }) {
   const {
     source_id: source,
@@ -132,52 +138,93 @@ function WriteTrace({
     extraction &&
     origin.isSuccess &&
     BigInt(origin.data.position) <= BigInt(through);
+  const replacement = transition?.replacement_version_id;
 
   return (
-    <LineageCanvas>
-      <div className="finding-write-trace">
-        <section
-          className="lineage-node"
-          data-node={verified ? "checked-source" : undefined}
-          data-kind={verified ? "extraction" : "gap"}
-        >
-          <h3>Source Conversation</h3>
-          {verified ? (
-            <EvidenceLink
-              reference={capturedEvent(source, extraction, through)}
+    <>
+      <LineageCanvas layout="sequence">
+        <div className="finding-write-trace">
+          {!replacement && (
+            <section
+              className="lineage-node"
+              data-node={verified ? "checked-source" : undefined}
+              data-kind={verified ? "extraction" : "gap"}
             >
-              View Conversation
-            </EvidenceLink>
-          ) : extraction && origin.isPending ? (
-            <Loading>Reading the source…</Loading>
-          ) : (
-            <p className="text-muted">
-              {extraction && origin.isSuccess
-                ? "This extraction arrived after the original check."
-                : "No verified source extraction at this check"}
-            </p>
+              <h3>Source Conversation</h3>
+              {verified ? (
+                <EvidenceLink
+                  reference={capturedEvent(source, extraction, through)}
+                >
+                  View Conversation
+                </EvidenceLink>
+              ) : extraction && origin.isPending ? (
+                <Loading>Reading the source…</Loading>
+              ) : (
+                <p className="text-muted">
+                  {extraction && origin.isSuccess
+                    ? "This extraction arrived after the original check."
+                    : "No verified source extraction at this check"}
+                </p>
+              )}
+            </section>
           )}
-        </section>
-        <section
-          className="lineage-node"
-          data-node="checked-write"
-          data-kind="selected"
-          data-from-extraction={verified ? "checked-source" : undefined}
-        >
-          <h3>Flagged Memory Write</h3>
-          <EvidenceLink reference={capturedEvent(source, id, through)}>
-            Open recorded write
-          </EvidenceLink>
-          {selection && observation.observed_version_id && (
-            <EvidenceLink
-              reference={capturedMemory(observation.observed_version_id)}
-            >
-              Lineage Graph
+          <section
+            className="lineage-node"
+            data-node="checked-write"
+            data-kind="selected"
+            data-from-extraction={verified ? "checked-source" : undefined}
+          >
+            <h3>Flagged Memory</h3>
+            <EvidenceLink reference={capturedEvent(source, id, through)}>
+              Open recorded write
             </EvidenceLink>
+            {selection && observation.observed_version_id && (
+              <EvidenceLink
+                reference={capturedMemory(observation.observed_version_id)}
+              >
+                Lineage Graph
+              </EvidenceLink>
+            )}
+          </section>
+          {transition && replacement && (
+            <>
+              <section
+                className="lineage-node"
+                data-kind="withdrawal"
+                data-node="withdrawal-notice"
+                data-from-withdrawal="checked-write"
+              >
+                <h3>Change Notice</h3>
+                <EvidenceLink
+                  reference={capturedEvent(
+                    transition.notice.source_id,
+                    transition.notice.event_id,
+                    through,
+                  )}
+                >
+                  Open change notice
+                </EvidenceLink>
+              </section>
+              <section
+                className="lineage-node"
+                data-node="replacement-write"
+                data-from-withdrawal="withdrawal-notice"
+              >
+                <h3>Separate Memory Record</h3>
+                <EvidenceLink reference={capturedMemory(replacement)}>
+                  Open separate record
+                </EvidenceLink>
+              </section>
+            </>
           )}
-        </section>
-        {selection && <FindingMemoryUse selection={selection} />}
-      </div>
-    </LineageCanvas>
+          {selection && !replacement && (
+            <FindingMemoryUse selection={selection} />
+          )}
+        </div>
+      </LineageCanvas>
+      {selection && replacement && (
+        <FindingMemoryUse selection={selection} separate />
+      )}
+    </>
   );
 }

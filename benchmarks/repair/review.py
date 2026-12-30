@@ -7,7 +7,7 @@ from typing import BinaryIO
 from memscope_runner.fields import items, record, text
 from memscope_runner.worker import settle
 
-_MAX_REVIEW_BYTES = 8 * 1024
+_MAX_REVIEW_BYTES = 64 * 1024
 
 
 def _review_object(fields: list[tuple[str, object]]) -> dict[str, object]:
@@ -49,8 +49,9 @@ def persist_review(
             "The independent review request does not match the pending check"
         )
     decisions = items(verification["decisions"])
+    required = {"holds", "witnesses", "basis"}
     if any(
-        set(record(decision)) != {"holds", "witnesses", "basis"}
+        not required <= set(record(decision)) <= required | {"state_failure"}
         for decision in decisions
     ):
         raise ValueError(

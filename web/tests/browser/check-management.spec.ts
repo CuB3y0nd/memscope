@@ -345,37 +345,58 @@ test("uses the shared trigger editor for state transitions", async ({
   );
 
   const response = await page.request.get(`${baseUrl}/v1/findings`);
+  const headline = "Hosted rate changed to 9 credits";
   const finding = findingInbox
     .parse(await response.json())
-    .findings.find((item) => item.check_name === "State transition");
-  if (!finding) throw new Error("No persisted state transition finding");
-  expect(finding.summary).toMatch(/^Hosted rate changed to 9 credits\n/);
+    .findings.find(
+      ({ check_name, summary }) =>
+        check_name === "State transition" &&
+        summary?.startsWith(`${headline}\n`),
+    );
+  if (!finding) throw new Error("No persisted hosted-rate finding");
   const selection = encodeURIComponent(findingPath(finding));
   await page.goto(`${baseUrl}/findings?finding=${selection}`);
   const summary = page.getByRole("region", { name: "Finding summary" });
-  const evidence = summary.getByRole("region", { name: "What Changed" });
-  const notice = summary.getByRole("region", { name: "Change Notice" });
-  await expect(
-    page.getByRole("heading", { name: "Hosted rate changed to 9 credits" }),
-  ).toBeVisible();
+  const evidence = summary.getByRole("region", {
+    name: "Evidence",
+    exact: true,
+  });
+  const notice = evidence.getByRole("group", {
+    name: "Change Notice",
+    exact: true,
+  });
+  const prior = evidence.getByRole("group", {
+    name: "Previous Version",
+    exact: true,
+  });
+  await expect(page.getByRole("heading", { name: headline })).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Why This Was Flagged" }),
   ).toContainText("The stored hosted rate contradicts the approved rate.");
   await expect(summary.getByRole("heading", { level: 2 })).toHaveText([
     "Why This Was Flagged",
-    "What Changed",
-    "Change Notice",
+    "Evidence",
+  ]);
+  await expect(evidence.locator("figcaption")).toHaveText([
+    "Flagged Memory",
+    "Supporting Evidence",
+  ]);
+  await expect(evidence.getByRole("group")).toHaveText([
+    /Change Notice.*Withdraw the proposed surcharge/s,
+    /Previous Version.*Hosted rate: 6 credits/s,
   ]);
   await expect(
-    evidence.getByRole("link", { name: "Open previous version" }),
+    prior.getByRole("link", { name: "Open previous version" }),
   ).toBeVisible();
-  await expect(evidence).toContainText("Hosted rate: 9 credits.");
-  await expect(evidence.locator("mark")).toHaveText([
-    "Hosted rate: 6 credits.",
-    "Hosted rate: 9 credits.",
+  const flagged = evidence.locator("figure").first();
+  await expect(flagged).toContainText("Hosted rate: 9 credits.");
+  await expect(flagged.locator("mark")).toHaveText("9 credits");
+  await expect(prior.locator("mark")).toHaveText([
+    "6 credits",
+    "2 credits proposed",
   ]);
   await expect(notice).toContainText(
     "Withdraw the proposed surcharge. Keep the hosted rate.",
   );
-  await expect(notice.locator("mark")).toHaveText("Keep the hosted rate.");
+  await expect(notice.locator("mark")).toHaveText("Keep the hosted rate");
 });

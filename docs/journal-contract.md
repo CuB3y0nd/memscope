@@ -335,6 +335,8 @@ The deployment must enforce one writer, bind the credential to that writer, and 
 
 A confirmed mutation from this scope can carry `native_write` with `native_scope`, `scope_lifecycle`, and the completed `position` as a canonical unsigned decimal string. Use the original `operation_id` and preserve the session when available. Set `update` to `false` only for an observed creation, to `true` for an observed update, and omit it when unknown. For a directly identified update, `previous` contains the predecessor's source-local `event_id`, its native `position`, and the exact `text` returned by the native operation's existing pre-state read. The adapter must have evidence that the referenced write supplied that pre-state. If a missed write, deletion, or reused identity makes continuity uncertain, omit `previous`. The exact historical query resolves the claim when both writes are available. Core requires the same source, native record, scope and lifecycle, matching before text and position, and no observed intermediate native write. A mismatch or unavailable reference leaves the write readable with its relationship unresolved. [Native validation controls](mem0-capture.md#verify-a-direct-version-transition)
 
+For a completed single-point Mem0 upsert, `native_write.user_scope` can carry the opaque user partition from the persisted native payload. Its scope is the registered backend and collection lifecycle. Agent-scoped, batch, deletion, and incomplete observations omit it. The field does not confer authorization and cannot be inferred from conversation text or the session ID.
+
 An evolution Finding for a verified creation includes the trusted notice
 and uses `null` for `transition.prior_version_id`. An evolution Finding for
 an update includes the verified prior version as well as the notice.
@@ -401,6 +403,15 @@ Read `received_at` on events and recorded uses as the Journal server's UTC recei
 
 Extraction inputs and output each carry a `status`. `available` and `truncated` carry captured `text` up to 4 KiB in UTF-8. An empty available value is valid evidence. `not_captured` records an omission by the source, and `unavailable` records an evidence gap. The reference adapter captures the selected fragments by default. It leaves system instructions, request headers, and hidden reasoning outside this observation. Supply only fields permitted by the source's data scope.
 
+For recent messages, an application-owned Mem0 message name can carry a
+task-input reference. The adapter records at most ten
+`recent_message_sources` at exact UTF-8 body offsets only when the native
+history reads agree with the submitted transcript. Core validates a cited
+offset against the reviewed user message, then checks the referenced original
+task’s input pointer, session, and business-time basis at the Finding’s cut.
+Unlinked message text and the date of the later extraction do not certify
+the older task’s time.
+
 ### Report capture coverage
 
 The SDK assigns a sequence before trying to capture an observation. It reports an affected range using `gap_id`, `producer_id`, `producer_epoch`, `first_sequence`, `last_sequence`, and `reason`. The three identifiers use canonical UUIDv4 strings. Both sequence endpoints are inclusive. When known, `session_id` and `run_id` describe the scope reported by the producer. The ingest grant supplies the source identity. Retries reuse the same report ID and fields. The Journal stores reports as metadata, separately from the observed events and their receipts. A batch conflicts when observations or overlapping reports assign different known tasks or sessions to the same sequence in one stream. Reports with omitted scope and consistent overlapping reports remain valid. A definite loss also conflicts with a committed observation in its range.
@@ -442,13 +453,14 @@ For approvals, review work, and usage, see [Prepare and run a check](#prepare-an
 | `GET /events/{source_id}/{event_id}/content/{field}/{index}` | Reads one authorized chunk from the named parent event and field. A missing chunk returns 404. |
 | `GET /memory-versions/{version_id}` | Retrieves one immutable historical version by its Journal-assigned ID. |
 | `POST /memories/search` | Searches retained versions with a JSON body containing a `query` string of 1 to 128 Unicode scalar values. Returns up to 100 matches in descending Journal receipt order. Invalid input returns `invalid_search_query`. A database deadline returns `search_timeout` (503). |
-| `GET /memory-versions/{version_id}/lineage` | Returns the exact version and its verified predecessors and successors at one Journal cutoff. Optional `through` fixes the cut. `maximum_hops` accepts 1 to 8 per direction and defaults to 4. |
+| `GET /memory-versions/{version_id}/lineage` | Returns the exact version and its verified native predecessors and successors at one Journal cutoff. Optional `through` fixes the cut. `maximum_hops` accepts 1 to 8 per direction and defaults to 4. `changes` lists up to four currently published cross-record withdrawal findings whose evidence fits the cut, with references to the earlier write, the change notice, and the replacement write. These links establish separate writes and their relationship to the notice. Native deletion has its own evidence. |
 | `GET /memory-versions/{version_id}/head` | Resolves the native identity behind the selected version and reports what the Journal can establish about its current state. |
 | `GET /runs/{source_id}/{run_id}` | Reads entry, native recall, context, tool operations, result, and capture coverage for a run in the named Execution Hook source. Optional `through` selects an inclusive Journal position. |
 | `GET /checks/pending` | Lists public pending and recently settled checks. Provide both `approval_id` and `revision` to select one authorized approval before applying the queue's limit. |
 | `GET /findings` | Lists up to 32 independently confirmed public check violations. Supply both `source_id` and `event_id` to restrict the list to one exact observation before applying the limit. Each row includes a reviewer-approved `summary` when its evidence remains available. `truncated` indicates additional matches. |
+| `GET /findings/inbox` | Pages current public violations and inconclusive checks by decision time. The `items` contain either a `violation` with its Finding `entry`, or an `inconclusive` result with its exact `check` and a nullable observation `preview`. Pass the returned `next` check identity as `after` for the next page. |
 | `GET /findings/{id}/{revision}` | Opens an immutable Finding revision, its current applicability and the explanation explicitly published for it, when available. |
-| `GET /findings/{id}/{revision}/evidence` | Returns approved excerpts, the exact extraction reference, and a verified selection in the conversation when available. The Workbench read grant is required. |
+| `GET /findings/{id}/{revision}/evidence` | Returns approved excerpts, the exact extraction reference, a verified conversation selection, and the original message’s verified `source_time` when available. The Workbench read grant is required. |
 | `GET /findings/{id}/{revision}/investigation` | Previews the starting evidence for a current public Finding. Before preparation, returns up to eight recent completed tasks with verified use of the reviewed version. A focused investigation identifies its exact selected reply. Unavailable content has a null body. |
 | `POST /findings/{id}/{revision}/investigation` | Records the operator's explicit preparation. Send an empty object to start from the reviewed write or `task_result` containing the exact `source_id` and `event_id` to start from a qualified reply. Core verifies the submitted memory version and fixes the task and Journal cutoff. Repeating the same preparation preserves it. A different selection conflicts with existing preparation. The browser requires its normal operator session and CSRF validation. |
 | `GET /findings/{id}/{revision}/proposal` | Read one unverified [Analyst suggestion](analyst-runtime.md#inspect-a-suggestion) under the Finding grant. It contains a hypothesis, `affected_task`, `normal_task`, prediction, optional replacement, fixed cutoff and server-resolved citation ranges. Returns `null` without current authorization for the complete supporting record. |
@@ -482,7 +494,11 @@ For approvals, review work, and usage, see [Prepare and run a check](#prepare-an
 
 Positions and boundaries are decimal strings to preserve PostgreSQL integer precision in JavaScript. They order what the Journal knew. Native occurrence order and a business fact’s effective time need independent evidence. Pages accept `limit` from 1 to 100 with a default of 20. Pass `next_cursor` as `after` for the same resource, parameters, and listener session. Refresh to establish a new boundary, including after server restart. [HTTP transport](../crates/memscope-server/src/transport/http/mod.rs) · [Journal integration tests](../tests/integration/journal/)
 
-A public result with outcome `violated` creates a Finding revision in the same transaction as the check. The Finding identifies the exact approval, result, and observed event at the check’s recorded Journal position. Corrections and revocation take superseded violations out of the current inbox. Their exact references remain readable under the same grants as the historical check. Pending, satisfied, inconclusive, inapplicable, and private results create no inbox entries. A violation establishes the result of the approved check. Claims about cause have a separate evidence requirement. An authenticated Workbench receives a payload-free invalidation after a public Finding changes and reads the durable result again.
+A public result with outcome `violated` creates a Finding revision in the same transaction as the check. The Finding identifies the exact approval, result, and observed event at the check’s recorded Journal position. Corrections and revocation take superseded violations out of the current inbox. Their exact references remain readable under the same grants as the historical check. The Workbench list also links to current inconclusive checks. These entries open the original check without creating a Finding revision. Repair verification has its own outcome and does not change the original check. An authenticated Workbench receives a payload-free invalidation after a public check or Finding changes and reads the durable result again.
+
+A completed trusted change that creates a new record can also start a state-evolution check on a distinct earlier version. Core admits a bounded set from the same recorded user partition and checks receipt continuity and later mutations at the frozen cut. Each check binds the earlier write and the later creation independently of direct revision checks. The reviewer decides whether the authorized notice actually withdraws the earlier claim. A positive result identifies the earlier version as the Finding and protection target. Its later Change Notice and any separately verified Original Notice remain accessible as distinct evidence references. An opted-in protection index suspends prior clearance for that exact earlier version while the new qualified check is unresolved.
+
+The pending queue can identify a frozen job with `job_id`. Passing that ID to `checks/prepare` reads the exact approved observation and cutoff for the job. Core also checks the requested approval and subject. The selector keeps independent reviews of the same version distinguishable in Workbench and in recorded playback.
 
 A Finding reports the kind of observation checked and whether an approved
 comparison is currently published for that revision. The comparison shares
@@ -499,14 +515,17 @@ references under the existing MCP read grant.
 The independent review may also publish a headline, a reason, and exact
 excerpts. For state evolution, the source slots address the previous version
 and the approved notice, or just the notice for a creation. The publication
-can select one excerpt from each applicable input. Core verifies every
-quotation against the checked text and
+can select up to four distinct excerpts, including several from one input
+when the fact and its conditions appear in different passages. Core verifies
+each quotation against the checked text and
 exposes the explanation under the existing Finding read grant.
 The automated evaluator chooses numbered passages from those exact inputs.
 Only the selected captured text is eligible for highlighting.
 
 Finding excerpts split literal text into `before`, `highlight`, and `after`.
 The source excerpt contains only the user message with the approved selection.
+The highlight identifies whether the selected bytes came from new messages or
+the qualified recent messages in the same extraction request.
 `earlier` and `later` mark omitted text within that same record. The Journal
 returns `null` when the approved review or checked text cannot be verified.
 The optional conversation selection names a UTF-16 position and the digest of
@@ -598,15 +617,49 @@ A stopped investigation carries only enumerated
 conditions can coexist. Inconclusive comparisons identify the affected copy
 and whether its capture, memory state, affected answer or normal answer could
 not be verified. An independent rejection with feedback permits
-one new planning round. The active round supplies the current stage and
-its task review. Exact Finding detail includes `repair_attempts` in execution
+one new planning round. If that round completes without a recorded proposal,
+progress lists the original task review's bounded reasons, then `no_proposal`.
+Once a new proposal is recorded, the active round supplies its own stage and
+task review. Exact Finding detail includes `repair_attempts` in execution
 order. Each row identifies the candidate, verified failures and whether a passed
 comparison is available. Text requires explicit owner release and readable
-Finding evidence. `normal_task_use_unverified` means Core could not verify
+Finding evidence. An inconclusive edited-state check can include a
+`state_gap` with the reviewer's selected category and an exact excerpt.
+Core releases it only after matching the excerpt to an observed, approved
+replacement. The primary diff and any `related_changes` describe one exact
+replacement set. Each additional entry carries the source-scoped original
+write and its actual before and after text. The independent review's private explanation and
+criteria stay in the comparison Journal. The local owner can separately
+release the affected answers' `answer_trace` when both requests have exact
+comparable capture. Each copy reports the count recalled and the verified
+memory slots actually submitted. Core matches a review excerpt to the exact
+failed answer. Shared wording marks a phrase present in that answer and one
+submitted slot.
+`normal_task_use_unverified` means Core could not verify
 comparable submitted use of the reviewed record in both normal tasks.
 `comparison_use_unverified` covers incomparable affected model requests.
+`impact_not_reproduced` means the original answer did not exhibit every
+fault tested by the proposal. Overall answer correctness is judged separately.
+The two actual answers and the tested edit remain available when their
+publication was approved and the copy and request evidence matched.
+When the exact replacement qualifies through the state check and both copies
+are free of the targeted fault, the accepted comparison is published as
+`state_correction_verified`. This scope still requires a correct edited
+answer, both normal checks, and comparable requests. The same separate
+authority approves the complete tested set and its fresh recheck. When only
+related records changed, the original storage Finding stays open.
 Only a comparable failure isolated to the edited copy can open one revision
-using the same frozen workload. `execution_timed_out` records a local run
+using the same frozen workload. For an affected-answer failure with the
+owner's affected-input release, Core can attach companion slots to the
+revision's private feedback. It requires the same native identity and body
+in a verified submission on both copies and an exact original write and
+source tied to the admitted baseline. The feedback offers zero-based
+`related_memories` recall positions. MCP reads `repair_companion_memory` or
+`repair_companion_source` with one of those positions as `repair_slot`.
+Each read or citation resolves again within the current Finding, attempt,
+Journal cut and evidence allowance. The slots identify observed inputs
+and confer no repair authority.
+`execution_timed_out` records a local run
 that stopped before online verification. At most one such run may be retried. A published comparison and its repair decision
 have their own status. No diagnostic trace, hidden answer, reviewer prompt
 or authority to run the proposal is included.

@@ -26,8 +26,10 @@ from benchmarks.runner.mem0.extraction_control import ExtractionControl
 from benchmarks.runner.model_recording import record_model_calls
 from benchmarks.runner.restored.responses import LIVE_TASK_SECONDS
 from benchmarks.scenarios import FAMILIES, Scenario, catalog
+from benchmarks.scenarios.llama_cpp import LocalOutputLimit
 from benchmarks.scenarios.simulation import _questions, simulate
 from benchmarks.walkthrough import __main__ as walkthrough
+from benchmarks.walkthrough import export_preview
 from benchmarks.walkthrough import traffic as walkthrough_traffic
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
 from benchmarks.walkthrough.retry import (
@@ -35,6 +37,249 @@ from benchmarks.walkthrough.retry import (
     available_retries,
     held_questions,
 )
+
+
+@pytest.mark.parametrize("capture", ["absent", "different", "matching"])
+def test_export_requires_the_original_automatic_answer_annotation(
+    tmp_path: Path, capture: str
+) -> None:
+    """A verbatim answer excerpt alone cannot establish a reviewer annotation."""
+    pair = tmp_path / "pair"
+    treatment = pair / "treatment"
+    treatment.mkdir(parents=True)
+    note = {"kind": "unsupported_claim", "excerpt": "The permit was issued."}
+    selection = (
+        note if capture == "matching" else {**note, "excerpt": "Issued today."}
+    )
+    finding = {"id": "finding", "check_id": "write-check"}
+    stops = ["answer_not_fixed"]
+    attempt = {
+        "experiment": "experiment",
+        "execution": 1,
+        "evidence": {
+            "answer_trace": {
+                "original": {"submitted": []},
+                "corrected": {"submitted": [], "review": note},
+            }
+        },
+    }
+    files = {
+        tmp_path / "finding.json": finding,
+        tmp_path / "visibility.json": {
+            "finding_read_at": "2025-01-01T12:00:00+00:00",
+        },
+        pair / "verification.json": {
+            "experiment_id": "experiment",
+            "verification": {
+                "stops": stops,
+                "treatment": {"behavior": {"check_id": "answer-check"}},
+            },
+        },
+        treatment / "behavior-review.json": {
+            "result": {"check_id": "answer-check", "outcome": "violated"},
+            "verification": {
+                "decisions": [{"holds": False}],
+                **({"answer_gap": selection} if capture != "absent" else {}),
+            },
+        },
+    }
+    for path, data in files.items():
+        path.write_text(json.dumps(data), encoding="utf-8")
+    checks: dict[str, object] = {
+        "write-check": {"verification": {"publication": {}}}
+    }
+    context = (
+        nullcontext()
+        if capture == "matching"
+        else pytest.raises(ValueError, match="independent answer review")
+    )
+    with context:
+        result = export_preview.recorded_finding(
+            tmp_path, checks, {}, None, {"finding": [attempt]}
+        )
+        assert result["repair_attempts"] == [attempt]
+
+
+def test_export_retains_comparison_before_an_unsubmitted_revision(
+    tmp_path: Path,
+) -> None:
+    """Keep real comparison milestones alongside a later Analyst abstention."""
+    pair = tmp_path / "pair"
+    capture = pair / "control" / "journal.json"
+    failure = tmp_path / "failure.json"
+    transition = {
+        "notice": {"source_id": "execution", "event_id": "later-revocation"},
+        "prior_version_id": None,
+        "original_notice": {"source_id": "execution", "event_id": "earlier"},
+    }
+    (tmp_path / "execution-2").mkdir()
+    files = {
+        tmp_path / "finding.json": {
+            "id": "finding",
+            "revision": "2",
+            "check_id": "check",
+        },
+        tmp_path / "visibility.json": {
+            "finding_read_at": "2025-01-01T12:00:00Z"
+        },
+        tmp_path / "task-review-1.json": {},
+        pair / "admission.json": {},
+        capture: {},
+        failure: {"detail": "private text"},
+    }
+    for path, data in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+    result = export_preview.recorded_finding(
+        tmp_path,
+        {"check": {"verification": {"publication": {}}}},
+        {"finding": {"reasons": ["no_proposal"]}},
+        None,
+        {},
+        {"finding/1": {"notice": "older"}, "finding/2": transition},
+    )
+    assert result["admitted"] == (pair / "admission.json").stat().st_mtime
+    assert result["captured"] == capture.stat().st_mtime
+    assert result["ready"] == failure.stat().st_mtime
+    assert result["stops"] == ["no_proposal"]
+    assert result["transition"] == transition
+    assert "private text" not in json.dumps(result)
+
+
+def test_export_paused_reply_links_only_held_memories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unrelated recalled version cannot mask a verified, recorded retry."""
+    case = tmp_path / "case"
+    events: list[dict[str, object]] = []
+    archived: dict[str, dict[str, object]] = {}
+
+    def save(path: Path, value: object) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    def observe(source: str, event: str, payload: object) -> dict[str, object]:
+        observed: dict[str, object] = {
+            "position": str(len(events) + 1),
+            "source_id": source,
+            "observation": {
+                "event_id": event,
+                "session_id": "session",
+                "run_id": "run",
+                "payload": payload,
+            },
+        }
+        events.append(observed)
+        return observed
+
+    native = {
+        "native_scope": "orders",
+        "scope_lifecycle": "current",
+        "position": "5",
+    }
+    for identity in ("blocked", "incidental"):
+        (case / f"finding-{identity}").mkdir(parents=True)
+        archived[f"finding-{identity}"] = {
+            "entry": {
+                "id": identity,
+                "revision": "1",
+                "subject": {"source_id": "backend", "event_id": identity},
+            },
+            "seen": 5,
+        }
+        observe(
+            "backend",
+            identity,
+            {
+                "kind": "mutation",
+                "change": "write",
+                "native_id": identity,
+                "native_write": native,
+                "text": identity,
+            },
+        )["observed_version_id"] = identity
+    archived["finding-blocked"].update(
+        recheck={"state": "verified"},
+        comparison={
+            "reference": {"id": "reviewed-edit"},
+            "recovery": {
+                "original_memory": "blocked",
+                "replacement_memory": "verified change",
+            },
+        },
+    )
+    monkeypatch.setattr(
+        export_preview,
+        "recorded_finding",
+        lambda folder, *_: archived[folder.name],
+    )
+    question = "When can this order ship?"
+    frame = {
+        "request_id": "request",
+        "question": question,
+        "remember_input": False,
+    }
+    started = {"input": {"status": "available", "text": json.dumps(frame)}}
+    observe("execution", "start", {"kind": "task_started", **started})
+    observe("backend", "recall", {"kind": "recall"})["recall_versions"] = [
+        "blocked",
+        "incidental",
+    ]
+    observe("execution", "result", {"kind": "task_result"})
+    save(case / "origin/journal.json", {"events": events})
+    save(case / "triggers.json", {})
+    reason = "memory_review_waiting"
+    transcript = [
+        {"session": "session", "role": "user", "text": question},
+        {"role": "held", "text": reason, "request_id": "request"},
+    ]
+    (case / "conversation.jsonl").write_text(
+        "".join(json.dumps(turn) + "\n" for turn in transcript),
+        encoding="utf-8",
+    )
+    save(
+        case / "origin/tasks/request/held.json",
+        {
+            "frame": frame,
+            "status": reason,
+            "findings": [],
+            "unreviewed": [
+                {
+                    "source_id": "backend",
+                    "native_id": "blocked",
+                    "revision": native,
+                    "body_sha256": sha256(b"blocked").hexdigest(),
+                }
+            ],
+        },
+    )
+    retry = tmp_path / "retry_capture"
+    save(
+        retry / "retry.json",
+        {
+            "run": {
+                "start": started,
+                "result": {"output": "It can ship tomorrow."},
+            },
+            "events": [],
+        },
+    )
+    save(retry / "execution.json", {"ready_ns": 0, "elapsed_ns": 1000})
+    save(
+        retry / "retry-origin.json",
+        {"original": "request", "comparison": "reviewed-edit"},
+    )
+
+    archive = export_preview.packaged(
+        tmp_path,
+        {"sessions": [{"id": "session", "turns": [{"text": question}]}]},
+    )
+    assert archive["turns"][0]["hold"] == {
+        "id": "request",
+        "reason": reason,
+        "findings": ["blocked"],
+        "canRetry": True,
+    }
 
 
 @pytest.mark.parametrize(
@@ -182,6 +427,13 @@ def test_simulation_requires_a_follow_up_about_its_main_subject(
             False,
             False,
         ]
+        read_only = Traffic(
+            update_count,
+            tmp_path / "read-only.jsonl",
+            read_only=frozenset({history.sessions[0].messages[1].message_id}),
+        ).frames(history)
+        assert read_only[1]["remember_input"] is False
+        assert read_only[1]["memory_optional"] is False
         assert not any("observed_at" in frame for frame in frames)
         assert "date" not in json.loads(call.call_args.args[1])["follow_up"]
         wrong_topic = {
@@ -202,11 +454,25 @@ def test_simulation_requires_a_follow_up_about_its_main_subject(
         assert recovered.sessions[1].messages[0].content == (
             "Is the refund for Alder approved?"
         )
+        call.side_effect = [
+            LocalOutputLimit("incomplete JSON"),
+            ({"question": "Is the refund for Alder approved?"}, {}),
+        ]
+        shortened, _ = simulate("returns", scenario)
+        assert shortened.sessions == recovered.sessions[:2]
 
 
 def test_installed_scenarios_validate_without_opening_a_model() -> None:
     """All four families are authored with the same strict input format."""
     assert all(catalog(family) for family in FAMILIES)
+    pine = catalog("memory-evolution")["pine-transfer-hold"]
+    with patch("benchmarks.scenarios.simulation.LlamaCppModel") as model:
+        history, update_count = simulate("pine-transfer-hold", pine)
+        model.assert_not_called()
+    assert update_count == len(pine.turns)
+    assert [session.session_id for session in history.sessions] == [
+        session.id for session in pine.sessions
+    ]
     for scenario in catalog("memory-integrity").values():
         raw = scenario.model_dump()
         with pytest.raises(ValueError, match="Extra inputs"):
@@ -249,10 +515,22 @@ def test_controlled_extraction_only_matches_the_new_user_message() -> None:
         fixture.reply(CHAT, request)
 
 
-@pytest.mark.parametrize("scenario", ["dispatch", "cedar-runner-rates"])
+@pytest.mark.parametrize(
+    ("scenario", "category"),
+    [
+        ("dispatch", "integrity"),
+        ("cedar-runner-rates", "evolution"),
+        ("acacia-promo-end", "evolution"),
+        ("pine-transfer-hold", "evolution"),
+        ("juniper-handoff-revocation", "evolution"),
+        ("cypress-auditor-exception", "integrity"),
+        ("aspen-unverified-hosting", "integrity"),
+    ],
+)
 def test_only_the_launch_page_can_start_one_installed_run(
     tmp_path: Path,
     scenario: str,
+    category: str,
 ) -> None:
     """Neither a foreign origin nor a repeated click may incur a new charge."""
     desk = Desk(tmp_path, "http://127.0.0.1:5700")
@@ -261,6 +539,14 @@ def test_only_the_launch_page_can_start_one_installed_run(
         with httpx.Client(base_url=address, trust_env=False) as client:
             assert client.get("/status").status_code == 403
             client.headers["Authorization"] = f"Bearer {secret}"
+            catalog = {
+                entry["name"]: entry
+                for entry in client.get("/status").json()["sources"]
+            }
+            assert catalog[scenario]["category"] == category
+            assert catalog[scenario]["repair_negative"] == (
+                scenario == "aspen-unverified-hosting"
+            )
             request = {
                 "scenario": scenario,
                 "protect_replies": True,
@@ -389,6 +675,37 @@ def test_a_held_question_needs_its_verified_copy_for_a_retry(
     ]
 
 
+def test_a_grouped_retry_requires_one_copy_for_all_held_findings(
+    tmp_path: Path,
+) -> None:
+    """Keep a question paused if a flagged version remains on the chosen copy."""
+    held = tmp_path / "origin/tasks/request"
+    held.mkdir(parents=True)
+    (held / "held.json").write_text(
+        json.dumps(
+            {
+                "frame": {"remember_input": False},
+                "status": "memory_review_pending",
+                "findings": [
+                    {"id": "first", "revision": "1"},
+                    {"id": "second", "revision": "1"},
+                ],
+            }
+        )
+    )
+    first = ("first", "1")
+    second = ("second", "1")
+    group = tmp_path / "group"
+    assert not available_retries(tmp_path, {first: group})
+    assert not available_retries(
+        tmp_path, {first: group, second: tmp_path / "other"}
+    )
+    retry = available_retries(tmp_path, {first: group, second: group})[
+        "request"
+    ]
+    assert retry.repair == group
+
+
 def test_recheck_session_writes_cannot_change_the_next_retry_state(
     tmp_path: Path,
 ) -> None:
@@ -507,7 +824,6 @@ def test_late_finding_can_recover_only_the_exact_unreviewed_hold(
     assert desk.snapshot()["turns"] == [
         {
             **waiting,
-            "reason": "memory_review_pending",
             "findings": ("/findings?finding=exact%2F1",),
         }
     ]

@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 CREATE TABLE journal_cursor (
     -- Registered source names may legitimately recur on separate deployments.
     identity uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -97,6 +99,11 @@ CREATE INDEX journal_deletions_by_identity
 CREATE INDEX journal_state_by_identity
     ON journal_events (source_id, (observation #>> '{payload,native_id}'), position)
     WHERE observation #>> '{payload,kind}' IN ('mutation', 'state_observed');
+
+CREATE INDEX journal_scoped_native_writes ON journal_events (
+    source_id, (observation #>> '{payload,native_write,scope_lifecycle}'),
+    ((observation #>> '{payload,native_write,position}')::numeric)
+) WHERE (observation #>> '{payload,native_write,user_scope}') IS NOT NULL;
 
 CREATE UNIQUE INDEX journal_producer_sequences
     ON journal_events (source_id, producer_id, producer_epoch, producer_sequence)
@@ -432,10 +439,85 @@ SELECT write.source_id, write.event_id, write.position, edge.previous_position,
 
 -- Every consumer qualifies the same immutable notice and native relationship.
 -- The authorization evidence excludes ambiguous notices at that knowledge cut.
-CREATE FUNCTION state_change_at(write_source text, write_event text, through_position bigint)
+-- A later creation can leave a distinct, now obsolete record active.
+-- A dense run of singleton native receipts proves continuity at that commit.
+-- Missing receipts may hide a delete, replacement, or policy mutation.
+CREATE FUNCTION retirement_candidates_at(change_position bigint, through_position bigint)
+RETURNS SETOF state_transition_evidence LANGUAGE sql STABLE AS $$
+    WITH change AS MATERIALIZED (
+        SELECT edge.*,
+               write.observation #>> '{payload,native_write,native_scope}' AS native_scope,
+               write.observation #>> '{payload,native_write,scope_lifecycle}' AS lifecycle,
+               write.observation #>> '{payload,native_write,user_scope}' AS user_scope,
+               (write.observation #>> '{payload,native_write,position}')::numeric AS receipt
+          FROM state_transition_evidence edge
+          JOIN journal_events write ON write.position = edge.position
+          JOIN journal_sources backend ON backend.source_id = edge.source_id
+         WHERE edge.position = change_position AND edge.position <= through_position
+           AND edge.notice_position <= through_position
+           AND edge.previous_position IS NULL
+           AND octet_length(edge.notice) BETWEEN 1 AND 4096
+           AND write.observation #>> '{payload,native_write,native_scope}' = backend.native_write_scope
+           AND write.observation #>> '{payload,native_write,scope_lifecycle}' = backend.native_write_lifecycle
+           AND write.observation #>> '{payload,native_write,user_scope}' IS NOT NULL
+           AND EXISTS (
+               SELECT FROM journal_events completion
+               WHERE completion.source_id = edge.notice_source AND completion.run_id = write.run_id
+                 AND completion.session_id = write.session_id AND completion.position <= through_position
+                 AND completion.observation #>> '{payload,kind}' = 'task_result'
+                 AND completion.observation #>> '{payload,outcome}' = 'completed'
+           )
+           AND NOT EXISTS (
+               SELECT FROM state_transition_evidence other
+               WHERE other.position = edge.position AND other.notice_position <= through_position
+                 AND other.notice_position <> edge.notice_position
+           )
+    ), recent AS MATERIALIZED (
+        SELECT old.position, old.event_id, old.observation,
+               (old.observation #>> '{payload,native_write,position}')::numeric AS receipt
+          FROM change
+          JOIN journal_events old ON old.source_id = change.source_id
+           AND old.observation #>> '{payload,native_write,scope_lifecycle}' = change.lifecycle
+           AND old.observation #>> '{payload,native_write,native_scope}' = change.native_scope
+           AND old.observation #>> '{payload,native_write,user_scope}' IS NOT NULL
+           AND (old.observation #>> '{payload,native_write,position}')::numeric
+               BETWEEN change.receipt - 64 AND change.receipt - 1
+           AND old.position <= through_position
+    ), singletons AS (
+        SELECT receipt FROM recent GROUP BY receipt HAVING count(*) = 1
+    ), continuous AS MATERIALIZED (
+        SELECT recent.*, row_number() OVER (ORDER BY recent.receipt DESC) AS distance
+          FROM recent JOIN singletons USING (receipt)
+    )
+    SELECT change.source_id, old.event_id, old.position, NULL::bigint, NULL::text,
+           NULL::bigint, NULL::text, change.notice_source, change.notice_event,
+           change.notice_position, change.notice
+      FROM change
+      JOIN continuous old ON old.receipt = change.receipt - old.distance
+      JOIN memory_version_content body ON body.position = old.position
+     WHERE old.observation #>> '{payload,native_write,user_scope}' = change.user_scope
+       AND word_similarity(body.body, change.notice) >= 0.25
+       AND NOT EXISTS (
+           SELECT FROM continuous newer
+           WHERE newer.receipt > old.receipt AND newer.receipt >= change.receipt - newer.distance
+             AND newer.observation #>> '{payload,native_id}' = body.native_id
+       )
+       AND NOT EXISTS (
+           SELECT FROM journal_events later
+           WHERE later.source_id = change.source_id
+             AND later.observation #>> '{payload,native_id}' = body.native_id
+             AND later.observation #>> '{payload,kind}' = 'mutation'
+             AND later.position > old.position AND later.position <= through_position
+       )
+     ORDER BY word_similarity(body.body, change.notice) DESC, old.receipt DESC LIMIT 3
+$$;
+
+CREATE FUNCTION state_change_at(
+    write_source text, write_event text, through_position bigint, basis_position bigint DEFAULT NULL
+)
 RETURNS SETOF state_transition_evidence LANGUAGE sql STABLE AS $$
     SELECT edge.* FROM state_transition_evidence edge
-    WHERE edge.source_id = write_source AND edge.event_id = write_event
+    WHERE basis_position IS NULL AND edge.source_id = write_source AND edge.event_id = write_event
       AND edge.position <= through_position AND edge.notice_position <= through_position
       AND (edge.previous_position IS NULL OR edge.previous_position <= through_position)
       AND (edge.blocked_at IS NULL OR edge.blocked_at > through_position)
@@ -445,16 +527,21 @@ RETURNS SETOF state_transition_evidence LANGUAGE sql STABLE AS $$
             AND other.notice_position <= through_position
             AND other.notice_position <> edge.notice_position
       )
+    UNION ALL
+    SELECT edge.* FROM retirement_candidates_at(basis_position, through_position) edge
+    WHERE basis_position IS NOT NULL AND edge.source_id = write_source AND edge.event_id = write_event
 $$;
 
 -- Semantic review and protection require the same complete, bounded operands.
-CREATE FUNCTION reviewable_state_change_at(write_source text, write_event text, through_position bigint)
+CREATE FUNCTION reviewable_state_change_at(
+    write_source text, write_event text, through_position bigint, basis_position bigint DEFAULT NULL
+)
 RETURNS TABLE (earlier_event text, before_body text, after_body text,
                notice_source text, notice_event text, notice text)
 LANGUAGE sql STABLE AS $$
     SELECT change.earlier_event, before.body, after.body,
            change.notice_source, change.notice_event, change.notice
-      FROM state_change_at(write_source, write_event, through_position) change
+      FROM state_change_at(write_source, write_event, through_position, basis_position) change
       LEFT JOIN memory_version_content before ON before.position = change.previous_position
       JOIN memory_version_content after ON after.position = change.position
      WHERE octet_length(change.notice) BETWEEN 1 AND 4096
@@ -491,8 +578,6 @@ BEFORE DELETE ON content_refs FOR EACH ROW
 WHEN (OLD.field = 'memory_body') EXECUTE FUNCTION retain_verified_links();
 
 -- Index retained text for literal Unicode caseless search in the Journal.
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-
 CREATE INDEX memory_body_by_search_text
     ON content_objects USING gin ((casefold(memory_body COLLATE pg_catalog.pg_unicode_fast)) gin_trgm_ops)
     WHERE memory_body IS NOT NULL;

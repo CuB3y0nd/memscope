@@ -16,19 +16,22 @@ export const results = {
 export function CheckOutcome({
   check,
   original = false,
+  label,
 }: {
   check: ExperimentCheck | null | undefined;
   original?: boolean;
+  label?: string | undefined;
 }) {
   const reproduced =
     original && check?.expected === "violated" && check.actual === "violated";
   return (
     <span className="check-outcome" data-outcome={check?.actual ?? "missing"}>
-      {reproduced
-        ? "Problem Reproduced"
-        : check
-          ? results[check.actual]
-          : "No Result"}
+      {label ??
+        (reproduced
+          ? "Problem Reproduced"
+          : check
+            ? results[check.actual]
+            : "No Result")}
     </span>
   );
 }
@@ -37,16 +40,18 @@ function CheckArm({
   check,
   original,
   showQuestion,
+  label,
 }: {
   check: ExperimentCheck | null | undefined;
   original: boolean;
   showQuestion: boolean;
+  label?: string | undefined;
 }) {
   return (
     <div className="check-arm">
       <dt>{original ? "Original Copy" : "With the Edit"}</dt>
       <dd>
-        <CheckOutcome check={check} original={original} />
+        <CheckOutcome check={check} original={original} label={label} />
         {check && check.actual !== check.expected && (
           <p className="text-sm text-muted">
             Expected: {results[check.expected]}
@@ -71,10 +76,12 @@ function CheckComparison({
   label,
   before,
   after,
+  beforeLabel,
 }: {
   label: string;
   before: ExperimentCheck | null | undefined;
   after: ExperimentCheck | null | undefined;
+  beforeLabel?: string | undefined;
 }) {
   const condition = before?.explanation ?? after?.explanation;
   const separate =
@@ -88,7 +95,12 @@ function CheckComparison({
         {condition && !separate && <CheckQuestion explanation={condition} />}
       </div>
       <dl className="check-arms">
-        <CheckArm check={before} original showQuestion={!!separate} />
+        <CheckArm
+          check={before}
+          original
+          showQuestion={!!separate}
+          label={beforeLabel}
+        />
         <CheckArm check={after} original={false} showQuestion={!!separate} />
       </dl>
     </section>
@@ -113,6 +125,11 @@ export function ComparisonChecks({ report }: { report: ExperimentReport }) {
         label="Affected Task"
         before={control?.behavior}
         after={treatment?.behavior}
+        beforeLabel={
+          report.outcome === "state_correction_verified" && control
+            ? "Target Fault Absent"
+            : undefined
+        }
       />
       {goal === "recovery" && (
         <CheckComparison

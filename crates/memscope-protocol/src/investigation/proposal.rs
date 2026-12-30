@@ -4,7 +4,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::evidence::Citation;
-use crate::evidence::JournalPosition;
+use crate::evidence::{EventRef, JournalPosition};
+use crate::finding::FindingRef;
+
+/// Maximum number of native records in one candidate, including the anchor.
+pub const MAX_REPAIR_RECORDS: usize = 4;
 
 /// One falsifiable explanation.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -24,8 +28,33 @@ pub struct SubmitHypothesis {
     /// exclusive with a whole-record replacement.
     #[serde(default)]
     pub edits: Vec<PatchEdit>,
+    /// Additional replacements selected from the authorized repair feedback.
+    #[serde(default)]
+    pub related_edits: Vec<RelatedReplacement>,
     /// Distinct citation handles from this investigation.
     pub citations: Vec<u8>,
+}
+
+/// A draft can name only a verified memory slot offered for this repair revision.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RelatedReplacement {
+    /// Zero-based recall position in the failed edited copy.
+    pub repair_slot: usize,
+    /// Complete replacement text for this exact memory.
+    pub replacement: String,
+}
+
+/// A related change whose immutable write and independent Finding Core resolved.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelatedEdit {
+    /// Exact observed native write of the affected companion.
+    pub subject: EventRef,
+    /// Separate current Finding supporting a change to this record.
+    pub finding: FindingRef,
+    /// Complete proposed replacement text.
+    pub replacement: String,
 }
 
 /// An anchored text change and the concerns whose evidence it addresses.
@@ -59,6 +88,9 @@ pub struct AnalystProposal {
     /// Exact changes composed by Core against the original write, when supplied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<PatchEdit>,
+    /// Canonically ordered additional replacements in the same native scope.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_edits: Vec<RelatedEdit>,
     /// Verified evidence locations consumed by this session.
     pub citations: Vec<Citation>,
 }

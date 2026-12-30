@@ -173,8 +173,47 @@ pub struct CheckEvidence {
     pub through: JournalPosition,
     /// Retained independent decision.
     pub outcome: CheckOutcome,
+    /// Exact native records selected by a focused state check, in plan order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_records: Vec<String>,
+    /// Truth of each source-backed correction criterion on this exact record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_corrections: Option<Vec<Option<bool>>>,
+    /// Whether a scoped verdict could not cite authorized evidence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub state_scope_invalid: bool,
+    /// For an affected answer, whether each exact fault was present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_faults: Option<Vec<Option<bool>>>,
     /// Evidence limits recorded by the independent check.
     pub gaps: Vec<String>,
+}
+
+impl CheckEvidence {
+    /// Compare every targeted fault with the presence required on this copy.
+    pub(super) fn faults_match(&self, present: bool) -> Option<bool> {
+        let faults = self
+            .target_faults
+            .as_ref()
+            .filter(|values| !values.is_empty())?;
+        if faults.contains(&Some(!present)) {
+            Some(false)
+        } else if faults.contains(&None) {
+            None
+        } else {
+            Some(true)
+        }
+    }
+
+    /// A corrected answer must be valid overall and free of the targeted faults.
+    pub(super) fn corrected_answer(&self) -> CheckOutcome {
+        use CheckOutcome::{Inconclusive, Satisfied, Violated};
+        match (self.outcome, self.faults_match(false)) {
+            (Violated, _) | (_, Some(false)) => Violated,
+            (Satisfied, Some(true)) if self.gaps.is_empty() => Satisfied,
+            _ => Inconclusive,
+        }
+    }
 }
 
 /// The actual tasks and their immutable results.
@@ -259,13 +298,23 @@ fn assess(
     if !reasons.is_empty() {
         return (VerificationOutcome::Inconclusive, reasons);
     }
-    if control.state.outcome == Satisfied {
+    if control.state.outcome == Satisfied
+        || control
+            .state
+            .state_corrections
+            .as_ref()
+            .is_some_and(|criteria| criteria.iter().any(|holds| *holds != Some(false)))
+    {
         reasons.push(Stop::StateNotReproduced);
     }
     if treatment.state.outcome == Violated {
         reasons.push(Stop::StateNotFixed);
     }
-    if treatment.behavior.outcome == Violated {
+    let corrected = match goal {
+        BehaviorGoal::Preservation => treatment.behavior.outcome,
+        BehaviorGoal::Recovery => treatment.behavior.corrected_answer(),
+    };
+    if corrected == Violated {
         reasons.push(Stop::AnswerNotFixed);
     }
     let failed_control = control
@@ -282,7 +331,14 @@ fn assess(
         reasons.push(Stop::Regression);
     }
     let failed = !reasons.is_empty();
-    if goal == BehaviorGoal::Recovery && control.behavior.outcome == Satisfied {
+    if goal == BehaviorGoal::Recovery && control.behavior.faults_match(true) == Some(false) {
+        if !failed
+            && control.behavior.faults_match(false) == Some(true)
+            && !control.state.state_records.is_empty()
+            && control.state.state_records == treatment.state.state_records
+        {
+            return (VerificationOutcome::StateCorrectionVerified, reasons);
+        }
         reasons.push(Stop::ImpactNotReproduced);
     }
     let outcome =
@@ -314,9 +370,10 @@ fn evidence_gaps(
         !check.gaps.is_empty() || matches!(check.outcome, Inconclusive | NotApplicable)
     };
     let mut gaps = Vec::new();
-    for (copy, capture, state, affected, normal) in [
+    for (copy, original, capture, state, affected, normal) in [
         (
             control,
+            true,
             ControlCaptureIncomplete,
             ControlStateUndetermined,
             ControlAffectedAnswerUndetermined,
@@ -324,6 +381,7 @@ fn evidence_gaps(
         ),
         (
             treatment,
+            false,
             TreatmentCaptureIncomplete,
             TreatmentStateUndetermined,
             TreatmentAffectedAnswerUndetermined,
@@ -333,10 +391,27 @@ fn evidence_gaps(
         if !copy.capture.complete() {
             gaps.push(capture);
         }
-        if undetermined(&copy.state) {
+        if copy.state.state_scope_invalid {
+            gaps.push(if original {
+                Stop::ControlStateReviewOutOfScope
+            } else {
+                Stop::TreatmentStateReviewOutOfScope
+            });
+        } else if undetermined(&copy.state)
+            || copy
+                .state
+                .state_corrections
+                .as_ref()
+                .is_some_and(|criteria| criteria.contains(&None))
+        {
             gaps.push(state);
         }
-        if undetermined(&copy.behavior) {
+        let affected_undetermined = match goal {
+            BehaviorGoal::Preservation => undetermined(&copy.behavior),
+            BehaviorGoal::Recovery if original => copy.behavior.faults_match(true).is_none(),
+            BehaviorGoal::Recovery => copy.behavior.corrected_answer() == Inconclusive,
+        };
+        if affected_undetermined {
             gaps.push(affected);
         }
         if copy.regression.as_ref().map_or_else(

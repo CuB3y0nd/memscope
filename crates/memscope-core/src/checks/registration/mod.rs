@@ -30,6 +30,8 @@ pub(super) struct Selection {
     pub(super) subject: EventRef,
     /// Core-selected committed Journal cut.
     pub(super) through: i64,
+    /// Native creation that warrants rechecking a distinct earlier version.
+    pub(super) basis_position: Option<i64>,
     /// Applicable independent input, if available.
     pub(super) input: Option<CheckInputRef>,
 }
@@ -56,6 +58,7 @@ impl Selection {
         let scope = SubjectEvidence {
             subject: &self.subject,
             through: self.through,
+            basis_position: self.basis_position,
             observation,
             input: self.input.as_ref(),
             data,
@@ -164,6 +167,7 @@ pub(super) async fn latest(
         "SELECT a.attempt_id, a.registration_id, a.input_id, a.input_revision, a.job_id, a.result IS NOT NULL AS evaluated
          FROM check_registrations r JOIN check_attempts a USING (registration_id)
          WHERE r.approval_id = $1 AND r.source_id = $2 AND r.event_id = $3
+           AND r.basis_position IS NULL
          ORDER BY a.input_revision DESC NULLS LAST, a.created_at DESC, a.attempt_id DESC LIMIT 1",
     ).bind(&check.id).bind(&subject.source_id).bind(&subject.event_id).fetch_optional(tx).await?;
     Ok(attempt.map(|attempt| attempt.receipt()))
@@ -180,14 +184,23 @@ pub(super) async fn register(
     data: Option<&ApprovedReference>,
 ) -> Result<Attempt, CheckError> {
     sqlx::query(
-        "INSERT INTO check_registrations (registration_id, approval_id, source_id, event_id, selected_by)
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (approval_id, source_id, event_id) DO NOTHING",
+        "INSERT INTO check_registrations (registration_id, approval_id, source_id, event_id, selected_by, basis_position)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (approval_id, source_id, event_id, basis_position) DO NOTHING",
     ).bind(Uuid::new_v4().to_string()).bind(&selection.check.id).bind(&selection.subject.source_id)
-        .bind(&selection.subject.event_id).bind(&actor.principal).execute(&mut *tx).await?;
+        .bind(&selection.subject.event_id).bind(&actor.principal).bind(selection.basis_position)
+        .execute(&mut *tx).await?;
     let registration: String = sqlx::query_scalar(
-        "SELECT registration_id FROM check_registrations WHERE approval_id = $1 AND source_id = $2 AND event_id = $3",
-    ).bind(&selection.check.id).bind(&selection.subject.source_id).bind(&selection.subject.event_id)
-        .fetch_one(&mut *tx).await?;
+        "SELECT registration_id FROM check_registrations
+         WHERE approval_id = $1 AND source_id = $2 AND event_id = $3
+           AND basis_position IS NOT DISTINCT FROM $4",
+    )
+    .bind(&selection.check.id)
+    .bind(&selection.subject.source_id)
+    .bind(&selection.subject.event_id)
+    .bind(selection.basis_position)
+    .fetch_one(&mut *tx)
+    .await?;
     let input = selection.input.as_ref();
     let revision = input
         .map(|input| input.revision.parse::<i64>())
@@ -281,6 +294,7 @@ pub(super) fn result(
         method_version: METHOD_VERSION,
         outcome: evaluation.outcome,
         requirements: evaluation.requirements,
+        state_scope_invalid: evaluation.state_scope_invalid,
         gaps: evaluation.gaps,
     })
 }

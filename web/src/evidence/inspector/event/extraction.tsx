@@ -28,6 +28,7 @@ export function ExtractionDetail({
   } = event;
   const { inputs, output, status } = extraction;
   const request = contents?.find(({ field }) => field === "model_request");
+  const recent = conversation?.field === "extraction_recent_messages";
 
   function evidence(field: ContentSummary["field"], value: CapturedText) {
     const attachment = contents?.find((item) => item.field === field);
@@ -69,16 +70,24 @@ export function ExtractionDetail({
         <Tabs.Content value="conversation">
           <ConversationInput
             event={event}
-            value={inputs.new_messages}
+            field={conversation?.field ?? "extraction_new_messages"}
+            value={recent ? inputs.recent_messages : inputs.new_messages}
             focus={conversation}
           />
         </Tabs.Content>
         <Tabs.Content value="context">
           <dl className="detail-stack">
             <div>
-              <dt className="font-medium">Recent Messages</dt>
+              <dt className="font-medium">
+                {recent ? "New Messages" : "Recent Messages"}
+              </dt>
               <dd>
-                {evidence("extraction_recent_messages", inputs.recent_messages)}
+                {recent
+                  ? evidence("extraction_new_messages", inputs.new_messages)
+                  : evidence(
+                      "extraction_recent_messages",
+                      inputs.recent_messages,
+                    )}
               </dd>
             </div>
             <div>

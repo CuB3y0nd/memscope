@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { comparisonReference, patchEdit } from "./experiment.ts";
 import { linkedEvidenceKind } from "./investigation.ts";
-import { eventReference } from "./references.ts";
+import { eventReference, opaqueReference } from "./references.ts";
 import { journalPosition } from "./schema.ts";
 
 /** Cited fields come from one recording, the public review or a specific comparison. */
@@ -12,6 +12,14 @@ const origin = z.discriminatedUnion("kind", [
     event: eventReference,
     slot: z.int().nonnegative().nullable(),
     received_at: z.iso.datetime(),
+  }),
+  z.strictObject({
+    kind: z.literal("repair_companion"),
+    field: z.enum(["repair_companion_memory", "repair_companion_source"]),
+    experiment: z.uuid(),
+    recall_position: z.int().nonnegative(),
+    event: eventReference,
+    source_offset: z.int().nonnegative().nullable(),
   }),
   z.strictObject({ kind: z.literal("review") }),
   z.strictObject({
@@ -48,6 +56,19 @@ export const analystProposal = z.strictObject({
   prediction: z.string().min(1),
   replacement: z.string().min(1).nullable(),
   edits: z.array(patchEdit).max(8).optional(),
+  related_edits: z
+    .array(
+      z.strictObject({
+        subject: eventReference,
+        finding: z.strictObject({
+          id: opaqueReference,
+          revision: comparisonReference.shape.revision,
+        }),
+        replacement: z.string().min(1).max(4096),
+      }),
+    )
+    .max(3)
+    .optional(),
   citations: z.array(citation).min(1),
 });
 

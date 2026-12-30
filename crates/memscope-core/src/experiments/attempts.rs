@@ -1,7 +1,7 @@
 //! Freeze the common workload and retain each separately admitted execution.
 
 use memscope_protocol::experiment::RecoveryEvidence;
-use memscope_protocol::finding::{FindingRef, InvestigationStop as Stop, RepairAttempt};
+use memscope_protocol::finding::{FindingRef, InvestigationStop as Stop, RepairAttempt, StateGap};
 use serde::Serialize;
 use sqlx::{FromRow, PgConnection, postgres::PgPoolOptions, types::Json};
 use uuid::Uuid;
@@ -53,7 +53,7 @@ pub(super) async fn admit(
     version: i64,
     admission: &ExperimentAdmission,
     definitions: &impl Serialize,
-    criteria: &[u8; 32],
+    (criteria, fixed_criteria, has_related): (&[u8; 32], &[u8; 32], bool),
 ) -> Result<(), ExperimentError> {
     let locked: Option<i64> = sqlx::query_scalar(
         "SELECT finding_revision FROM finding_investigations
@@ -67,7 +67,8 @@ pub(super) async fn admit(
     }
     let round: i16 = sqlx::query_scalar(
         "SELECT round FROM finding_proposals WHERE finding_revision = $1
-           AND proposal->>'replacement' IS NOT NULL ORDER BY round DESC LIMIT 1",
+           AND (proposal->>'replacement' IS NOT NULL OR jsonb_array_length(proposal->'related_edits')>0)
+           ORDER BY round DESC LIMIT 1",
     )
     .bind(version)
     .fetch_optional(&mut *origin)
@@ -75,11 +76,14 @@ pub(super) async fn admit(
     .ok_or(ExperimentError::NotFound)?;
     let approved: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM finding_task_reviews WHERE finding_revision = $1
-         AND criteria_digest = $3 AND ($2 = round OR $2 = 3))",
+         AND criteria_digest = $3 AND fixed_criteria_digest=$5
+         AND ($2 = round OR ($2 = 3 AND NOT $4)))",
     )
     .bind(version)
     .bind(round)
     .bind(criteria.as_slice())
+    .bind(has_related)
+    .bind(fixed_criteria.as_slice())
     .fetch_one(&mut *origin)
     .await?;
     if !approved {
@@ -87,7 +91,7 @@ pub(super) async fn admit(
             "the experiment lacks matching independent criteria",
         ));
     }
-    let frozen = frozen_plan(&admission.plan, definitions, criteria)?;
+    let frozen = frozen_plan(&admission.plan, definitions, fixed_criteria)?;
     let prior = sqlx::query_as::<_, Previous>(
         "SELECT experiment_id, round, execution, frozen, stops, revisable
          FROM finding_experiment_attempts WHERE finding_revision=$1
@@ -251,8 +255,21 @@ impl Journal {
         evidence_readable: bool,
         connection: &mut PgConnection,
     ) -> Result<Vec<RepairAttempt>, Error> {
-        let rows = sqlx::query_as::<_, (Uuid, i16, i16, Option<Json<Vec<Stop>>>, Option<Json<RecoveryEvidence>>, bool, bool)>(
-            "SELECT t.experiment_id, t.round, t.execution, t.stops, CASE WHEN $2 THEN t.evidence END,
+        let rows = sqlx::query_as::<
+            _,
+            (
+                Uuid,
+                i16,
+                i16,
+                Option<Json<Vec<Stop>>>,
+                Option<Json<RecoveryEvidence>>,
+                Option<Json<StateGap>>,
+                bool,
+                bool,
+            ),
+        >(
+            "SELECT t.experiment_id, t.round, t.execution, t.stops,
+                CASE WHEN $2 THEN t.evidence END, CASE WHEN $2 THEN t.state_gap END,
                 EXISTS(SELECT FROM finding_experiments x WHERE x.experiment_id=t.experiment_id
                        AND x.finding_revision=t.finding_revision),
                 $2 AND t.revisable AND EXISTS (
@@ -271,7 +288,16 @@ impl Journal {
         Ok(rows
             .into_iter()
             .map(
-                |(experiment, round, execution, stops, evidence, verified, revisable)| {
+                |(
+                    experiment,
+                    round,
+                    execution,
+                    stops,
+                    evidence,
+                    state_gap,
+                    verified,
+                    revisable,
+                )| {
                     RepairAttempt {
                         verified,
                         revisable,
@@ -280,6 +306,7 @@ impl Journal {
                         execution: u8::try_from(execution).unwrap_or_default(),
                         stops: stops.map_or_else(Vec::new, |value| value.0),
                         evidence: evidence.map(|value| value.0),
+                        state_gap: state_gap.map(|value| value.0),
                     }
                 },
             )

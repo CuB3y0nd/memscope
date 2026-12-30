@@ -109,6 +109,11 @@ def check_transitions(registration_path: Path) -> None:
         invalid["event_id"] = str(uuid.uuid4())
         invalid["payload"]["native_write"]["position"] = invalid_position
         request("events", 400, token=INGEST_TOKEN, events=[invalid])
+    for invalid_scope in ("", "é" * 65, "person\0scope"):
+        invalid = qualified_write(1)
+        invalid["event_id"] = str(uuid.uuid4())
+        invalid["payload"]["native_write"]["user_scope"] = invalid_scope
+        request("events", 400, token=INGEST_TOKEN, events=[invalid])
     missing_operation = qualified_write(1)
     missing_operation["event_id"] = str(uuid.uuid4())
     missing_operation.pop("operation_id")

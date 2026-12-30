@@ -9,6 +9,7 @@ use memscope_protocol::investigation::InvestigationEvidence;
 use memscope_protocol::investigation::evidence::{
     Citation, Direction, LinkedEvidenceKind, Origin, Passage,
 };
+use memscope_protocol::observation::BusinessTime;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -19,6 +20,7 @@ pub(super) struct Document {
     pub(super) origin: Origin,
     pub(super) text: String,
     pub(super) anchor: Option<String>,
+    pub(super) source_time: Option<Box<BusinessTime>>,
 }
 
 impl Document {
@@ -132,6 +134,7 @@ impl ReadHistory {
         if range.is_empty() {
             return Err(Error::ContentBudgetExceeded);
         }
+        let source_time = prior.is_empty().then_some(doc.source_time).flatten();
         let location = Citation {
             origin: doc.origin,
             start: range.start,
@@ -166,6 +169,7 @@ impl ReadHistory {
             later,
             same_text_as,
             recall_position,
+            source_time,
             text: same_text_as.is_none().then(|| slice.to_owned()),
         })
     }
@@ -186,6 +190,7 @@ mod tests {
             origin: Origin::Review,
             text: "前一段。considering出行。下一段".into(),
             anchor: Some("considering".into()),
+            source_time: None,
         }
     }
 

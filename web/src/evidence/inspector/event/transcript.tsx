@@ -1,44 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Unknown } from "../../../ui/status";
+import { capturedTurns, type CapturedTurn } from "../../captured-conversation";
 import { HighlightedText } from "../../highlighted-text";
 
-const roles = new Map([
-  ["user", "User"],
-  ["assistant", "Assistant"],
-  ["system", "System"],
-  ["developer", "Developer"],
-  ["tool", "Tool"],
-]);
 const windowSize = 3;
 const previewSize = 300;
 
 /** A verified selection's position in the complete displayed conversation. */
 export type TranscriptSelection = { start: number; text: string };
-
-type Turn = { start: number; role: string | undefined; text: string };
-
-/** Format the captured role prefixes, retaining source offsets and multiline text. */
-function turnsIn(text: string): Turn[] {
-  const turns: Turn[] = [];
-  let start = 0;
-  let role: string | undefined;
-  for (const match of text.matchAll(
-    /^(user|assistant|system|developer|tool): /gm,
-  )) {
-    const end = match.index;
-    if (end > start)
-      turns.push({
-        start,
-        role,
-        text: text.slice(start, end).replace(/\r?\n$/, ""),
-      });
-    role = roles.get(match[1] ?? "");
-    start = end + match[0].length;
-  }
-  if (start < text.length)
-    turns.push({ start, role, text: text.slice(start).replace(/\r?\n$/, "") });
-  return turns;
-}
 
 /** Show a short window of real messages and reveal more only on request. */
 export function Transcript({
@@ -55,7 +24,7 @@ export function Transcript({
   const [earlier, setEarlier] = useState(0);
   const [later, setLater] = useState(0);
   const mark = useRef<HTMLLIElement>(null);
-  const turns = turnsIn(text);
+  const turns = capturedTurns(text);
   const focused = selection
     ? turns.findIndex(
         ({ start, text }) =>
@@ -135,7 +104,7 @@ function Message({
   turn,
   selection,
 }: {
-  turn: Turn;
+  turn: CapturedTurn;
   selection: TranscriptSelection | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);

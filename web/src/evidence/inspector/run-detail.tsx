@@ -1,5 +1,6 @@
 import { Disclosure } from "../../ui/disclosure";
 import type { RunEvidence } from "../../journal/evidence/run";
+import type { TaskResult } from "../../journal/evidence/schema";
 import {
   capturedEvent,
   capturedMemory,
@@ -26,6 +27,8 @@ export function RunDetail({ run }: { run: RunEvidence }) {
   ];
   const source = run.source_id;
   const { date, instant, timezone } = run.start?.business_time ?? {};
+  const held =
+    run.result?.outcome === "completed" && isProtectionHold(run.result.output);
   return (
     <div className="detail-stack">
       <section>
@@ -183,17 +186,23 @@ export function RunDetail({ run }: { run: RunEvidence }) {
           <Unknown>The task outcome was not observed.</Unknown>
         ) : (
           <>
-            <p>
-              Observed outcome <strong>{run.result.outcome}</strong>
-            </p>
-            <RecordedText
-              text={
-                typeof run.result.output === "string" ||
-                run.result.output === null
-                  ? run.result.output
-                  : JSON.stringify(run.result.output, null, 2)
-              }
-            />
+            {held ? (
+              <p>Reply paused by memory protection.</p>
+            ) : (
+              <>
+                <p>
+                  Observed outcome <strong>{run.result.outcome}</strong>
+                </p>
+                <RecordedText
+                  text={
+                    typeof run.result.output === "string" ||
+                    run.result.output === null
+                      ? run.result.output
+                      : JSON.stringify(run.result.output, null, 2)
+                  }
+                />
+              </>
+            )}
             <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
               <EvidenceLink
                 reference={capturedEvent(source, run.result.event_id)}
@@ -233,5 +242,17 @@ export function RunDetail({ run }: { run: RunEvidence }) {
         </dl>
       </section>
     </div>
+  );
+}
+
+function isProtectionHold(output: TaskResult["output"]): boolean {
+  return (
+    typeof output === "object" &&
+    output !== null &&
+    "status" in output &&
+    Object.keys(output).length === 1 &&
+    (output.status === "memory_review_waiting" ||
+      output.status === "memory_review_pending" ||
+      output.status === "memory_review_unavailable")
   );
 }

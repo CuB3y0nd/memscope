@@ -185,8 +185,12 @@ The image ID is the exact local `sha256:` identity. Inspect reopens the
 registered identity and repeats the data and launch checks. Missing files,
 changed bytes, symlink paths, or another installed image fail verification.
 Use `./scripts/check runner --restored-target` to register the real
-Benchmark Agent and run it on independently cloned Mem0 state. Product
-admission still requires its own scope, permissions, execution budget,
+Benchmark Agent and run it on independently cloned Mem0 state. The same
+check exercises a stopped two-record Mem0 promotion with deterministic
+embeddings. It first rejects a stale second preimage without writing
+either record, then reopens the promoted Qdrant and SQLite stores and
+checks both changes, the untouched record, and the retained generation.
+Product admission still requires its own scope, permissions, execution budget,
 and dedicated Worker.
 
 ## Read a retained development experiment
@@ -281,13 +285,19 @@ writeback on the restored stores.
 
 Verify the actual answer, ordered native recall, tool sequence, model
 requests, native commits, the post-task vector and SQLite state, and the
-continued session. The case is inconclusive when capture is missing,
+continued session. Preserve the ordered search results and the exact
+subset submitted to the model, including an empty selection on a
+self-contained task. A writeback uses the new task's verified source
+reference in the copy. The history comparison maps that reference to
+its original counterpart and compares all other history directly.
+The case is inconclusive when capture is missing,
 requests diverge, or the original checkpoint is unavailable. A live SDK
 observation alone supplies no checkpoint. This proves execution with the
 original recorded dependencies. A changed memory requires independent
 validation under admissible dependencies before it can authorize a repair.
 The repair path can use a separately reviewed probe when the original
-tool or writeback trajectory cannot serve as a controlled counterfactual.
+tool calls, writeback, or filtered recall cannot serve as a controlled
+counterfactual.
 
 ### Verify a recovery from a reviewed write
 
@@ -304,14 +314,15 @@ To claim an early warning, measure when the Finding became readable and
 when the Target actually submitted the reviewed version in a model
 request. Neither the end of intake nor the first question alone proves it.
 
-Core checks that the control uses the original native baseline. Before
-publication, it verifies the exact write against both complete
-inventories and requires one changed body with the same native ID. Both
-model requests must use that record at the same recall position and
-match outside its injected text. Control must reproduce the problem,
-treatment must recover, and the normal task must satisfy its own check
-in both copies. The Workbench shows the approved result on the
-Finding's Verification tab. The scoped native Runner also checks the
+Core checks that the control uses the original native baseline. The state
+review reads the exact native record being edited on each copy. Before
+publication, Core verifies both complete inventories and requires one
+changed body with the same native ID. Model requests must match outside
+the edited record's text and possible re-ranking. The edited answer must
+be correct, and the normal task must pass in both copies. A reproduced
+control fault qualifies as answer recovery after correction. Decisive
+absence of the targeted fault on both copies can qualify as a
+memory correction under the same authorization. The scoped native Runner also checks the
 full point readback and its single write receipt. Unsuccessful or
 unresolved runs retain their local evidence for diagnosis.
 
@@ -337,24 +348,30 @@ semantic dispatch and applying a repair each require separate evidence.
 ### Approve a verified change for a stopped demo
 
 In **Repair experiment**, inspect both answers, the normal task and the exact
-edit. Only a verified, disclosed recovery with a current Finding can receive
-an offer. A trusted owner registers one stopped, isolated deployment against
+set of edits. Only a verified, disclosed recovery with a current Finding can
+receive an offer. A trusted owner registers one stopped, isolated deployment against
 that comparison, native scope and baseline. Registration carries an identity
 and a display label. It conveys no authority to write.
 
 On an explicitly enabled Workbench, **Apply** grants one
-ten-minute opportunity to claim that replacement. **Decline** closes the
+ten-minute opportunity to claim that exact set. **Decline** closes the
 offer without granting a write. The first decision is final. A repeated click
 cannot renew an approval. The general HTTP bearer and both MCP transports
 have no decision authority. [Decision contract](journal-contract.md)
 
 ### Verify application and fresh behavior
 
-1. A separate executor claims the exact approved edit once, binding a fresh
+1. A separate executor claims the exact approved set once, binding a fresh
    Journal, and checks quiescence and the full native precondition.
-2. The executor writes only to the stopped target and records its actual
-   result. A partial or unknown result requires reconciliation. Never retry
-   based solely on a lost acknowledgment.
+2. Under the stopped target's exclusive lease, the executor preflights
+   every edit and stages the changes on one writable copy. The copy
+   verifies its native updates and complete mutation capture. Linux
+   directory exchange on the target filesystem promotes the closed
+   Qdrant and SQLite stores together after a fresh permission check.
+   The durable promotion intent binds both tree digests. An uncertain
+   exchange keeps the target stopped with the old generation and the
+   staged generation available for reconciliation. No retry follows
+   from a missing acknowledgement.
 3. Replay both tasks on the resulting state and check the fresh inventory
    against the same independent requirements. Incorrect scope, capture
    gaps or failures keep the repair unverified.

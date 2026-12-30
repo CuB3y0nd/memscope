@@ -1,12 +1,17 @@
 """Observe the provider calls Mem0 already makes during extraction."""
 
+import json
 import re
+from collections.abc import Callable
 from contextvars import ContextVar
+from functools import wraps
 
+from memscope.capture.evidence.fields import bounded_text, event_id
 from memscope.capture.evidence.types import (
     CapturedText,
     ExtractionInputs,
     OperationStatus,
+    RecentMessageSource,
     capture_text,
 )
 from memscope.capture.memory import record_extraction
@@ -28,6 +33,79 @@ _SECTIONS = (
     "Observation Date",
 )
 _SECTION_HEADING = re.compile(r"\n\n## (" + "|".join(_SECTIONS) + r")\n")
+
+
+def observe_history(
+    native: Callable[..., object], calls: ContextVar[MemoryCall | None]
+) -> Callable[..., object]:
+    """Observe the rows returned by the native history call without rereading."""
+
+    @wraps(native)
+    def read(*args: object, **kwargs: object) -> object:
+        result = native(*args, **kwargs)
+        call = calls.get()
+        if call is None:
+            return result
+        call.recent_messages = ()
+        if type(result) is not list or len(result) > 10:
+            return result
+        rows = []
+        for row in result:
+            if type(row) is not dict:
+                return result
+            role, content, name = (
+                row.get("role"),
+                row.get("content"),
+                row.get("name"),
+            )
+            if type(role) is not str or type(content) is not str:
+                return result
+            rows.append((role, content, name if type(name) is str else None))
+        call.recent_messages = tuple(rows)
+        return result
+
+    return read
+
+
+def _recent_sources(
+    recent: CapturedText, rows: tuple[tuple[str, str, str | None], ...]
+) -> list[RecentMessageSource]:
+    """Locate named rows only in the exact ordered transcript sent for review."""
+    if recent["status"] != "available" or recent["text"] != "".join(
+        f"{role}: {body}\n" for role, body, _ in rows
+    ):
+        return []
+    results: list[RecentMessageSource] = []
+    start = 0
+    for role, body, name in rows:
+        start += len(f"{role}: ".encode())
+        if (
+            role == "user"
+            and name
+            and name.startswith("memscope:")
+            and len(name) <= 1024
+        ):
+            try:
+                value: object = json.loads(name.removeprefix("memscope:"))
+            except ValueError, RecursionError:
+                value = None
+            match value:
+                case [str(source), str(identity), str(pointer)] if (
+                    bounded_text(source, 128)
+                    and event_id(identity)
+                    and bounded_text(pointer, 256)
+                    and pointer.startswith("/")
+                ):
+                    results.append(
+                        {
+                            "start": start,
+                            "source_id": source,
+                            "event_id": identity,
+                            "input_at": pointer,
+                        }
+                    )
+        start += len(body.encode()) + 1
+    return results
 
 
 def _extraction_inputs(messages: object) -> ExtractionInputs:
@@ -107,13 +185,18 @@ def observe_extraction(
                 return
             message, truncated = response_message(response)
             text = message.get("content") if message is not None else None
+            inputs = _extraction_inputs(request.body.get("messages"))
+            if sources := _recent_sources(
+                inputs["recent_messages"], call.recent_messages
+            ):
+                inputs["recent_message_sources"] = sources
             identity = record_extraction(
                 call.collector,
                 operation_id=call.operation_id,
                 session_id=call.session_id,
                 run_id=call.run_id,
                 status=status,
-                inputs=_extraction_inputs(request.body.get("messages")),
+                inputs=inputs,
                 request=capture_text(
                     request.text
                     if permitted_text_request(request.body)

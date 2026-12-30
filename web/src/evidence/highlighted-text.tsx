@@ -2,11 +2,17 @@ import type { FindingExcerpt } from "../journal/evidence/finding";
 
 /** Render literal evidence, marking only the selection verified by the Journal. */
 export function HighlightedText({ excerpt }: { excerpt: FindingExcerpt }) {
+  const wholePassage =
+    !excerpt.earlier &&
+    !excerpt.later &&
+    !(excerpt.before + excerpt.after).trim();
   return (
     <>
       {excerpt.earlier && "…"}
       {excerpt.before}
-      <mark>{excerpt.highlight}</mark>
+      <mark className={wholePassage ? "evidence-passage" : undefined}>
+        {excerpt.highlight}
+      </mark>
       {excerpt.after}
       {excerpt.later && "…"}
     </>

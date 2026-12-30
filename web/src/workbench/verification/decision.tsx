@@ -9,6 +9,7 @@ import {
 /** Confirmed and open concerns on the write being repaired. */
 export type RepairScope = {
   hasRelatedFindings: boolean;
+  current: boolean;
   concerns?: { headline: string; evidenceNeeded: string | null }[];
 };
 
@@ -17,10 +18,14 @@ export function RepairDecision({
   offer,
   reference,
   scope,
+  stateCorrection,
+  changeCount,
 }: {
   offer: NonNullable<ExperimentReport["repair_offer"]>;
   reference: ExperimentReport["reference"];
   scope: RepairScope;
+  stateCorrection: boolean;
+  changeCount: number;
 }) {
   const csrf = useCsrf();
   const cache = useQueryClient();
@@ -45,8 +50,11 @@ export function RepairDecision({
       <div className="space-y-1">
         <h3>Apply to Agent Memory</h3>
         <p className="max-w-[68ch] text-sm text-muted">
-          Replace this memory with the tested version, then rerun the affected
-          task and the normal task to verify the repair.
+          {changeCount > 1
+            ? `Apply all ${String(changeCount)} tested changes together on ${offer.target_label}. MemScope will recheck every edited memory and rerun both tasks.`
+            : stateCorrection
+              ? "Apply the verified wording to this memory. Both tasks will run again after the update."
+              : "Replace this memory with the tested version, then rerun the affected task and the normal task to verify the repair."}
         </p>
         {scope.hasRelatedFindings && (
           <p className="text-sm text-muted">

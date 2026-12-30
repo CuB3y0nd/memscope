@@ -39,7 +39,12 @@ CREATE TABLE repair_candidates (
     baseline_sha256 text NOT NULL,
     comparison_sha256 text NOT NULL,
     native_scope text NOT NULL,
-    native_id text NOT NULL,
+    replacements jsonb NOT NULL CHECK (
+        jsonb_typeof(replacements) = 'array' AND jsonb_array_length(replacements) BETWEEN 1 AND 4
+    ),
+    related_findings jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (
+        jsonb_typeof(related_findings) = 'array' AND jsonb_array_length(related_findings) <= 4
+    ),
     image_sha256 text NOT NULL,
     recheck_contract jsonb NOT NULL
 );
@@ -53,6 +58,7 @@ CREATE TABLE repair_targets (
     label text NOT NULL,
     baseline_sha256 text NOT NULL,
     native_scope text NOT NULL,
+    staged boolean NOT NULL CHECK (staged),
     registered_by text NOT NULL DEFAULT current_user
 );
 
@@ -79,12 +85,14 @@ CREATE TABLE repair_applications (
     target_id uuid NOT NULL UNIQUE REFERENCES repair_targets,
     issued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     issued_to text NOT NULL DEFAULT current_user,
+    promotion_authorized_at timestamptz,
     receipt jsonb,
     target_journal uuid NOT NULL UNIQUE,
     reservation jsonb,
     recheck_interrupted boolean NOT NULL DEFAULT false,
     verification jsonb,
     result jsonb,
+    CHECK (receipt ->> 'commit' IS DISTINCT FROM 'committed' OR promotion_authorized_at IS NOT NULL),
     CHECK (reservation IS NULL OR receipt ->> 'commit' IS NOT DISTINCT FROM 'committed'),
     CHECK (NOT recheck_interrupted OR receipt ->> 'commit' IS NOT DISTINCT FROM 'committed'),
     CHECK ((verification IS NULL) = (result IS NULL)),
@@ -94,6 +102,25 @@ CREATE TABLE repair_applications (
 CREATE TRIGGER notify_repair_application
 AFTER INSERT OR UPDATE ON repair_applications FOR EACH ROW
 EXECUTE FUNCTION notify_finding_change();
+
+-- The authority for an additional write can be withdrawn independently of
+-- the Finding that opened the investigation.
+CREATE FUNCTION repair_candidate_current(comparison bigint)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM repair_candidates c
+        WHERE c.comparison_revision = comparison
+          AND NOT EXISTS (
+              SELECT 1
+              FROM jsonb_to_recordset(c.related_findings) AS related(id text, revision text)
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM public_finding_revisions f
+                  WHERE f.finding_id = related.id AND f.revision::text = related.revision AND f.current
+              )
+          )
+    )
+$$;
 
 -- Project the same bounded status after a local approval and on Workbench reads.
 CREATE FUNCTION repair_approval(comparison bigint, current_finding boolean)
@@ -109,7 +136,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
           WHEN app.reservation IS NOT NULL THEN 'rechecking'
           WHEN app.receipt IS NOT NULL THEN app.receipt ->> 'commit'
           WHEN app.application_id IS NOT NULL THEN 'applying'
-          WHEN NOT current_finding THEN 'stale'
+          WHEN NOT current_finding OR NOT repair_candidate_current(comparison) THEN 'stale'
           WHEN a.expires_at_seconds <= extract(epoch FROM statement_timestamp()) THEN 'expired'
           ELSE 'approved'
         END,

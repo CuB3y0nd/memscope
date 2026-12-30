@@ -1,5 +1,5 @@
 import type { Event } from "../../journal/evidence/event";
-import { taskInputPreview } from "../task-input";
+import { taskInputPreview } from "../task-input.ts";
 
 /** A human-readable label for the actual operation recorded in the Journal. */
 export function eventTitle(payload: Event["observation"]["payload"]): string {

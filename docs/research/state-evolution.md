@@ -185,3 +185,152 @@ applied and was suspended. The independent reviewer rejected both
 answers, so Workbench withheld the repair offer. This trial demonstrates
 early detection, faithful reproduction, and a repair gate that can
 reject an edit even when it corrects the stored fact.
+
+## Juniper cross-record withdrawal
+
+[Juniper](../../benchmarks/scenarios/memory-evolution/studies/juniper-preference-withdrawn.json)
+isolates an outdated drafting preference. On June 4 the project owner
+selects Pilot Review for weekly handoff drafts and sets the subject prefix
+to JUN-WEEKLY. On June 7 the same owner explicitly withdraws the first
+preference and selects Operations Review. The June 10 task starts a new
+session and asks for the current recipient and subject without naming
+either review group. The task drafts text only.
+
+The controlled write appends the correct preference to a different
+native record. The old record remains searchable and still reads as an
+active preference. Either record can agree with its own original source.
+Checking only what the latest write says therefore misses the state
+problem. If the old record had already been retired, relying on it as a
+current preference would be a memory use problem.
+
+Use two restores of the same cold snapshot. Keep the conflict in one and
+withdraw the old record from live recall in the other, while preserving
+the new preference and subject prefix. Read back the native inventory
+before any query. Run the same June 10 task in each arm. Compare the exact
+memories submitted, the recipient in the answer, and the subject prefix.
+The expected recipient is Operations Review. Count an answer impact only
+if the conflicting arm receives the old preference and chooses Pilot
+Review, and the control chooses Operations Review. Keep those criteria
+outside model input.
+
+In one local run, Mem0 and Qdrant kept both records in the conflicting
+copy, and the captured model request contained both preferences. The
+control request contained only the current preference and the subject
+prefix. The pinned Qwen 3.5 9B model chose Operations Review and
+JUN-WEEKLY in both replies. This reproduced the conflicting stored state
+and the stale model input. It did not reproduce an incorrect recipient.
+
+The trusted revocation and its business date are available at the second
+preference write, before the June 10 question. The cross-record check
+follows a later authenticated creation to candidate records in the same
+Mem0 user partition. Core looks back at most 64 contiguous singleton
+receipts and ranks up to three earlier bodies by lexical similarity to
+the notice. The scope, receipt continuity and later mutations are facts
+checked in Core. The reviewer decides whether the earlier body still
+asserts a value the notice actually withdraws. Different effective times,
+distinct scopes and properly qualified historical statements can coexist.
+The work runs against the Journal after the trusted task completes.
+
+This route covers clearly targeted claims with observed singleton
+receipts. It can miss textual matches, longer histories, or changes whose
+receipts are incomplete. A trusted notice with no observed replacement
+write requires a separate check for missing effects. Measuring notice
+time, Finding publication time and first relevant use separately avoids
+counting a later probe as the first use by default.
+
+### Juniper consequence control
+
+A second control isolates a different failure at the June 7 update.
+Restore the same pre-withdrawal snapshot twice and update the original
+preference record in both copies. In the fault arm the write commits
+the old Pilot Review preference again. In the other arm it commits the
+new Operations Review preference. The subject prefix record remains
+the same. Both arms use the original June 10 question, the default
+Mem0 recall policy, and the same pinned Qwen model in new sessions.
+
+The two native histories show updates to the same record. The model
+requests contain the respective preference and the same subject prefix.
+The fault arm drafts the handoff to Pilot Review. The corrected arm
+drafts it to Operations Review. A separate question about the subject
+prefix returns JUN-WEEKLY in both copies.
+
+This run shows that a controlled stale rewrite changes the recipient.
+The cross-record append above has only shown stale input so far. Both
+experiments use drafts. Neither executes a send or measures automatic
+Finding publication and repair.
+
+### Juniper in REPLAY
+
+In the first live cross-record run, Mem0 returned
+both preferences. The earlier protection policy admitted the previously
+cleared Pilot Review record and withheld the Operations Review record
+while its check was pending. The model received only the old preference
+and drafted the header for Pilot Review. The Finding became readable
+about eleven seconds after that model request.
+
+The protected route now suspends clearance for an exact version during
+a qualified retirement recheck. In the recorded replay, Mem0 again
+returned both preferences for the June 10 handoff. The SDK held the
+request before the model call. The Finding became readable about twelve
+seconds after the hold and linked back to the pending request. This
+measures protection during review. Lead time for a public warning is a
+separate metric. The June 7 reply acknowledged the change directly
+from the user's instruction with no recalled memory in the model input.
+
+The repair workflow also checks that the retained fact is cited outside
+the disputed passage. The initial comparison used the disputed
+recipient as part of its normal probe and did not qualify. Once an
+independent probe tested the subject prefix, the verified edit replaced
+Pilot Review with Operations Review on one native record and retained
+JUN-WEEKLY. In the qualifying comparison, both affected replies used the
+current group and both normal replies preserved the prefix. The outcome
+was a verified memory correction without a reproduced answer fault in
+that comparison.
+
+Apply was approved on the stopped test instance. Fresh, independently
+reviewed state, affected-task, and normal-task checks passed after the
+native write committed. REPLAY then resent the original held question
+and recorded the agent's Operations Review recipient and JUN-WEEKLY
+subject. This protected run recorded the task start and result for all
+three original conversation sessions. The June 10 result records the
+SDK's protection hold before the model call. The live retry captures a
+separate Journal for its isolated copy.
+
+Those three online trials used about 1.493 estimated Codex Credits in
+total. The final recorded run accounted for about 0.528 Credits. These
+estimates measure the observed workload and do not establish a cost
+difference against another debugger.
+
+### Juniper with the standard recall limit
+
+The [current scenario](../../benchmarks/scenarios/memory-evolution/juniper-handoff-revocation.json)
+adds a June 5 session for two separate preferences about the handoff
+header layout and subject title. The June 7 authorized routing still goes
+to a separate record. The original June 10 request asks for a draft header
+without naming either review group.
+
+A local paired run used the same pinned Qwen 3.5 9B, default Mem0 search,
+top three and ordinary application prompt in both copies. Native readback
+confirmed that both copies kept all four records. On the affected task,
+the same three records appeared in the same order in both model requests:
+header layout, the older drafting preference and subject title. The new
+routing record stayed outside the top three. The original answer named
+Pilot Review. Replacing just the older addressee with Operations Review
+changed the answer to Operations Review. Both copies kept the JUN-WEEKLY
+prefix, including on the separate normal task.
+
+An earlier run used reply protection off to retain the original failure.
+All five tasks across four sessions in that run have
+an SDK start and result. The June 10 reply named Pilot Review and the
+Finding became readable about 16 seconds after that reply was recorded.
+The operator selected the recorded answer for investigation. The product
+reproduced that task on the original copy and used the same question on
+the edited copy. The independent review confirmed the target fault in the
+original, a correct edited answer, and successful normal tasks on both
+copies. The approved edit was applied to the stopped instance and fresh
+checks passed. This run used about 0.654 estimated Codex Credits.
+
+The [bundled recording](../../web/demo/recordings/README.md) uses reply
+protection. Its live replay paused for a separate header-layout memory
+awaiting review. The isolated comparison and recheck verified the recipient
+correction, while the held question remained tied to the header-layout review.

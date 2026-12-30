@@ -86,7 +86,7 @@ impl InvestigationTools {
 
     /// Resolve one exact evidence relationship within the prepared investigation.
     #[tool(
-        description = "Read one verified evidence field for a named gap. Repeats return citations.",
+        description = "Read one verified evidence field for a named gap. For a failed repair's companion, pass a listed repair_slot. Repeats return citations.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -118,7 +118,7 @@ impl InvestigationTools {
 
     /// Record a proposed change and its paired validation tasks.
     #[tool(
-        description = "Propose an affected task and a normal task. For multiple concerns, submit literal edits keyed to the reviewed concern numbers. Cite the complete source and memory.",
+        description = "Propose an affected task that distinguishes the flagged memory from its source. Make the normal task ask for one fact with a short answer. Its subject and the retained fact must appear in both texts. Cite the complete source and memory. For multiple concerns, key each literal edit to the concerns it addresses.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

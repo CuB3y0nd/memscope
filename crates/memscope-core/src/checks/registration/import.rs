@@ -90,7 +90,7 @@ async fn commit(
             None
         }
         ReferencePlacement::Subject { subject: event, .. } => {
-            Some(subject(&mut tx, &approved, event, through).await?)
+            Some(subject(&mut tx, &approved, event, through, None).await?)
         }
     };
     type Replay = (Vec<u8>, String, Option<Json<CheckInputRef>>);
@@ -230,6 +230,7 @@ async fn commit(
                     check: request.check,
                     subject,
                     through,
+                    basis_position: None,
                     input: input.clone(),
                 },
                 &approved,

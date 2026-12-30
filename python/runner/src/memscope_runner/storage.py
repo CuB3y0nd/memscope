@@ -90,21 +90,68 @@ class SealedBaseline:
         scratch = scratch.resolve(strict=True)
         if scratch.is_relative_to(self.directory.resolve(strict=True)):
             raise ValueError("Attempt storage must be outside the baseline")
-        with TemporaryDirectory(prefix="attempt-", dir=scratch) as temporary:
-            destination = Path(temporary) / "state"
-            destination.mkdir(mode=0o700)
-            actual = _clone_mode(source / inventory.sample, destination, mode)
-            _copy_tree(source, destination, actual, timeout)
-            copied = _inventory(destination, byte_limit)
-            if _digest(copied.payload) != self.manifest_sha256:
-                raise ValueError(
-                    "Cloned state differs from the frozen baseline"
-                )
-            _make_writable(destination)
+        with _writable_attempt(
+            source, scratch, inventory, byte_limit, mode, timeout
+        ) as attempt:
             try:
-                yield AttemptStorage(destination, actual)
+                yield attempt
             finally:
                 self.verify(byte_limit=byte_limit)
+
+
+@contextmanager
+def stage_cold_state(
+    source: Path,
+    scratch: Path,
+    *,
+    expected_manifest_sha256: str,
+    byte_limit: int,
+) -> Iterator[tuple[AttemptStorage, bytes]]:
+    """Copy a registered stopped state while the owner holds exclusive access.
+
+    Return the verified writable tree and its starting manifest. The owner
+    may subsequently swap the staged path and active path. Recheck the
+    original before exposing the staging copy and again before promotion.
+    """
+    inventory = _inventory(source, byte_limit)
+    if _digest(inventory.payload) != expected_manifest_sha256:
+        raise ValueError(
+            "The stopped native generation differs from its registration"
+        )
+    _require_directory(scratch)
+    source = source.resolve(strict=True)
+    scratch = scratch.resolve(strict=True)
+    if scratch.is_relative_to(source):
+        raise ValueError("Attempt storage must be outside the stopped state")
+    with _writable_attempt(
+        source, scratch, inventory, byte_limit, "auto", 300
+    ) as attempt:
+        if _inventory(source, byte_limit).payload != inventory.payload:
+            raise ValueError(
+                "The stopped native generation changed during copying"
+            )
+        yield attempt, inventory.payload
+
+
+@contextmanager
+def _writable_attempt(
+    source: Path,
+    scratch: Path,
+    inventory: "_Inventory",
+    byte_limit: int,
+    mode: CloneMode,
+    timeout: float,
+) -> Iterator[AttemptStorage]:
+    """Create one writable copy and verify that it matches the source cut."""
+    with TemporaryDirectory(prefix="attempt-", dir=scratch) as temporary:
+        destination = Path(temporary) / "state"
+        destination.mkdir(mode=0o700)
+        actual = _clone_mode(source / inventory.sample, destination, mode)
+        _copy_tree(source, destination, actual, timeout)
+        if _inventory(destination, byte_limit).payload != inventory.payload:
+            raise ValueError("Cloned state differs from the frozen baseline")
+        _make_writable(destination)
+        yield AttemptStorage(destination, actual)
 
 
 def cold_manifest(directory: Path, *, byte_limit: int) -> bytes:

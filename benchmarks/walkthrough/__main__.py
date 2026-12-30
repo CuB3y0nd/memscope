@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from benchmark_agent.profile import ANSWER_TIMEOUT_SECONDS
 from benchmark_agent.protocol import AnswerLimitExceeded
-from memscope_runner.fields import record, text
+from memscope_runner.fields import items, record, text
 from memscope_runner.worker import WORKER, dispatch, read, save_private
 from memscope_runner.workflow import Row, Stopped, failure_cause
 from memscope_runner.workflow.coordinator import monitor
@@ -171,11 +171,23 @@ def _launch(
             reference = (text(finding["id"]), text(finding["revision"]))
             desk.publish_verified_repair(reference, repair)
 
-    Verification(deployment, owner, root).run(
+    Verification(deployment, owner, root, release_affected_inputs=True).run(
         candidates,
         on_verified=publish,
         between_decisions=lambda: _retry(desk, deployment, wait=False),
     )
+    findings = owner.api("findings")
+    save_private(root / "findings.json", findings)
+    details = {}
+    transitions = {}
+    for finding in map(record, items(findings["findings"])):
+        identity, revision = text(finding["id"]), text(finding["revision"])
+        detail = owner.api(f"findings/{identity}/{revision}")
+        details[identity] = detail["repair_attempts"]
+        if transition := detail.get("transition"):
+            transitions[f"{identity}/{revision}"] = transition
+    save_private(root / "finding-attempts.json", details)
+    save_private(root / "finding-transitions.json", transitions)
     desk.finish_review()
 
 

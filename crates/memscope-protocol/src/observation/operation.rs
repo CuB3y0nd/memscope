@@ -2,6 +2,20 @@
 
 use serde::{Deserialize, Serialize};
 
+/// An original task input identified by an application-owned native message name.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecentMessageSource {
+    /// UTF-8 offset of the user message body in the recent messages.
+    pub start: usize,
+    /// Registered execution source of the original task.
+    pub source_id: String,
+    /// Exact original task-start event.
+    pub event_id: String,
+    /// JSON Pointer to the original message in the captured input.
+    pub input_at: String,
+}
+
 /// Operation kinds supported by the local Journal.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -67,6 +81,9 @@ pub struct ExtractionInputs {
     pub recent_messages: CapturedText,
     /// Previously stored memories included by the backend in the request.
     pub existing_memories: CapturedText,
+    /// Original task references carried by specific native history rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_message_sources: Vec<RecentMessageSource>,
     /// Complete submitted model request when the adapter can capture it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<CapturedText>,

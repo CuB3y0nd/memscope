@@ -5,7 +5,7 @@ import json
 from memscope_runner.fields import integer, items, record, text
 from memscope_runner.workflow import Row
 
-PREFIX = "MemScope repair criteria\n"
+ANSWER_PREFIX = "MemScope repair answer\n"
 
 
 def covered(proposal: Row) -> list[int]:
@@ -24,19 +24,36 @@ def freeze(
     decision: Row,
     keys: list[int],
     source: str,
+    memory: str,
     *,
     anchors: dict[int, str] | None = None,
 ) -> bool:
-    """Require independent, source-backed state and answer criteria for each edit."""
-    criteria = list(map(record, items(review.get("concern_expectations", []))))
-    if sorted(integer(entry["concern"]) for entry in criteria) != keys:
+    """Freeze overall correctness and exact fault criteria before observing answers."""
+    criteria = (
+        list(map(record, items(review.get("concern_expectations", []))))
+        if keys
+        else [
+            {
+                **record(review["affected_evidence"]),
+                "concern": 0,
+                "answer": review["affected_expectation"],
+            }
+        ]
+    )
+    if sorted(integer(entry["concern"]) for entry in criteria) != (keys or [0]):
         return False
-    for field in ("source_quote", "state", "answer"):
+    fields: tuple[str, ...] = (
+        "source_quote",
+        "memory_quote",
+        "answer",
+        "fault",
+    )
+    for field in fields:
         values = {
             " ".join(text(entry[field]).casefold().split())
             for entry in criteria
         }
-        if len(values) != len(keys):
+        if len(values) != len(criteria):
             return False
     for entry in criteria:
         quote = text(entry["source_quote"])
@@ -45,63 +62,33 @@ def freeze(
             any(
                 not text(entry[field]).strip()
                 or len(text(entry[field]).encode()) > 512
-                for field in ("source_quote", "state", "answer")
+                for field in fields
             )
             or quote not in source
+            or text(entry["memory_quote"]) not in memory
             or (
                 anchors is not None
                 and (not anchor or quote not in anchor and anchor not in quote)
             )
         ):
             return False
-    for field, kind in (
-        ("state_reference", "state"),
-        ("affected_expectation", "answer"),
-    ):
-        decision[field] = PREFIX + json.dumps(
-            {
-                "overall": review[field],
-                "source": source,
-                "parts": [
-                    {
-                        "concern": entry["concern"],
-                        "quote": entry["source_quote"],
-                        "requirement": entry[kind],
-                    }
-                    for entry in sorted(
-                        criteria, key=lambda entry: integer(entry["concern"])
-                    )
-                ],
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-    return True
-
-
-def predicates(request: Row) -> list[Row]:
-    """Evaluate each frozen obligation against the same actual observation."""
-    evidence = request["evidence"]
-    if (
-        not isinstance(evidence, list)
-        or not evidence
-        or not isinstance(evidence[-1], str)
-        or not evidence[-1].startswith(PREFIX)
-    ):
-        return [request]
-    criteria = record(json.loads(evidence[-1][len(PREFIX) :]))
-    requirements = [text(criteria["overall"])]
-    for part in map(record, items(criteria["parts"])):
-        requirements.append(
-            f"{text(part['requirement'])}\nSource passage: {text(part['quote'])}"
-        )
-    return [
+    ordered = sorted(criteria, key=lambda entry: integer(entry["concern"]))
+    decision["affected_expectation"] = ANSWER_PREFIX + json.dumps(
         {
-            **request,
-            "evidence": [
-                *evidence[:-1],
-                f"Required: {requirement}\n\nVerified source:\n{criteria['source']}",
+            "overall": review["affected_expectation"],
+            "source": source,
+            "parts": [
+                {
+                    "concern": entry["concern"],
+                    "quote": entry["source_quote"],
+                    "memory_quote": entry["memory_quote"],
+                    "requirement": entry["answer"],
+                    "fault": entry["fault"],
+                }
+                for entry in ordered
             ],
-        }
-        for requirement in requirements
-    ]
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return True

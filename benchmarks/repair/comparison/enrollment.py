@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 
-from memscope_runner.fields import record, text
-from memscope_runner.worker import save_private
+from memscope_runner.fields import items, record, text
+from memscope_runner.worker import read, save_private
 from memscope_runner.workflow.planning import Plan
 
 from benchmarks.inputs import read_conversation
@@ -19,11 +19,14 @@ from benchmarks.repair.comparison.execution import (
 )
 from benchmarks.repair.comparison.plan import checkpoint
 from benchmarks.repair.review import persist_review
-from benchmarks.repair.workload import VerificationSlot
+from benchmarks.repair.workload import REPAIR_RECORD_PREFIX, VerificationSlot
 from benchmarks.runner.journal import AttemptJournal
 from benchmarks.runner.mem0.qdrant import COLLECTION
 from benchmarks.runner.restored.launch import task_frame
-from benchmarks.runner.restored.verification import CapturedRun
+from benchmarks.runner.restored.verification import (
+    CapturedRun,
+    IncompleteCapture,
+)
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,7 @@ class Enrollment:
     slots: dict[str, VerificationSlot]
     frames: tuple[dict[str, object], dict[str, object]]
     original: dict[str, object] | None
+    native_ids: tuple[str, ...]
 
     @classmethod
     def prepare(
@@ -85,6 +89,36 @@ class Enrollment:
         artifact = checkpoint(
             workload, arm.name if target is None else "control"
         )
+        frozen = read(Path(text(workload["comparison_file"])))
+        native_ids = tuple(
+            text(edit["native_id"])
+            for edit in map(record, items(frozen["replacements"]))
+        )
+        related_state = tuple(
+            map(record, items(approved.review.get("related_state", [])))
+        )
+        primary = approved.proposal.get("replacement") is not None
+        if native_ids[int(primary) :] != tuple(
+            text(entry["native_id"]) for entry in related_state
+        ):
+            raise ValueError(
+                "The native edits differ from the independently reviewed set"
+            )
+        state_references: list[str] = []
+        if primary:
+            state_references.extend(
+                (
+                    text(approved.review["state_reference"]),
+                    REPAIR_RECORD_PREFIX + native_ids[0],
+                )
+            )
+        for entry in related_state:
+            state_references.extend(
+                (
+                    text(entry["criteria"]),
+                    REPAIR_RECORD_PREFIX + text(entry["native_id"]),
+                )
+            )
         binding = artifact.verified_manifest()["workload"]
         questions = (
             text(approved.proposal["affected_task"]),
@@ -126,7 +160,7 @@ class Enrollment:
                     binary,
                     "effective_state",
                     arm.journal.capture["backend"]["id"],
-                    [text(approved.review["state_reference"])],
+                    state_references,
                     provenance,
                 )
             }
@@ -159,6 +193,7 @@ class Enrollment:
             slots,
             (affected, normal),
             original,
+            native_ids,
         )
 
     def execute(
@@ -190,9 +225,19 @@ class Enrollment:
                 self.original,
                 target,
             )
+            stored = [
+                inventory[native_id]
+                for native_id in self.native_ids
+                if native_id in inventory
+            ]
+            if len(stored) != len(self.native_ids):
+                raise IncompleteCapture(
+                    "The exact memory is missing from the task-entry inventory"
+                )
             jobs = {}
             for slot, approved in self.slots.items():
-                run = runs[1] if slot == "regression" else runs[0]
+                task_index = 1 if slot == "regression" else 0
+                run = runs[task_index]
                 observed = (
                     subject
                     if slot == "state"
@@ -204,7 +249,7 @@ class Enrollment:
                 registration, pending = approved.pending(
                     binary,
                     observed,
-                    inventory if slot == "state" else run.answer,
+                    stored if slot == "state" else run.answer,
                 )
                 save_private(
                     arm.directory / f"{slot}-check.json",
@@ -213,6 +258,10 @@ class Enrollment:
                         "image": image,
                         "request_id": run.request_id,
                         "run_id": run.run_id,
+                        "question": None
+                        if slot == "state"
+                        else self.frames[task_index]["question"],
+                        "task_date": None if slot == "state" else run.task_date,
                         "registration": registration,
                         "pending": pending,
                     },

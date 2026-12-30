@@ -82,6 +82,8 @@ impl QualifiedCheck<'_> {
                             body,
                         );
                         ("Updated memory", 1)
+                    } else if change.retirement {
+                        ("Stored memory", 0)
                     } else {
                         ("Initial memory", 0)
                     };
@@ -100,6 +102,23 @@ impl QualifiedCheck<'_> {
                             event_id: event_id.clone(),
                         };
                         append(&event, "Snapshot member", slot, text);
+                    }
+                }
+            }
+            Evidence::RepairRecords(records) => {
+                if let ObservationEvent::StateObserved {
+                    members: Some(members),
+                    ..
+                } = &self.scope.observation.payload
+                {
+                    for record in records {
+                        if let Some(event_id) = members.get(record.slot) {
+                            let event = EventRef {
+                                source_id: subject.source_id.clone(),
+                                event_id: event_id.clone(),
+                            };
+                            append(&event, "Stored memory", record.slot, &record.text);
+                        }
                     }
                 }
             }

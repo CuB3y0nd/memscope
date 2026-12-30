@@ -48,8 +48,17 @@ function showChoices(sources) {
     radio.checked = index === 0;
     const title = document.createElement("strong");
     title.textContent = source.title;
+    const heading = document.createElement("span");
+    heading.className = "case-title";
+    heading.append(title);
+    if (source.repair_negative) {
+      const tag = document.createElement("span");
+      tag.className = "case-tag";
+      tag.textContent = byId("repair-negative").textContent;
+      heading.append(tag);
+    }
     const words = document.createElement("span");
-    words.append(title, source.description);
+    words.append(heading, source.description);
     label.append(radio, words);
     container.append(label);
   }
@@ -108,14 +117,18 @@ function renderHeld(item, turn, workbench) {
     failed: "Retry failed",
   }[state];
   announcement.append(title);
-  const reason = document.createElement("p");
-  reason.textContent = {
-    memory_review_pending: "This reply would use a memory flagged for review.",
-    memory_review_waiting: "The memory needed for this reply hasn’t passed review yet.",
-    memory_review_interrupted: "Background review stopped. The memory needed for this reply was still unverified when it paused.",
-    memory_review_unavailable: "We couldn’t verify the information needed to answer.",
-  }[turn.reason];
-  announcement.append(reason);
+  if (paused) {
+    const reason = document.createElement("p");
+    reason.textContent = {
+      memory_review_pending: "This reply would use a memory already flagged by a check.",
+      memory_review_waiting: turn.findings.length
+        ? "The memory still needed review when the reply paused. A check has since flagged it."
+        : "A memory required for this reply needs review before it can be used.",
+      memory_review_interrupted: "Background review stopped. The memory needed for this reply was still unverified when it paused.",
+      memory_review_unavailable: "We couldn’t verify the information needed to answer.",
+    }[turn.reason];
+    announcement.append(reason);
+  }
   note.append(announcement);
   const links = document.createElement("div");
   links.className = "reply-links";
@@ -185,6 +198,7 @@ function show(data) {
   }
   byId("workbench").href = data.workbench;
   byId("mode").textContent = data.title;
+  byId("repair-negative").hidden = !data.repair_negative;
   const status = byId("replay-status");
   status.dataset.state = data.state;
   status.textContent = {

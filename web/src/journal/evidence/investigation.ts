@@ -23,6 +23,8 @@ export const linkedEvidenceKind = z.enum([
   "task_input",
   "task_model_request",
   "task_answer",
+  "repair_companion_memory",
+  "repair_companion_source",
 ]);
 
 /** Journal field reached during an Analyst investigation. */

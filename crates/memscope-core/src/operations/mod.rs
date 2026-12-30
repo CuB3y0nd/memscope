@@ -6,7 +6,9 @@
 
 mod receipts;
 
-pub use receipts::{Dispatch, UsageReceipt, record_usage, reserve_turn, take_turn};
+pub use receipts::{
+    Dispatch, UsageReceipt, record_usage, reserve_turn, take_turn, turn_has_proposal,
+};
 
 use memscope_protocol::check::CheckRef;
 use memscope_protocol::operations::{
@@ -34,6 +36,7 @@ impl Journal {
                 'check', jsonb_build_object('id', approval_id, 'revision', revision::text),
                 'subject', jsonb_build_object('source_id', source_id, 'event_id', event_id),
                 'through', through::text, 'check_id', CASE WHEN NOT pending THEN attempt_id END,
+                'job_id', CASE WHEN pending THEN job_id END,
                 'age_seconds', floor(extract(epoch FROM statement_timestamp() - created_at))::bigint::text)
              FROM public_check_work
              WHERE ($2::text IS NULL OR (approval_id = $2 AND revision::text = $3))

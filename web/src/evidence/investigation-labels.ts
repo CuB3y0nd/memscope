@@ -16,4 +16,6 @@ export const investigationEvidenceLabels: Record<LinkedEvidenceKind, string> = {
   task_input: "Reported question",
   task_model_request: "Submitted model request",
   task_answer: "Recorded task answer",
+  repair_companion_memory: "Companion memory",
+  repair_companion_source: "Companion source message",
 };

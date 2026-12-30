@@ -30,11 +30,18 @@ def test_late_journal_delivery_keeps_the_native_edit_evidence(
                 "reference_sha256": "approved",
                 "baseline": str(tmp_path),
                 "baseline_sha256": "a" * 64,
-                "replacement": {
-                    "native_id": "record",
-                    "previous": "Current",
-                    "content": "Former",
-                },
+                "replacements": [
+                    {
+                        "native_id": "record",
+                        "previous": "Current",
+                        "content": "Former",
+                    },
+                    {
+                        "native_id": "related",
+                        "previous": "Second",
+                        "content": "Corrected",
+                    },
+                ],
             }
         )
     )
@@ -49,6 +56,20 @@ def test_late_journal_delivery_keeps_the_native_edit_evidence(
             "source_id": "backend",
             "position": "2",
             "observation": {
+                "event_id": "observed-related",
+                "operation_id": "other-native-update",
+                "payload": {
+                    "kind": "mutation",
+                    "native_id": "related",
+                    "text": "Corrected",
+                    "change": "write",
+                },
+            },
+        },
+        {
+            "source_id": "backend",
+            "position": "3",
+            "observation": {
                 "event_id": "observed-edit",
                 "operation_id": "native-update",
                 "payload": {
@@ -60,11 +81,11 @@ def test_late_journal_delivery_keeps_the_native_edit_evidence(
             },
         },
     ]
-    assert (
-        approved.mutation_reference(events, "treatment", "backend")
-        == "observed-edit"
-    )
-    with pytest.raises(ValueError, match="Unexpected mutation coverage"):
-        approved.mutation_reference(events, "control", "backend")
-    with pytest.raises(ValueError, match="Unexpected mutation coverage"):
-        approved.mutation_reference(events[:1], "treatment", "backend")
+    assert approved.mutation_references(events, "treatment", "backend") == [
+        {"source_id": "backend", "event_id": "observed-edit"},
+        {"source_id": "backend", "event_id": "observed-related"},
+    ]
+    with pytest.raises(ValueError, match="differ from the approved set"):
+        approved.mutation_references(events, "control", "backend")
+    with pytest.raises(ValueError, match="complete edit set"):
+        approved.mutation_references(events[:2], "treatment", "backend")

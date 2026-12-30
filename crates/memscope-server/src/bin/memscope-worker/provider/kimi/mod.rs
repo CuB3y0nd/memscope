@@ -11,7 +11,7 @@ use memscope_protocol::operations::AccountModel;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Failure, Review, Turn, relay::ProviderRelay};
+use super::{ANALYST_INSTRUCTIONS, Failure, Review, Turn, relay::ProviderRelay};
 
 const MAX_OUTPUT_PART: usize = 2 * 1024 * 1024;
 const MAX_LOGIN: u64 = 64 * 1024;
@@ -19,7 +19,7 @@ const MAX_LOGIN: u64 = 64 * 1024;
 /// Start the reserved role with its exact provider and Journal grant.
 pub(super) async fn run(turn: Turn) -> Result<Value, Failure> {
     let prompt = turn.review.as_ref().map_or_else(
-        || "Investigate this finding. Start with investigation_context.".into(),
+        || format!("Start with investigation_context. {ANALYST_INSTRUCTIONS}"),
         review_prompt,
     );
     let profile = turn.profile;

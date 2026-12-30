@@ -3,3 +3,4 @@ test-results/
 playwright-report/
 pnpm-lock.yaml
 demo/recordings/*.json
+tests/fixtures/recorded-preview/*.json

@@ -116,6 +116,7 @@ export const pendingChecks = z.strictObject({
         through: journalPosition,
         age_seconds: z.string().regex(/^(0|[1-9][0-9]*)$/),
         check_id: opaqueReference.nullable(),
+        job_id: opaqueReference.nullable().optional(),
       }),
     )
     .max(50),
@@ -244,6 +245,7 @@ export const checkResult = z.strictObject({
   input: versionedRef.nullable(),
   outcome: z.enum(["satisfied", "violated", "inconclusive", "not_applicable"]),
   requirements: z.array(z.boolean().nullable()),
+  state_scope_invalid: z.literal(true).optional(),
   gaps: z.array(z.string()),
 });
 /** Immutable result for one approval, recording and knowledge boundary. */

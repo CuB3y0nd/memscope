@@ -3,16 +3,19 @@
 //! The peer only supplies local citation numbers. Recheck every disclosed
 //! document, including uncited ones, before displaying free text to an operator.
 
+use memscope_protocol::evidence::EventRef;
 use memscope_protocol::finding::FindingRef;
 use memscope_protocol::investigation::evidence::LinkedEvidenceKind as Kind;
 use memscope_protocol::investigation::evidence::{
     Origin, Publication, RepairFeedback, RevisionFeedback,
 };
 use memscope_protocol::investigation::proposal::{
-    AnalystProposal, ProposalReceipt, SubmitHypothesis,
+    AnalystProposal, MAX_REPAIR_RECORDS, ProposalReceipt, RelatedEdit, RelatedReplacement,
+    SubmitHypothesis,
 };
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
+use uuid::Uuid;
 
 use super::edits::compose;
 use super::passages::Seen;
@@ -49,20 +52,21 @@ impl Investigation {
     }
 
     /// Release only the failed slots and frozen questions to the repair revision.
-    pub(super) async fn repair_feedback(&self) -> Result<Option<RepairFeedback>, Error> {
+    pub(super) async fn repair_feedback(&self) -> Result<Option<(Uuid, RepairFeedback)>, Error> {
         if self.round != REPAIR_REVISION {
             return Ok(None);
         }
         let version = parse_revision(&self.finding.revision)?;
-        let (round, Json(mut feedback)) = sqlx::query_as::<_, (i16, Json<RepairFeedback>)>(
-            "SELECT round, repair_feedback FROM finding_experiment_attempts
+        let (experiment, round, Json(mut feedback)) =
+            sqlx::query_as::<_, (Uuid, i16, Json<RepairFeedback>)>(
+                "SELECT experiment_id, round, repair_feedback FROM finding_experiment_attempts
                  WHERE finding_revision=$1 AND revisable AND round < 3
                  ORDER BY execution DESC LIMIT 1",
-        )
-        .bind(version)
-        .fetch_optional(&self.journal.pool)
-        .await?
-        .ok_or(Error::NotFound)?;
+            )
+            .bind(version)
+            .fetch_optional(&self.journal.pool)
+            .await?
+            .ok_or(Error::NotFound)?;
         let prior = self
             .journal
             .proposal_at(&self.finding, Some(round))
@@ -74,8 +78,14 @@ impl Investigation {
         {
             return Err(Error::NotFound);
         }
+        if self
+            .repair_experiment
+            .is_some_and(|pinned| pinned != experiment)
+        {
+            return Err(Error::NotFound);
+        }
         feedback.covered_concerns = prior.covered_concerns();
-        Ok(Some(feedback))
+        Ok(Some((experiment, feedback)))
     }
 
     /// Persist one falsifiable explanation and server-issued citations. The
@@ -197,18 +207,25 @@ impl Investigation {
         {
             return Err(Error::InvalidEvidenceRequest);
         }
-        let repair_feedback = self.repair_feedback().await?;
+        let repair_feedback = self.repair_feedback().await?.map(|(_, feedback)| feedback);
         if let Some(previous) = &repair_feedback
             && (request.affected_task != previous.affected_task
                 || request.normal_task != previous.normal_task
-                || replacement.as_ref().is_some_and(|replacement| {
-                    replacement
-                        .split_whitespace()
-                        .eq(previous.replacement.split_whitespace())
-                }))
+                || (request.related_edits.is_empty()
+                    && replacement.as_ref().is_some_and(|replacement| {
+                        replacement
+                            .split_whitespace()
+                            .eq(previous.replacement.split_whitespace())
+                    })))
         {
             return Err(Error::InvalidEvidenceRequest);
         }
+        if request.related_edits.len() > MAX_REPAIR_RECORDS - usize::from(replacement.is_some()) {
+            return Err(Error::InvalidEvidenceRequest);
+        }
+        let related_edits = self
+            .resolve_related_edits(request.related_edits, &citations, repair_feedback.as_ref())
+            .await?;
         let proposal = AnalystProposal {
             through: self.cut.through,
             hypothesis: request.hypothesis,
@@ -217,6 +234,7 @@ impl Investigation {
             prediction: request.prediction,
             replacement,
             edits: request.edits,
+            related_edits,
             citations: citations
                 .into_iter()
                 .map(|item| item.location.clone())
@@ -264,6 +282,72 @@ impl Investigation {
             None => Err(Error::NotFound),
         }
     }
+
+    /// Admit only exact companion slots from the current failed repair and
+    /// only when another independently reviewed Finding confirms that write.
+    async fn resolve_related_edits(
+        &self,
+        mut requested: Vec<RelatedReplacement>,
+        citations: &[&Seen],
+        feedback: Option<&RepairFeedback>,
+    ) -> Result<Vec<RelatedEdit>, Error> {
+        if requested.is_empty() {
+            return Ok(Vec::new());
+        }
+        let experiment = self
+            .repair_experiment
+            .ok_or(Error::InvalidEvidenceRequest)?;
+        let feedback = feedback.ok_or(Error::InvalidEvidenceRequest)?;
+        requested.sort_unstable_by_key(|edit| edit.repair_slot);
+        if requested
+            .windows(2)
+            .any(|pair| pair[0].repair_slot == pair[1].repair_slot)
+        {
+            return Err(Error::InvalidEvidenceRequest);
+        }
+        let mut edits = Vec::with_capacity(requested.len());
+        for edit in requested {
+            let slot = feedback
+                .related_memories
+                .iter()
+                .find(|known| known.recall_position == edit.repair_slot)
+                .ok_or(Error::InvalidEvidenceRequest)?;
+            if !valid_input(&edit.replacement, 4096)
+                || edits
+                    .iter()
+                    .any(|known: &RelatedEdit| known.subject == slot.write)
+            {
+                return Err(Error::InvalidEvidenceRequest);
+            }
+            for field in [Kind::RepairCompanionMemory, Kind::RepairCompanionSource] {
+                let ranges = citations.iter().filter(|item| {
+                    matches!(&item.location.origin,
+                        Origin::RepairCompanion { field: kind, experiment: attempt, recall_position, event, .. }
+                            if *kind == field && *attempt == experiment && *recall_position == edit.repair_slot
+                            && (field != Kind::RepairCompanionMemory || event == &slot.write))
+                });
+                complete_citation(
+                    ranges.copied(),
+                    (field == Kind::RepairCompanionMemory).then_some(edit.replacement.as_str()),
+                )?;
+            }
+            let finding = self
+                .journal
+                .companion_finding(&slot.write, None)
+                .await?
+                .ok_or(Error::InvalidEvidenceRequest)?;
+            edits.push(RelatedEdit {
+                subject: slot.write.clone(),
+                finding,
+                replacement: edit.replacement,
+            });
+        }
+        edits.sort_unstable_by(|a, b| {
+            (&a.subject.source_id, &a.subject.event_id)
+                .cmp(&(&b.subject.source_id, &b.subject.event_id))
+        });
+        Ok(edits)
+    }
 }
 
 /// A suggestion scoped to a single write requires the complete recorded claim
@@ -277,31 +361,71 @@ fn validate_edit(text: &str, citations: &[&Seen], needs_previous: bool) -> Resul
         fields.push(Kind::PreviousMemory);
     }
     for kind in fields {
-        let mut ranges = citations.iter().filter(|item| {
+        let ranges = citations.iter().filter(|item| {
             matches!(
                 item.location.origin,
                 Origin::Recording { field, .. } if field == kind
             )
         });
-        let Some(first) = ranges.next() else {
-            return Err(Error::InvalidEvidenceRequest);
-        };
-        // The ledger issues disjoint ranges in a single immutable field.
-        let covered = std::iter::once(first)
-            .chain(ranges)
-            .map(|item| item.location.end - item.location.start)
-            .sum::<usize>();
-        if covered != first.length
-            || (kind == Kind::StoredMemory
-                && first.fingerprint == <[u8; 32]>::from(Sha256::digest(text.as_bytes())))
-        {
+        complete_citation(
+            ranges.copied(),
+            (kind == Kind::StoredMemory).then_some(text),
+        )?;
+    }
+    Ok(())
+}
+
+/// Require non-overlapping coverage of the complete immutable field.
+fn complete_citation<'a>(
+    mut ranges: impl Iterator<Item = &'a Seen>,
+    replacement: Option<&str>,
+) -> Result<(), Error> {
+    let first = ranges.next().ok_or(Error::InvalidEvidenceRequest)?;
+    let mut covered = first.location.end - first.location.start;
+    for item in ranges {
+        if item.location.origin != first.location.origin || item.fingerprint != first.fingerprint {
             return Err(Error::InvalidEvidenceRequest);
         }
+        covered += item.location.end - item.location.start;
+    }
+    if covered != first.length
+        || replacement.is_some_and(|text| {
+            first.fingerprint == <[u8; 32]>::from(Sha256::digest(text.as_bytes()))
+        })
+    {
+        return Err(Error::InvalidEvidenceRequest);
     }
     Ok(())
 }
 
 impl Journal {
+    /// Find or reauthorize the independent Finding of an exact companion write.
+    async fn companion_finding(
+        &self,
+        write: &EventRef,
+        expected: Option<&FindingRef>,
+    ) -> Result<Option<FindingRef>, Error> {
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT f.finding_id, f.revision::text
+             FROM journal_events e JOIN current_reviewed_memory_writes r
+               ON r.source_id=e.source_id AND r.version_id=e.observed_version_id
+             JOIN public_finding_revisions f ON f.revision=r.finding_revision
+             JOIN check_attempts a ON a.attempt_id=f.result->>'check_id'
+             WHERE e.source_id=$1 AND e.event_id=$2 AND f.current
+               AND a.proof->>'method'='independent_review'
+               AND f.result #>> '{subject,event_id}'=$2 AND f.result #>> '{subject,source_id}'=$1
+               AND ($3::text IS NULL OR (f.finding_id=$3 AND f.revision::text=$4))
+             ORDER BY f.revision DESC LIMIT 1",
+        )
+        .bind(&write.source_id)
+        .bind(&write.event_id)
+        .bind(expected.map(|finding| finding.id.as_str()))
+        .bind(expected.map(|finding| finding.revision.as_str()))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(id, revision)| FindingRef { id, revision }))
+    }
+
     /// Return the unverified suggestion only while the original public Finding
     /// and every disclosed input remain available under the current grant.
     ///
@@ -379,6 +503,15 @@ impl Journal {
         {
             return Ok(None);
         }
+        for edit in &proposal.related_edits {
+            if self
+                .companion_finding(&edit.subject, Some(&edit.finding))
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
+        }
         Ok(Some((round, proposal)))
     }
 
@@ -402,6 +535,21 @@ impl Journal {
             let document = match origin {
                 Origin::Recording { field, .. } => {
                     self.recorded_field(finding, scope, cut, *field).await?
+                }
+                Origin::RepairCompanion {
+                    field,
+                    experiment,
+                    recall_position,
+                    ..
+                } => {
+                    self.repair_companion(
+                        finding,
+                        scope,
+                        cut,
+                        *field,
+                        (*experiment, *recall_position),
+                    )
+                    .await?
                 }
                 Origin::Review => self.published_field(finding, &Publication::Review).await?,
                 Origin::Comparison { reference, part } => {

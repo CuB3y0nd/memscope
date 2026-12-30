@@ -13,6 +13,7 @@ def ingest(
     *,
     historical_dates: bool = True,
     recorded_native_day: date | None = None,
+    source_name: str | None = None,
 ) -> int:
     """Apply one original batch without regenerating its messages.
 
@@ -21,6 +22,7 @@ def ingest(
         request: Original role, time and content supplied to the app.
         historical_dates: Apply the pinned historical extraction date adapter.
         recorded_native_day: Observed native date for an isolated replay.
+        source_name: Optional task reference for a single original user message.
 
     Returns:
         The count reported by the actual native add response.
@@ -31,6 +33,12 @@ def ingest(
     turns = []
     for message in request.messages:
         turn = {"role": message.role, "content": message.content}
+        if (
+            source_name is not None
+            and len(request.messages) == 1
+            and message.role == "user"
+        ):
+            turn["name"] = source_name
         if message.original_time is not None:
             turn["original_time"] = message.original_time
         if message.speaker is not None:

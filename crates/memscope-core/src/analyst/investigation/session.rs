@@ -55,7 +55,10 @@ impl Investigation {
             None => None,
         };
         let revision_feedback = self.revision_feedback().await?;
-        let repair_feedback = self.repair_feedback().await?;
+        let repair_feedback = self
+            .repair_feedback()
+            .await?
+            .map(|(_, feedback)| feedback.for_peer());
         let (available, _) = self.journal.published_results(&self.finding).await?;
         self.comparisons
             .retain(|entry| available.iter().any(|item| item.revision == entry.revision));
@@ -83,10 +86,28 @@ impl Investigation {
     /// Rejects unstarted, expired or exhausted scopes and invalid questions.
     pub async fn read(&mut self, request: ReadLinkedEvidence) -> Result<ReadReceipt, Error> {
         let scope = self.followup(&request.question).await?;
-        let document = self
-            .journal
-            .recorded_field(&self.finding, &scope, self.cut, request.kind)
-            .await?;
+        let document = match (request.kind.is_repair_companion(), request.repair_slot) {
+            (true, Some(slot)) => match self.repair_experiment {
+                Some(experiment) => {
+                    self.journal
+                        .repair_companion(
+                            &self.finding,
+                            &scope,
+                            self.cut,
+                            request.kind,
+                            (experiment, slot),
+                        )
+                        .await?
+                }
+                None => None,
+            },
+            (false, None) => {
+                self.journal
+                    .recorded_field(&self.finding, &scope, self.cut, request.kind)
+                    .await?
+            }
+            _ => return Err(Error::InvalidEvidenceRequest),
+        };
         Ok(ReadReceipt {
             reads_left: self.remaining_reads,
             passage: self

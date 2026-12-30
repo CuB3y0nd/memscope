@@ -137,6 +137,8 @@ pub struct ReviewItem {
     pub age_seconds: String,
     /// Opens the historical gap for an inconclusive decision.
     pub check_id: Option<String>,
+    /// Exact pending job selected by the queue. Its evidence still requires the reviewer grant.
+    pub job_id: Option<String>,
 }
 
 /// Open work ordered by pending decisions first, then evidence gaps.

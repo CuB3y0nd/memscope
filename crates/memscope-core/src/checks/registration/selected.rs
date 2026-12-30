@@ -109,6 +109,33 @@ async fn prepare(
         .execute(&mut *tx)
         .await?;
     let approved = binding(&mut tx, actor, &request.check, false).await?;
+    if let Some(job_id) = &request.job_id {
+        let (registration, preview, current) =
+            crate::checks::review::preview_job(&mut tx, &request, &approved, job_id).await?;
+        let (preview, review) = if allow_write_review
+            && approved.superseded_through.is_none()
+            && registration.status == memscope_protocol::check::CheckStatus::Pending
+            && approved.profile.preset == memscope_protocol::check::CheckPreset::SourceFidelity
+        {
+            crate::checks::review::workbench::prepare(&mut tx, actor, job_id).await?
+        } else {
+            (preview, None)
+        };
+        tx.commit().await?;
+        return Ok(CheckPreparation {
+            check: summary(&approved, request.check),
+            subject: request.subject,
+            current,
+            reusable: Vec::new(),
+            can_run: false,
+            attestation_allowed: false,
+            empty_reference_allowed: false,
+            gaps: preview.gaps.clone(),
+            preview,
+            registration: Some(registration),
+            review,
+        });
+    }
     let through = committed(&mut tx).await?;
     let registration = super::latest(&mut tx, &request.check, &request.subject).await?;
     let can_run = approved.superseded_through.is_none();
@@ -121,11 +148,12 @@ async fn prepare(
                 && can_run
                 && approved.profile.preset == memscope_protocol::check::CheckPreset::SourceFidelity
         });
-    let observation = subject(&mut tx, &approved, &request.subject, through).await?;
+    let observation = subject(&mut tx, &approved, &request.subject, through, None).await?;
     let current = reference::current(&mut tx, &request.check, &request.subject).await?;
     let evidence = SubjectEvidence {
         subject: &request.subject,
         through,
+        basis_position: None,
         observation: &observation,
         input: current.as_ref().map(|value| &value.input),
         data: current.as_ref().map(|value| &value.reference),
@@ -179,7 +207,7 @@ async fn run(
     submission::lock_submission(&mut tx, actor, request.request_id).await?;
     let through = committed(&mut tx).await?;
     let approved = binding(&mut tx, actor, &request.check, true).await?;
-    let observation = subject(&mut tx, &approved, &request.subject, through).await?;
+    let observation = subject(&mut tx, &approved, &request.subject, through, None).await?;
     if let Some(existing) =
         super::submission(&mut tx, actor, request.request_id, &fingerprint).await?
     {
@@ -245,6 +273,7 @@ async fn run(
         check: request.check,
         subject: request.subject,
         through,
+        basis_position: None,
         input,
     };
     let registration = super::register(

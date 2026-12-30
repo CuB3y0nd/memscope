@@ -119,6 +119,7 @@ def _verify_captured_transition(
     receipts = [
         record(record(event["payload"])["native_write"]) for event in events
     ]
+    assert all(receipt["user_scope"] == _SCOPE for receipt in receipts)
     for index, body in ((1, first[1].memory), (2, scheduled[1].memory)):
         assert receipts[index]["previous"] == {
             "event_id": events[index - 1]["event_id"],

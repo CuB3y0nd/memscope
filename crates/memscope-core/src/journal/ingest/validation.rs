@@ -6,7 +6,7 @@ use memscope_protocol::observation::{
 };
 use memscope_protocol::observation::{OperationInputs, OperationName};
 
-use crate::evidence::business_time::valid_declaration;
+use crate::evidence::business_time::{valid_declaration, valid_pointer};
 use crate::evidence::{MAX_CAPTURED_CONTENT_BYTES, valid_event_id};
 use crate::journal::coverage;
 use crate::journal::sources::valid_source_id;
@@ -84,6 +84,17 @@ pub(super) fn valid(event: &Observation) -> bool {
                                 .into_iter()
                                 .all(valid_fragment)
                                 && inputs.request.as_ref().is_none_or(valid_fragment)
+                                && inputs.recent_message_sources.len() <= 10
+                                && inputs
+                                    .recent_message_sources
+                                    .windows(2)
+                                    .all(|pair| pair[0].start < pair[1].start)
+                                && inputs.recent_message_sources.iter().all(|origin| {
+                                    origin.start <= MAX_CAPTURED_CONTENT_BYTES
+                                        && valid_event_id(&origin.event_id)
+                                        && valid_source_id(&origin.source_id)
+                                        && valid_pointer(&origin.input_at)
+                                })
                         }
                         (
                             OperationName::Tool,

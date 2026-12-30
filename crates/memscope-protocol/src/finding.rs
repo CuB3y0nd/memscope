@@ -3,8 +3,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::check::CheckRef;
-use crate::evidence::{EventRef, JournalPosition};
+use crate::check::{CheckRef, CheckResult};
+use crate::evidence::{ContentField, EventRef, JournalPosition};
+use crate::observation::BusinessTime;
 
 /// Exact request to read a public Finding under the caller's current grant.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -107,13 +108,13 @@ pub enum InvestigationProgress {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InvestigationStop {
-    /// A completed investigation submitted no hypothesis.
+    /// The latest completed Analyst turn did not register a proposal.
     NoProposal,
     /// A task gives away the answer or presupposes the disputed event.
     LeadingQuestion,
     /// Both questions exercise the same fact.
     MissingControl,
-    /// A proposed task needs information outside the source.
+    /// A proposed task cannot verify the flagged discrepancy from the source.
     UnsupportedTask,
     /// A complete pair of experiment results is unavailable.
     Inconclusive,
@@ -127,6 +128,14 @@ pub enum InvestigationStop {
     ControlStateUndetermined,
     /// The edited copy's memory state could not be verified.
     TreatmentStateUndetermined,
+    /// The independent review cited evidence outside a scoped state obligation.
+    StateReviewOutOfScope,
+    /// The original copy's state review exceeded its approved evidence.
+    ControlStateReviewOutOfScope,
+    /// The edited copy's state review exceeded its approved evidence.
+    TreatmentStateReviewOutOfScope,
+    /// The sealed evidence exceeds the limit for independently reviewing a repair.
+    StateReviewEvidenceLimit,
     /// The original copy's affected answer could not be verified.
     ControlAffectedAnswerUndetermined,
     /// The edited copy's affected answer could not be verified.
@@ -137,7 +146,7 @@ pub enum InvestigationStop {
     TreatmentNormalAnswerUndetermined,
     /// The original memory state did not fail the independent check.
     StateNotReproduced,
-    /// The affected answer on the original already met the requirement.
+    /// The original answer did not reproduce every targeted fault.
     ImpactNotReproduced,
     /// A clean baseline was unavailable for the normal task.
     BaselineFailed,
@@ -172,6 +181,43 @@ impl InvestigationStop {
     }
 }
 
+/// What the reviewer could not establish for part of the edited memory.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StateGapKind {
+    /// Date, time or duration of the recorded fact.
+    Timing,
+    /// The people, records or situations the fact applies to.
+    Scope,
+    /// Who reported or authorized the fact.
+    Attribution,
+    /// A fact with no clear support in the recorded source.
+    SourceSupport,
+}
+
+/// Public explanation selected by the reviewer, grounded in the actual edit.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateGap {
+    /// Which qualification remains unverified.
+    pub kind: StateGapKind,
+    /// An exact excerpt of the recorded replacement, at most 180 UTF-8 bytes.
+    pub excerpt: String,
+}
+
+impl StateGap {
+    /// Require one exact, bounded occurrence in the recorded replacement.
+    #[must_use]
+    pub fn cites(&self, replacement: &str) -> bool {
+        !self.excerpt.trim().is_empty()
+            && self.excerpt.len() <= 180
+            && !self.excerpt.chars().any(char::is_control)
+            && replacement
+                .find(&self.excerpt)
+                .is_some_and(|start| Some(start) == replacement.rfind(&self.excerpt))
+    }
+}
+
 /// Exact attempt history, projected without private evaluation criteria.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -190,6 +236,9 @@ pub struct RepairAttempt {
     pub stops: Vec<InvestigationStop>,
     /// Explicitly released text from a comparable failed experiment.
     pub evidence: Option<crate::experiment::RecoveryEvidence>,
+    /// Released reason attached to an exact replacement in the edited copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_gap: Option<StateGap>,
 }
 
 /// Bounded inbox of Findings whose check and input still apply to their subjects.
@@ -210,6 +259,33 @@ pub struct FindingInboxEntry {
     pub finding: Finding,
     /// The approved reason, when its original evidence is available.
     pub summary: Option<String>,
+}
+
+/// Workbench list of current public check exceptions, newest decision first.
+#[derive(Debug, Serialize)]
+pub struct FindingPage {
+    /// Confirmed violations and checks for which evidence could not decide.
+    pub items: Vec<FindingListItem>,
+    /// Exact public check at the end of this page, if another page is available.
+    pub next: Option<String>,
+}
+
+/// A list entry preserves the distinction between a Finding and its check.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FindingListItem {
+    /// A confirmed violation with the same workflow as an exact Finding read.
+    Violation {
+        /// The existing Finding and its recorded progress.
+        entry: FindingInboxEntry,
+    },
+    /// A check without a decisive outcome or a Finding revision.
+    Inconclusive {
+        /// The exact public check result, including any recorded evidence gap.
+        check: CheckResult,
+        /// Short retained observation text, when available.
+        preview: Option<String>,
+    },
 }
 
 /// Immutable evidence and current applicability at the time of this read.
@@ -237,6 +313,9 @@ pub struct FindingEvidence {
     pub extraction: EventRef,
     /// Text from the user turn that contains the approved source selection.
     pub source: Option<FindingExcerpt>,
+    /// Verified business time of the quoted original task message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_time: Option<BusinessTime>,
     /// The stored memory with its approved selection, when available.
     pub memory: Option<FindingExcerpt>,
     /// Exact selection in a qualified recorded conversation, when available.
@@ -247,6 +326,8 @@ pub struct FindingEvidence {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConversationHighlight {
+    /// Captured extraction field containing the selected conversation.
+    pub field: ContentField,
     /// SHA-256 of the checked conversation's literal UTF-8 bytes.
     pub sha256: String,
     /// Length of those bytes, allowing a reader to reject a truncated capture.
@@ -291,7 +372,7 @@ pub struct FindingExplanation {
     pub reason: String,
     /// A unique excerpt of the offending committed write.
     pub write_excerpt: Option<String>,
-    /// Unique excerpts from distinct direct input slots, at most two.
+    /// Unique excerpts in the direct inputs, at most four for a state transition.
     pub source_excerpts: Vec<SourceExcerpt>,
     /// Additional discrepancies considered for the same write.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

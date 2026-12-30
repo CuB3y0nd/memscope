@@ -29,6 +29,22 @@ type CapturedText = TextFragment | MissingText
 type OperationStatus = Literal["returned", "failed", "cancelled"]
 
 
+class RecentMessageSource(TypedDict):
+    """An application reference on one observed native history row.
+
+    Attributes:
+        start: UTF-8 offset of the message body in the recent messages.
+        source_id: Execution source that captured the original input.
+        event_id: Original task start.
+        input_at: JSON Pointer to the original message body.
+    """
+
+    start: int
+    source_id: str
+    event_id: str
+    input_at: str
+
+
 class ExtractionInputs(TypedDict):
     """Input evidence from one native extraction boundary.
 
@@ -37,12 +53,14 @@ class ExtractionInputs(TypedDict):
         recent_messages: Earlier conversation included by the backend.
         existing_memories: Native memory included as extraction context.
         request: Actual submitted request when the adapter captures it.
+        recent_message_sources: References at exact recent-message offsets.
     """
 
     new_messages: CapturedText
     recent_messages: CapturedText
     existing_memories: CapturedText
     request: NotRequired[CapturedText]
+    recent_message_sources: NotRequired[list[RecentMessageSource]]
 
 
 def capture_text(value: str | None, *, truncated: bool = False) -> CapturedText:
@@ -139,8 +157,10 @@ class NativeWrite(NativeRevision):
 
     Supply the scope, lifecycle, and completed position together. Include
     previous only when the original read and writer boundary identify that
-    exact captured predecessor.
+    exact captured predecessor. A qualified single-record write can also
+    carry its opaque native user partition.
     """
 
     update: NotRequired[bool]
     previous: NotRequired[PreviousWrite]
+    user_scope: NotRequired[str]

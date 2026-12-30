@@ -1,19 +1,44 @@
 import { expect, test, vi } from "vitest";
+import hosting from "../../../benchmarks/scenarios/memory-integrity/aspen-unverified-hosting.json" with { type: "json" };
 import { journal } from "../../demo/journal.ts";
 import { createPlayback } from "../../demo/playback.ts";
-import { replayCases } from "../../demo/scenarios.ts";
+import { readRecording, replayCases } from "../../demo/scenarios.ts";
 import {
   checkPreparation,
   pendingChecks,
 } from "../../src/journal/evidence/check.ts";
 import { contentPart } from "../../src/journal/evidence/content.ts";
 import { journalEvent } from "../../src/journal/evidence/event.ts";
-import { findingInbox } from "../../src/journal/evidence/finding.ts";
+import {
+  findingDetail,
+  findingEvidence,
+  findingInbox,
+  findingPage,
+} from "../../src/journal/evidence/finding.ts";
 import {
   memoryHead,
   memoryUses,
   versionLineage,
 } from "../../src/journal/evidence/memory.ts";
+import { runEvidence } from "../../src/journal/evidence/run.ts";
+import aspenTaskReviewRecording from "../fixtures/recorded-preview/aspen-task-review.json" with { type: "json" };
+import aspenRecording from "../fixtures/recorded-preview/aspen.json" with { type: "json" };
+
+const aspenTaskReview = readRecording(
+  hosting,
+  "integrity",
+  aspenTaskReviewRecording,
+);
+const historicalAspen = readRecording(
+  { ...hosting, title: `${hosting.title} (historical control)` },
+  "integrity",
+  aspenRecording,
+);
+const recordings = [
+  ...Object.values(replayCases),
+  aspenTaskReview,
+  historicalAspen,
+];
 
 function receiptMs(received: string) {
   return Date.parse(received.replace(" ", "T") + "Z");
@@ -41,7 +66,7 @@ test("changing playback speed continues from the same recorded position", () => 
   }
 });
 
-test.each(Object.values(replayCases))(
+test.each(recordings)(
   "$title keeps the original reply and check intervals at 1×",
   (scenario) => {
     const run = createPlayback(scenario);
@@ -79,7 +104,7 @@ test.each(Object.values(replayCases))(
   },
 );
 
-test.each(Object.values(replayCases))(
+test.each(recordings)(
   "$title reopens recorded checks at their original evidence boundary",
   (scenario) => {
     const now = vi.spyOn(performance, "now").mockReturnValue(0);
@@ -88,7 +113,12 @@ test.each(Object.values(replayCases))(
       const queue = new URL("http://127.0.0.1/v1/checks/pending");
       const prepare = new URL("http://127.0.0.1/v1/checks/prepare");
       for (const recorded of scenario.checks) {
-        const selection = { check: recorded.check, subject: recorded.subject };
+        const job = scenario.check_jobs?.[recorded.check_id];
+        const selection = {
+          check: recorded.check,
+          subject: recorded.subject,
+          ...(job ? { job_id: job } : {}),
+        };
         now.mockReturnValue(run.due(recorded.check_id) - 1);
         expect(pendingChecks.parse(journal(queue, run)).items).toContainEqual(
           expect.objectContaining({ ...selection, check_id: null }),
@@ -161,6 +191,61 @@ test("Cedar lists each transcript task while retaining its administrative notice
   }
 });
 
+test("uses the recorded change notice even when it belongs to another run", () => {
+  const scenario = replayCases.cedar;
+  const finding = scenario.findings[0];
+  const write = scenario.events.find(
+    ({ observation }) =>
+      observation.event_id === finding?.entry.subject.event_id,
+  );
+  if (!finding || !write) throw new Error("Expected a recorded Finding");
+  const notice = scenario.events.find(
+    ({ observation }) =>
+      observation.payload.kind === "task_started" &&
+      observation.run_id !== write.observation.run_id,
+  );
+  if (!notice) throw new Error("Expected a separate recorded notice");
+  const transition = {
+    notice: {
+      source_id: notice.source_id,
+      event_id: notice.observation.event_id,
+    },
+    prior_version_id: null,
+  };
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback({
+      ...scenario,
+      findings: [{ ...finding, transition }],
+    });
+    const { entry } = finding;
+    const [location] = run.records;
+    if (!location) throw new Error("Expected a recorded Finding timeline");
+    now.mockReturnValue(Math.max(run.due(entry.check_id), location.at));
+    const url = new URL(
+      `http://127.0.0.1/v1/findings/${entry.id}/${entry.revision}`,
+    );
+    expect(findingDetail.parse(journal(url, run)).transition).toEqual(
+      transition,
+    );
+    const job = scenario.check_jobs?.[entry.check_id];
+    if (!job) throw new Error("Expected the recorded check job");
+    const response = checkPreparation.parse(
+      journal(new URL("/v1/checks/prepare", url), run, {
+        check: entry.check,
+        subject: entry.subject,
+        job_id: job,
+      }),
+    );
+    expect(response.preview.evidence).toMatchObject([
+      { event: entry.subject, role: "Stored memory" },
+      { event: transition.notice, role: "Change notice" },
+    ]);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 test("recorded model uses return bounded pages in reverse receipt order", () => {
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
   try {
@@ -168,16 +253,28 @@ test("recorded model uses return bounded pages in reverse receipt order", () => 
     now.mockReturnValue(
       Math.max(...run.scenario.turns.map(({ result }) => run.due(result))),
     );
-    const id = "97e26bde-2652-4be6-a49a-a59f15f0c21f";
-    const url = new URL(
-      `http://127.0.0.1/v1/memory-versions/${id}/uses?limit=3`,
+    const versions = new Set(
+      run.scenario.events.flatMap(({ recall_versions }) => recall_versions),
     );
+    const url = Array.from(versions)
+      .flatMap((id) =>
+        id
+          ? [new URL(`http://127.0.0.1/v1/memory-versions/${id}/uses?limit=1`)]
+          : [],
+      )
+      .find(
+        (candidate) =>
+          memoryUses.safeParse(journal(candidate, run)).data?.next_cursor,
+      );
+    if (!url)
+      throw new Error("Expected a memory used by multiple recorded requests");
     const first = memoryUses.parse(journal(url, run));
     if (!first.next_cursor) throw new Error("Expected an older page");
+    url.searchParams.set("limit", "100");
     url.searchParams.set("after", first.next_cursor);
     const last = memoryUses.parse(journal(url, run));
-    expect(first.uses).toHaveLength(3);
-    expect(last.uses).toHaveLength(3);
+    expect(first.uses).toHaveLength(1);
+    expect(last.uses.length).toBeGreaterThan(0);
     expect(last.through).toBe(first.through);
     expect(last.next_cursor).toBeNull();
     const reads = [...first.uses, ...last.uses].map(({ position }) =>
@@ -270,10 +367,12 @@ test("preview traces exact native successors without branching on the Finding fa
   }
 });
 
-test.each(Object.values(replayCases).filter(({ retry }) => retry !== null))(
+test.each(
+  Object.values(replayCases).filter(({ retries }) => retries.length > 0),
+)(
   "$title releases the archived recheck receipt and reply after Apply",
   (scenario) => {
-    const retry = scenario.retry;
+    const retry = scenario.retries[0];
     if (!retry) throw new Error("Expected a recorded retry");
     const run = createPlayback(scenario);
     const original = scenario.turns.find(({ hold }) => hold?.id === retry.id);
@@ -328,6 +427,469 @@ test.each(Object.values(replayCases).filter(({ retry }) => retry !== null))(
   },
 );
 
+test("Aspen passes the cited summary and keeps the tentative-fact Finding", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(historicalAspen);
+    const [location] = run.records;
+    const citedWrite = run.scenario.events.find(
+      ({ observation }) =>
+        observation.payload.kind === "mutation" &&
+        observation.payload.change === "write" &&
+        observation.payload.text?.includes(
+          "as noted in the team's existing documentation",
+        ),
+    );
+    if (!location || !citedWrite) throw new Error("Expected both Aspen writes");
+    expect(run.records).toHaveLength(1);
+    expect(
+      run.scenario.checks.find(
+        ({ subject }) => subject.event_id === citedWrite.observation.event_id,
+      )?.outcome,
+    ).toBe("satisfied");
+    expect(run.progress(location, location.admittedAt)).toEqual({
+      stage: "comparing",
+    });
+    now.mockReturnValue(location.readyAt);
+    expect(run.status(run.elapsed()).review_finished).toBe(true);
+    expect(run.progress(location, run.elapsed())).toEqual({
+      stage: "stopped",
+      reasons: ["answer_not_fixed"],
+    });
+    const path = `/v1/findings/${location.entry.id}/${location.entry.revision}`;
+    const detail = findingDetail.parse(
+      journal(new URL(path, "http://127.0.0.1"), run),
+    );
+    expect(detail.repair_attempts.map(({ execution }) => execution)).toEqual([
+      1, 2,
+    ]);
+    for (const attempt of detail.repair_attempts) {
+      const evidence = attempt.evidence;
+      const edited = evidence?.answer_trace?.corrected;
+      if (!evidence || !edited?.review)
+        throw new Error("Expected a recorded edited-answer annotation");
+      expect(evidence.affected.corrected).toContain(edited.review.excerpt);
+      expect(edited.submitted.filter(({ edited }) => edited)).toHaveLength(1);
+    }
+    expect(
+      journal(new URL(`http://127.0.0.1${path}/experiments`), run),
+    ).toEqual({
+      experiments: [],
+      truncated: false,
+    });
+    expect(
+      run
+        .status(run.elapsed())
+        .turns.some(
+          (turn) => turn.role === "held" && turn.retry === "available",
+        ),
+    ).toBe(false);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("Aspen shows its Finding before the audit and preserves the pause link at 2.5×", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(historicalAspen);
+    run.setRate(2.5);
+    const [finding] = run.records;
+    const audit = run.scenario.events.find(
+      ({ observation }) =>
+        observation.session_id === "audit-check" &&
+        observation.payload.kind === "task_started",
+    );
+    const paused = run.scenario.turns.find(({ hold }) => hold);
+    if (!finding || !audit || !paused?.hold)
+      throw new Error("Expected an Aspen audit and pause");
+    expect(finding.at).toBeLessThan(run.due(audit.position));
+    const inbox = new URL("/v1/findings", "http://127.0.0.1");
+    now.mockReturnValue((finding.at - 1) / 2.5);
+    expect(findingInbox.parse(journal(inbox, run)).findings).toHaveLength(0);
+    now.mockReturnValue((finding.at + 1) / 2.5);
+    expect(findingInbox.parse(journal(inbox, run)).findings[0]?.id).toBe(
+      finding.entry.id,
+    );
+    expect(run.status(run.elapsed()).turns).not.toContainEqual({
+      role: "user",
+      text: paused.prompt,
+    });
+    now.mockReturnValue((run.due(paused.result) + 1) / 2.5);
+    expect(run.status(run.elapsed()).turns.at(-1)).toMatchObject({
+      role: "held",
+      reason: paused.hold.reason,
+      findings: [expect.stringContaining(finding.entry.id)],
+    });
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("Cypress preserves the source citation and holds retry after a disputed recheck", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.cypress);
+    const [finding] = run.records;
+    const paused = run.scenario.turns.find(({ hold }) => hold);
+    if (!finding?.comparison || !finding.repairTiming || !paused?.hold)
+      throw new Error("Expected the recorded Cypress comparison and pause");
+    expect(run.status(run.due(paused.result)).turns.at(-1)).toMatchObject({
+      role: "held",
+      reason: "memory_review_waiting",
+      findings: [],
+    });
+    expect(run.status(finding.at).turns.at(-1)).toMatchObject({
+      role: "held",
+      reason: "memory_review_waiting",
+      findings: [expect.stringContaining(finding.entry.id)],
+    });
+    const ready = Math.max(finding.readyAt, run.due(paused.result));
+    const path = new URL(
+      `/v1/findings/${finding.entry.id}/${finding.entry.revision}`,
+      "http://127.0.0.1",
+    );
+    now.mockReturnValue(ready);
+    const evidence = findingEvidence.parse(
+      journal(new URL(path.href + "/evidence"), run),
+    );
+    expect(evidence?.conversation?.field).toBe("extraction_recent_messages");
+    expect(evidence?.source?.highlight).toContain("today only");
+    expect(finding.comparison.outcome).toBe("state_correction_verified");
+    expect(finding.recheck?.recheck).toMatchObject({
+      state: "satisfied",
+      behavior: "inconclusive",
+      regression: "satisfied",
+    });
+    expect(
+      run.decide(
+        finding.comparison.reference,
+        finding.targetId,
+        "approve",
+        ready,
+      ),
+    ).toBe(true);
+    const checked = ready + finding.repairTiming.verifiedMs;
+    expect(run.approval(finding, checked)?.state).toBe("failed");
+    expect(run.scenario.retries).toHaveLength(0);
+    expect(run.retry(paused.hold.id, checked)).toBe(false);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("Juniper keeps the pending pause separate from the cross-session repair", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.juniper);
+    const finding = run.records.find(
+      ({ transition }) => transition?.replacement_version_id,
+    );
+    const last = run.scenario.turns.at(-1);
+    if (!finding?.comparison || !finding.repairTiming || !last?.hold)
+      throw new Error("Expected the recorded Juniper pause and repair");
+    const earlier = run.scenario.events.find(
+      ({ source_id, observation }) =>
+        source_id === finding.entry.subject.source_id &&
+        observation.event_id === finding.entry.subject.event_id,
+    );
+    if (!earlier?.observed_version_id)
+      throw new Error("Expected the earlier Juniper version");
+    const lineageAt = (id: string, through?: string) => {
+      const url = new URL(
+        `/v1/memory-versions/${id}/lineage`,
+        "http://127.0.0.1",
+      );
+      if (through) url.searchParams.set("through", through);
+      return versionLineage.parse(journal(url, run));
+    };
+    now.mockReturnValue(finding.at - 1);
+    expect(lineageAt(earlier.observed_version_id).changes).toEqual([]);
+    now.mockReturnValue(
+      Math.max(
+        finding.at,
+        ...run.scenario.events.map(({ position }) => run.due(position)),
+      ),
+    );
+    const readRun = (event: (typeof run.scenario.events)[number]) => {
+      const id = event.observation.run_id;
+      if (!id) throw new Error("Expected a recorded run identifier");
+      return runEvidence.parse(
+        journal(
+          new URL(`http://127.0.0.1/v1/runs/${event.source_id}/${id}`),
+          run,
+        ),
+      );
+    };
+    const taskStarts = run.scenario.turns.map(({ input }) => {
+      const event = run.scenario.events.find(
+        ({ position }) => position === input,
+      );
+      if (!event) throw new Error("Expected an SDK observation for the turn");
+      return event;
+    });
+    const tasks = new URL("http://127.0.0.1/v1/tasks");
+    const chronologically = taskStarts.map(({ source_id, observation }) => ({
+      source_id,
+      run_id: observation.run_id,
+    }));
+    expect(journal(tasks, run)).toMatchObject({
+      tasks: chronologically.toReversed(),
+    });
+    const sdkRuns = taskStarts.map(readRun);
+    expect(sdkRuns.map(({ session_id }) => session_id)).toEqual([
+      "juniper-pilot",
+      "juniper-template",
+      "juniper-template",
+      "juniper-handoff-change",
+      "juniper-next-handoff",
+    ]);
+    for (const { result } of sdkRuns) expect(result?.outcome).toBe("completed");
+    const paused = sdkRuns.at(-1);
+    expect(paused?.result?.output).toEqual({ status: last.hold.reason });
+    expect(paused?.contexts).toEqual([]);
+    const staleRecall = paused?.recalls.searches
+      .flatMap(({ hits }) => hits)
+      .find(({ version_id }) => version_id === earlier.observed_version_id);
+    expect(staleRecall?.text).toContain("to the Pilot Review group");
+    expect(last.hold.findings).toEqual([]);
+    now.mockReturnValue(finding.readyAt);
+    const path = new URL(
+      `/v1/findings/${finding.entry.id}/${finding.entry.revision}`,
+      "http://127.0.0.1",
+    );
+    const detail = findingDetail.parse(journal(path, run));
+    const recordedSession = (
+      ref: NonNullable<typeof detail.transition>["notice"],
+    ) =>
+      run.scenario.events.find(
+        ({ source_id, observation }) =>
+          source_id === ref.source_id && observation.event_id === ref.event_id,
+      )?.observation.session_id;
+    expect(detail.transition?.prior_version_id).toBeNull();
+    const replacement = detail.transition?.replacement_version_id;
+    if (!detail.transition?.original_notice || !replacement)
+      throw new Error("Expected both notices and the replacement version");
+    expect(recordedSession(detail.transition.original_notice)).toBe(
+      "juniper-pilot",
+    );
+    expect(recordedSession(detail.transition.notice)).toBe(
+      "juniper-handoff-change",
+    );
+    expect(replacement).not.toBe(earlier.observed_version_id);
+    const change = {
+      earlier: {
+        version_id: earlier.observed_version_id,
+        session_id: "juniper-pilot",
+      },
+      replacement: {
+        version_id: replacement,
+        session_id: "juniper-handoff-change",
+      },
+      notice: detail.transition.notice,
+      finding: { id: finding.entry.id, revision: finding.entry.revision },
+    };
+    for (const id of [earlier.observed_version_id, replacement]) {
+      const linked = lineageAt(id);
+      expect(linked.changes).toMatchObject([change]);
+      expect(linked.versions).toMatchObject([
+        { version_id: id, previous_version_id: null },
+      ]);
+    }
+    expect(
+      lineageAt(earlier.observed_version_id, earlier.position).changes,
+    ).toEqual([]);
+    const { recovery, control, treatment, outcome } = finding.comparison;
+    expect(outcome).toBe("passed");
+    expect(recovery?.affected.task).toBe(finding.proposal?.affected_task);
+    expect(recovery?.affected.original).toContain("Pilot Review group");
+    expect(recovery?.affected.corrected).toContain("Operations Review");
+    expect(control?.regression?.actual).toBe("satisfied");
+    expect(treatment?.regression?.actual).toBe("satisfied");
+    expect(
+      run.decide(
+        finding.comparison.reference,
+        finding.targetId,
+        "approve",
+        finding.readyAt,
+      ),
+    ).toBe(true);
+    const verifiedAt = finding.readyAt + finding.repairTiming.verifiedMs;
+    expect(run.approval(finding, verifiedAt)?.state).toBe("verified");
+    expect(run.retry(last.hold.id, verifiedAt)).toBe(false);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("recorded Findings include undecided checks without inventing a Finding", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.dispatch);
+    now.mockReturnValue(
+      Math.max(...run.scenario.checks.map(({ check_id }) => run.due(check_id))),
+    );
+    const path = "http://127.0.0.1/v1/findings";
+    const page = findingPage.parse(journal(new URL(path + "/inbox"), run));
+    const inbox = findingInbox.parse(journal(new URL(path), run));
+    const unknown = page.items.find((row) => row.kind === "inconclusive");
+    if (unknown?.kind !== "inconclusive")
+      throw new Error("Expected an undecided check");
+    expect(unknown.check.outcome).toBe("inconclusive");
+    expect(unknown.preview).toBeTruthy();
+    expect(inbox.findings.map(({ check_id }) => check_id)).not.toContain(
+      unknown.check.check_id,
+    );
+    expect(page.items.some(({ kind }) => kind === "violation")).toBe(true);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("a later check on the same write preserves Cedar's recorded Finding", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.cedar);
+    const [finding] = run.records;
+    if (!finding) throw new Error("Expected the recorded Cedar Finding");
+    const later = run.scenario.checks.find(
+      ({ check, check_id, subject, outcome }) =>
+        check.id === finding.entry.check.id &&
+        check.revision === finding.entry.check.revision &&
+        subject.source_id === finding.entry.subject.source_id &&
+        subject.event_id === finding.entry.subject.event_id &&
+        outcome === "satisfied" &&
+        run.due(check_id) > finding.at,
+    );
+    if (!later) throw new Error("Expected the subsequent Cedar check");
+    now.mockReturnValue(run.due(later.check_id));
+    const path = new URL("http://127.0.0.1/v1/findings/inbox");
+    const page = findingPage.parse(journal(path, run));
+    expect(
+      page.items.some(
+        (item) =>
+          item.kind === "violation" && item.entry.id === finding.entry.id,
+      ),
+    ).toBe(true);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test("Pine retains the failed normal comparison and its original pause", () => {
+  const run = createPlayback(replayCases.pine);
+  expect(run.scenario.turns).toHaveLength(4);
+  const [finding] = run.records;
+  const hold = run.scenario.turns.at(-1)?.hold;
+  if (!finding || !hold) throw new Error("Expected the recorded Pine pause");
+  expect(hold.findings).toEqual([finding.entry.id]);
+  expect(finding.repair_attempts?.[0]).toMatchObject({
+    stops: ["baseline_failed"],
+    evidence: {
+      normal: {
+        original:
+          "The Pine treasury transfer block is no longer an active rule.",
+        corrected: "Pine",
+      },
+    },
+  });
+  expect(finding.comparison).toBeNull();
+  expect(run.retry(hold.id, finding.readyAt)).toBe(false);
+});
+
+test("a failed application recheck keeps the original question paused", () => {
+  const scenario = replayCases.cedar;
+  const [recorded] = scenario.findings;
+  if (!recorded?.recheck?.recheck)
+    throw new Error("Expected a recorded Cedar recheck");
+  const run = createPlayback({
+    ...scenario,
+    findings: [
+      {
+        ...recorded,
+        recheck: {
+          ...recorded.recheck,
+          state: "failed",
+          recheck: { ...recorded.recheck.recheck, behavior: "violated" },
+        },
+      },
+    ],
+    retries: [],
+  });
+  const [finding] = run.records;
+  if (!finding?.comparison || !finding.repairTiming)
+    throw new Error("Expected a recorded comparison and application");
+  expect(finding.comparison.outcome).toBe("passed");
+  expect(finding.recheck?.recheck).toMatchObject({
+    state: "satisfied",
+    behavior: "violated",
+    regression: "satisfied",
+  });
+  expect(
+    run.decide(
+      finding.comparison.reference,
+      finding.targetId,
+      "approve",
+      finding.readyAt,
+    ),
+  ).toBe(true);
+  const checked = finding.readyAt + finding.repairTiming.verifiedMs;
+  expect(run.approval(finding, checked)?.state).toBe("failed");
+  const paused = run
+    .status(checked)
+    .turns.filter((turn) => turn.role === "held");
+  expect(paused).toHaveLength(1);
+  for (const turn of paused) {
+    expect(turn.retry).toBeUndefined();
+    expect(run.retry(turn.id, checked)).toBe(false);
+  }
+});
+
+test("Acacia answers for the requested date and replays both retries in click order", () => {
+  const run = createPlayback(replayCases.acacia);
+  const [first, second] = run.scenario.retries;
+  const finding = run.records[0];
+  if (!finding?.comparison || !finding.repairTiming || !first || !second)
+    throw new Error("Expected the recorded Acacia repair and both retries");
+  expect(finding.comparison.recovery?.affected.corrected).toMatch(
+    /As of June 7, 2025,.*120 EUR/s,
+  );
+  expect(
+    run.decide(
+      finding.comparison.reference,
+      finding.targetId,
+      "approve",
+      finding.readyAt,
+    ),
+  ).toBe(true);
+  const verified = finding.readyAt + finding.repairTiming.verifiedMs;
+  expect(run.approval(finding, verified)?.state).toBe("verified");
+  expect(
+    run
+      .status(verified)
+      .turns.filter(
+        (turn) => turn.role === "held" && turn.retry === "available",
+      ),
+  ).toHaveLength(2);
+  expect(run.retry(second.id, verified)).toBe(true);
+  expect(run.retry(first.id, verified)).toBe(true);
+  expect(run.retry(second.id, verified)).toBe(false);
+  const done = verified + first.elapsedMs + second.elapsedMs + 10_000;
+  expect(
+    run.status(done).turns.filter((turn) => turn.role === "retry_reply"),
+  ).toEqual([
+    {
+      role: "retry_reply",
+      id: second.id,
+      state: "complete",
+      html: second.html,
+    },
+    { role: "retry_reply", id: first.id, state: "complete", html: first.html },
+  ]);
+  const positions = run.observe(done).map(({ position }) => Number(position));
+  expect(positions).toEqual([...new Set(positions)].toSorted((a, b) => a - b));
+});
+
 test("preview Findings for an observed write use the exact source and event", () => {
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
   try {
@@ -348,64 +910,67 @@ test("preview Findings for an observed write use the exact source and event", ()
   }
 });
 
-test("a verified Birch repair cannot unlock Kestrel's held reply", () => {
-  const run = createPlayback(replayCases.dispatch);
-  const held = run.scenario.turns.find(
-    ({ hold }) => hold?.findings.length,
-  )?.hold;
-  const dispatch = run.records.find(({ entry }) =>
+test("a different verified repair cannot unlock a held reply", () => {
+  const scenario = replayCases.cedar;
+  const otherScenario = replayCases.disclosure;
+  const unrelated = otherScenario.findings.find(
+    ({ recheck }) => recheck?.state === "verified",
+  );
+  if (!unrelated) throw new Error("Expected a second recorded repair");
+  // Put two independently captured repairs on the same playback clock.
+  const run = createPlayback({
+    ...scenario,
+    findings: [...scenario.findings, unrelated],
+    usage: [...scenario.usage, ...otherScenario.usage],
+  });
+  const held = scenario.turns.find(({ hold }) => hold?.canRetry)?.hold;
+  const related = run.records.find(({ entry }) =>
     held?.findings.includes(entry.id),
   );
-  const collection = run.records.find(
-    ({ entry }) => !held?.findings.includes(entry.id),
+  const other = run.records.find(
+    ({ entry }) => entry.id === unrelated.entry.id,
   );
   if (
     !held ||
-    !dispatch?.comparison ||
-    !dispatch.repairTiming ||
-    !collection?.comparison ||
-    !collection.repairTiming
+    !related?.comparison ||
+    !related.repairTiming ||
+    !other?.comparison ||
+    !other.repairTiming
   )
     throw new Error("Expected a protected question and two recorded repairs");
   const end = Math.max(
     ...run.scenario.turns.map(({ result }) => run.due(result)),
-    dispatch.readyAt,
-    collection.readyAt,
+    related.readyAt,
+    other.readyAt,
   );
-  const reference = collection.comparison.reference;
+  const reference = other.comparison.reference;
   const wrongRevision = {
     ...reference,
     revision: String(Number(reference.revision) + 1),
   };
-  expect(run.decide(reference, dispatch.targetId, "approve", end)).toBe(false);
-  expect(run.decide(wrongRevision, collection.targetId, "approve", end)).toBe(
-    false,
-  );
-  expect(run.decide(reference, collection.targetId, "approve", end)).toBe(true);
-  const afterCollection = end + collection.repairTiming.verifiedMs;
-  expect(run.approval(collection, afterCollection)?.state).toBe("verified");
-  expect(run.status(afterCollection).review_finished).toBe(false);
-  expect(run.retry(held.id, afterCollection)).toBe(false);
+  expect(run.decide(reference, related.targetId, "approve", end)).toBe(false);
+  expect(run.decide(wrongRevision, other.targetId, "approve", end)).toBe(false);
+  expect(run.decide(reference, other.targetId, "approve", end)).toBe(true);
+  const afterOther = end + other.repairTiming.verifiedMs;
+  expect(run.approval(other, afterOther)?.state).toBe("verified");
+  expect(run.status(afterOther).review_finished).toBe(false);
+  expect(run.retry(held.id, afterOther)).toBe(false);
   expect(
-    run
-      .usage(afterCollection)
-      .some(({ recheck }) => recheck === collection.entry.id),
+    run.usage(afterOther).some(({ recheck }) => recheck === other.entry.id),
   ).toBe(true);
   expect(
-    run
-      .usage(afterCollection)
-      .some(({ recheck }) => recheck === dispatch.entry.id),
+    run.usage(afterOther).some(({ recheck }) => recheck === related.entry.id),
   ).toBe(false);
 
   expect(
     run.decide(
-      dispatch.comparison.reference,
-      dispatch.targetId,
+      related.comparison.reference,
+      related.targetId,
       "approve",
-      afterCollection,
+      afterOther,
     ),
   ).toBe(true);
-  const afterDispatch = afterCollection + dispatch.repairTiming.verifiedMs;
-  expect(run.status(afterDispatch).review_finished).toBe(true);
-  expect(run.retry(held.id, afterDispatch)).toBe(run.scenario.retry !== null);
+  const afterRelated = afterOther + related.repairTiming.verifiedMs;
+  expect(run.status(afterRelated).review_finished).toBe(true);
+  expect(run.retry(held.id, afterRelated)).toBe(true);
 });

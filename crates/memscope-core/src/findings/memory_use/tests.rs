@@ -281,6 +281,7 @@ async fn investigates_the_selected_reply_when_a_version_was_used_twice(pool: PgP
             question: "What did the model receive for this reply?".into(),
             kind: LinkedEvidenceKind::TaskModelRequest,
             continuation: None,
+            repair_slot: None,
         })
         .await
         .unwrap();
@@ -350,6 +351,7 @@ async fn store_review(
         input: None,
         outcome,
         requirements: vec![Some(outcome == CheckOutcome::Satisfied)],
+        state_scope_invalid: false,
         gaps: vec![],
     };
     sqlx::query(
@@ -698,6 +700,7 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
         kind,
         question: "Was that version included in a model request?".into(),
         continuation: None,
+        repair_slot: None,
     };
     for session in [&mut earlier, &mut before_witness] {
         session.initial().await.unwrap();
@@ -856,6 +859,7 @@ async fn registers_only_one_exact_memory_use_when_its_evidence_arrives(pool: PgP
             prediction: "Only the first answer names locker A.".into(),
             replacement: None,
             edits: Vec::new(),
+            related_edits: Vec::new(),
             citations: vec![2, 3, 4],
         })
         .await
