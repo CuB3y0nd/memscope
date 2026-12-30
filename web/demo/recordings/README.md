@@ -1,6 +1,6 @@
 # Walkthrough recordings
 
-The bundled clips were recorded on December 30, 2026, using the Qwen3.5
+The bundled clips were recorded on December 30 and 31, 2026, using the Qwen3.5
 Benchmark Agent, Mem0, Qdrant, and the Workbench workflow. Codex with Terra
 Medium handled independent reviews and investigations. The archive includes
 each fictional scenario's conversation and its published checks, comparisons,
@@ -41,8 +41,10 @@ application, the reviewers disagreed on whether the identical edited answer
 could describe the exception as granted. The fresh answer check is
 inconclusive and the original pause remains in place.
 
-Pine's original copy repeated the fault when the normal question asked for
-the account name. Workbench withheld Apply.
+Pine's original copy said the transfer hold had been lifted. The normal
+task asked for the account type. The original copy answered Pine, the
+account name, and the edited copy answered Treasury. Workbench withheld
+Apply because the original copy failed the normal task.
 
 All runs enabled reply protection. Juniper's handoff paused while its
 required header-layout memory awaited review. The earlier recipient memory

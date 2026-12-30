@@ -26,6 +26,44 @@ enabled, the instruction bytes fell from 5,939 to 4,346 for answer-only
 review and to 3,358 for memory-state-only review. These are text sizes.
 The audit reused frozen inputs and did not dispatch new model calls.
 
+On December 31 a matched online review used Codex App Server with Terra
+Medium. Each pair used the same frozen question, evidence, observations,
+response schema and order. A disposable Journal admitted and metered the
+turns. The answer pair included wrong-day answers, a valid historical
+answer that mentions another date, and Pine's failed normal answer.
+The memory-state pair used the original and edited Acacia and Pine records.
+
+| Review | Expected judgments met, old and new | Input tokens, old → new | Output tokens, old → new | Estimated Credits, old → new |
+| --- | --- | --- | --- | --- |
+| Answer only | 10/10 each | 3,242 → 2,960 | 704 → 724 | 0.16905 → 0.16450 |
+| Memory state only | 12/12 each | 2,914 → 2,478 | 680 → 672 | 0.15785 → 0.14595 |
+
+The four turns used 0.63735 estimated Credits. These paired measurements
+cover the narrower review batches. They do not estimate savings on a full
+mixed comparison or certify performance on new scenarios. The packets and
+metered receipts are in `benchmarks/results/review-online-DnC915/matched`.
+The SHA-256 of `complete-summary.json` is
+`8788e5cff86ba6ee251e9256576b9bb1df8281bdec454cdb01437b5255e4b38d`.
+
+The protected Acacia replay also ran through the real Mem0 store, pinned
+Qwen3.5-9B agent, and Terra Medium for both online roles. It found the
+expired rate, reproduced EUR 96 on June 7, and verified EUR 120 after
+the edit. Both copies answered the normal currency question with EUR.
+The authorized stopped instance passed fresh verification. Its two held
+questions retried with the standard rate. Six calls used 0.52009 estimated
+Credits. The outcome matches the bundled replay. The new evidence is in
+`benchmarks/results/review-online-DnC915/acacia`, with archive SHA-256
+`ea2e16cf5736f87f5f5d002ecdea9e894c29866dc38a67f03af4d69677bbaab9`.
+
+The protected Pine replay found the premature removal of an active hold.
+The original affected answer said the hold had ended. The original normal
+answer named the account instead of identifying its type, while the edited
+copy answered Treasury. The comparison stopped at `baseline_failed`, with
+no application or retry. The bundled replay uses this run's exact evidence.
+Seven calls used 0.5870525 estimated Credits. The new evidence is in
+`benchmarks/results/review-online-DnC915/pine`, with archive SHA-256
+`842e839899d8b267cc481b1dc5b6bb4dad45447b1a82bc1ff25c11b08d2172fd`.
+
 The Aspen related-memory diagnostic used the captured Run 2 edited model
 request and the pinned local Qwen3.5-9B build. From the same model server,
 the original request again treated team notes as verified confirmation.

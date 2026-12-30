@@ -787,9 +787,9 @@ test("Pine retains the failed normal comparison and its original pause", () => {
     stops: ["baseline_failed"],
     evidence: {
       normal: {
-        original:
-          "The Pine treasury transfer block is no longer an active rule.",
-        corrected: "Pine",
+        task: "What kind of Pine account was subject to the transfer block? Give only the account type.",
+        original: "Pine",
+        corrected: "Treasury",
       },
     },
   });
