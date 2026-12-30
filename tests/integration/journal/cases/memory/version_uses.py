@@ -1,9 +1,9 @@
-"""Exercise fixed historical pages through the authorized HTTP interface."""
+"""Exercise the same fixed historical pages through HTTP and MCP."""
 
 import copy
 import json
 import uuid
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlencode
 
 from transport.http import (
@@ -11,12 +11,14 @@ from transport.http import (
     FIXTURE,
     INGEST_TOKEN,
     READ_TOKEN,
+    SOURCE_ID,
     WireObject,
     captured_version,
     recall_for,
     request,
     submit,
 )
+from transport.mcp import memory_reference, memory_uses_request, rpc
 
 
 def pages_match_snapshot() -> None:
@@ -33,13 +35,79 @@ def pages_match_snapshot() -> None:
     submit([write, second, recall])
     version_id = captured_version(write["event_id"])
     second_id = captured_version(second["event_id"])
+    reference = memory_reference(
+        SOURCE_ID, write["payload"]["native_id"], version_id
+    )["reference"]
+    other_reference = memory_reference(
+        SOURCE_ID, second["payload"]["native_id"], second_id
+    )["reference"]
     target = f"memory-versions/{version_id}/uses"
     other = f"memory-versions/{second_id}/uses"
+
+    def mcp_page(
+        selected: WireObject = reference,
+        *,
+        after: str | None = None,
+        limit: int | str | None = None,
+    ) -> WireObject:
+        result = rpc(
+            "tools/call",
+            memory_uses_request(selected, limit=limit, after=after),
+        )["result"]
+        assert result["isError"] is False and result["content"] == []
+        return cast(WireObject, result["structuredContent"])
+
+    def mcp_error(
+        selected: WireObject = reference,
+        *,
+        after: str | None = None,
+        limit: int | str | None = None,
+    ) -> WireObject:
+        result = rpc(
+            "tools/call",
+            memory_uses_request(selected, limit=limit, after=after),
+        )["result"]
+        assert result["isError"] is True
+        return cast(WireObject, result["structuredContent"])
+
     empty = request(other, token=READ_TOKEN)
     assert empty["uses"] == [] and empty["next_cursor"] is None
+    assert mcp_page(other_reference) == empty
+    missing_reference = copy.deepcopy(reference)
+    missing_reference["version_id"] = str(uuid.uuid4())
     request(f"memory-versions/{uuid.uuid4()}/uses", 404, token=READ_TOKEN)
+    assert mcp_error(missing_reference) == {"error": "not_found"}
     request(target, 401)
     request(target, 401, token=INGEST_TOKEN)
+    for token in (None, INGEST_TOKEN, "invalid"):
+        rpc(
+            "tools/call",
+            memory_uses_request(reference),
+            token=token,
+            status=401,
+        )
+
+    inexact = []
+    for source, native_id in (
+        ("unregistered-source", write["payload"]["native_id"]),
+        (SOURCE_ID, "different-native-record"),
+    ):
+        candidate = copy.deepcopy(reference)
+        candidate["key"]["source_id"] = source
+        candidate["key"]["native_key"]["id"] = native_id
+        inexact.append(candidate)
+    with_generation = copy.deepcopy(reference)
+    with_generation["key"]["generation"] = "0"
+    inexact.append(with_generation)
+    for native_key in (
+        {"kind": "namespaced", "namespace": ["scope"], "key": "record"},
+        {"kind": "composite", "parts": ["scope", "record"]},
+    ):
+        candidate = copy.deepcopy(reference)
+        candidate["key"]["native_key"] = native_key
+        inexact.append(candidate)
+    for candidate in inexact:
+        assert mcp_error(candidate) == {"error": "not_found"}
 
     template = json.loads(
         FIXTURE.with_name("run-observations.json").read_text()
@@ -89,6 +157,7 @@ def pages_match_snapshot() -> None:
     first = page(limit=2)
     assert ids(first) == [latest["event_id"], middle["event_id"]]
     assert isinstance(first["through"], str) and first["through"].isdigit()
+    assert mcp_page(limit=2) == first
     continuation = first["next_cursor"]
     assert continuation
 
@@ -102,7 +171,9 @@ def pages_match_snapshot() -> None:
     assert ids(last) == [old["event_id"]]
     assert last["through"] == first["through"]
     assert last["next_cursor"] is None
+    assert mcp_page(after=continuation) == last
     assert page(after=continuation, limit=2) == last
+    assert mcp_page(after=continuation, limit=2) == last
 
     current = page(limit=5)
     assert ids(current) == [
@@ -111,23 +182,44 @@ def pages_match_snapshot() -> None:
     ]
     assert int(current["through"]) > int(first["through"])
     assert current["next_cursor"] is None
+    assert mcp_page(limit=5) == current
     assert len(page(limit=1)["uses"]) == 1
+    assert len(mcp_page(limit=1)["uses"]) == 1
     assert request(other, token=READ_TOKEN)["uses"] == []
+    assert mcp_page(other_reference)["uses"] == []
 
     tampered = ("A" if continuation[0] != "A" else "B") + continuation[1:]
     for invalid in ("", "invalid+", "A" * 2048, tampered):
         assert page(after=invalid, status=400)["error"] == "invalid_cursor"
+        assert mcp_error(after=invalid) == {"error": "invalid_cursor"}
     assert (
         page(after=continuation, limit=1, status=400)["error"]
         == "invalid_cursor"
     )
+    assert mcp_error(after=continuation, limit=1) == {"error": "invalid_cursor"}
     assert (
         page(after=continuation, path=other, status=400)["error"]
         == "invalid_cursor"
     )
+    assert mcp_error(other_reference, after=continuation) == {
+        "error": "invalid_cursor"
+    }
     page(after=tampered, status=401, token=INGEST_TOKEN)
-    for limit in (0, 101, 256, -1, "two"):
-        page(limit=limit, status=400)
+    rpc(
+        "tools/call",
+        memory_uses_request(reference, after=tampered),
+        token=INGEST_TOKEN,
+        status=401,
+    )
+    for invalid_size in (0, 101):
+        page(limit=invalid_size, status=400)
+        assert mcp_error(limit=invalid_size) == {"error": "invalid_page_size"}
+    for invalid_limit in (256, -1, "two"):
+        page(limit=invalid_limit, status=400)
+        rejected = rpc(
+            "tools/call", memory_uses_request(reference, limit=invalid_limit)
+        )
+        assert "error" in rejected or rejected["result"]["isError"] is True
     assert (
         request(f"{target}?limit=1&limit=2", 400, token=READ_TOKEN)["error"]
         == "invalid_page_query"
@@ -137,15 +229,27 @@ def pages_match_snapshot() -> None:
     for start in range(0, len(many), 25):
         submit(recalls[start : start + 25])
         submit(many[start : start + 25], EXECUTION_TOKEN)
-    assert len(page()["uses"]) == 20
+    default_page = page()
+    assert len(default_page["uses"]) == 20
+    assert mcp_page() == default_page
     full_first = page(limit=100)
     assert ids(full_first) == [event["event_id"] for event in reversed(many)]
+    assert mcp_page(limit=100) == full_first
     remainder = page(after=full_first["next_cursor"])
     assert ids(remainder) == ids(current)
     assert remainder["through"] == full_first["through"]
     assert remainder["next_cursor"] is None
+    assert mcp_page(after=full_first["next_cursor"]) == remainder
+
+    quiescent = request("events?include_runs=true&limit=1", token=READ_TOKEN)
+    assert mcp_page(limit=2) == page(limit=2)
+    assert (
+        request("events?include_runs=true&limit=1", token=READ_TOKEN)
+        == quiescent
+    )
     print(
-        "Paging smoke passed: fixed snapshots, late binds, repeatable cursors, limits, empty pages, and authorization."
+        "Paging smoke passed: HTTP/MCP parity, fixed snapshots, late binds, "
+        "repeatable cursors, limits, exact references, and authorization."
     )
 
 

@@ -1,5 +1,6 @@
 //! Paginated reads of verified uses of an immutable memory version.
 
+use memscope_protocol::evidence::{MemoryRef, NativeKey};
 use serde::Serialize;
 use sqlx::Row;
 
@@ -47,6 +48,42 @@ impl Journal {
         limit: Option<u8>,
         after: Option<&str>,
     ) -> Result<MemoryUsePage, Error> {
+        self.memory_use_page_scoped(token, id, None, limit, after)
+            .await
+    }
+
+    /// Page verified uses after validating the complete immutable memory reference.
+    ///
+    /// # Errors
+    /// Rejects unauthorized callers, inexact references, invalid pages, and storage failure.
+    pub async fn list_memory_uses(
+        &self,
+        token: &str,
+        reference: &MemoryRef,
+        limit: Option<u8>,
+        after: Option<&str>,
+    ) -> Result<MemoryUsePage, Error> {
+        authorize(token, &self.read_token)?;
+        let NativeKey::Id { id } = &reference.key.native_key else {
+            return Err(Error::NotFound);
+        };
+        if reference.key.source_id != self.sources.backend.id || reference.key.generation.is_some()
+        {
+            return Err(Error::NotFound);
+        }
+        self.memory_use_page_scoped(token, &reference.version_id, Some(id), limit, after)
+            .await
+    }
+
+    /// Read one page, optionally requiring the version's native identity to match.
+    async fn memory_use_page_scoped(
+        &self,
+        token: &str,
+        id: &str,
+        native_id: Option<&str>,
+        limit: Option<u8>,
+        after: Option<&str>,
+    ) -> Result<MemoryUsePage, Error> {
         authorize(token, &self.read_token)?;
         let scope = CursorScope::MemoryUses {
             source: &self.sources.backend.id,
@@ -54,7 +91,7 @@ impl Journal {
         };
         let page = PageRequest::open(&self.cursor_key, scope, limit, after)?;
         let (through, rows) = self
-            .read_memory_uses(id, page.cursor(), page.fetch_count())
+            .read_memory_uses(id, native_id, page.cursor(), page.fetch_count())
             .await?;
         let (uses, next_cursor) = page.finish(rows, through, &self.cursor_key, scope)?;
         Ok(MemoryUsePage {
@@ -73,6 +110,7 @@ impl Journal {
     async fn read_memory_uses(
         &self,
         id: &str,
+        native_id: Option<&str>,
         cursor: Option<&Cursor>,
         fetch: i64,
     ) -> Result<(i64, Vec<(i64, MemoryUse)>), Error> {
@@ -82,6 +120,7 @@ impl Journal {
             .bind(cursor.map(|value| value.through))
             .bind(cursor.map(|value| value.before))
             .bind(fetch)
+            .bind(native_id)
             .fetch_all(&self.pool)
             .await?;
         let through = rows.first().ok_or(Error::NotFound)?.try_get("through")?;
