@@ -4,16 +4,17 @@ use memscope_protocol::check::CheckResult;
 use memscope_protocol::coverage::RunCaptureCoverage;
 use memscope_protocol::evidence::{ContentField, EventRef};
 use memscope_protocol::evidence::{MemoryKey, MemoryRef, NativeKey};
-use memscope_protocol::inspection::InspectEvidence;
-use memscope_protocol::inspection::{InspectRef, InspectSection};
+use memscope_protocol::inspection::{
+    InspectEvidence, InspectRef, InspectSection, MemoryDiffRequest,
+};
 use memscope_protocol::observation::BusinessTime;
 use memscope_protocol::observation::NativeRecordTimes;
 use memscope_protocol::observation::{MappingCoverage, ObservationEvent, TaskOutcome};
 use serde::Serialize;
 
 use super::content::inline_extraction_summaries;
-use super::{ContentSummary, MAX_CAPTURED_CONTENT_BYTES, RunEvidence, VerifiedRecall};
-use crate::memory::{ObservedVersion, VersionLineage};
+use super::{ContentSummary, RunEvidence, VerifiedRecall, content_budget};
+use crate::memory::{ObservedVersion, VersionDiff, VersionLineage};
 use crate::{Error, Journal};
 
 /// Evidence discovered through the local Journal and its registered read grant.
@@ -109,6 +110,12 @@ pub enum EvidenceDetail {
         text: Option<String>,
         /// The byte budget limited the displayed text.
         truncated: bool,
+    },
+    /// An ordered comparison of two exact versions at an explicit cut.
+    MemoryDiff {
+        /// Shared comparison result, also returned by the HTTP operation.
+        #[serde(flatten)]
+        comparison: VersionDiff,
     },
 }
 
@@ -282,6 +289,26 @@ impl Journal {
                     truncated,
                 })
             }
+            (
+                InspectRef::Memory { reference },
+                Some(InspectSection::MemoryDiff {
+                    against,
+                    through,
+                    maximum_bytes,
+                }),
+            ) => Ok(EvidenceDetail::MemoryDiff {
+                comparison: self
+                    .diff_versions(
+                        token,
+                        MemoryDiffRequest {
+                            reference,
+                            against,
+                            through,
+                            maximum_bytes,
+                        },
+                    )
+                    .await?,
+            }),
             _ => Err(Error::InvalidEvidenceRequest),
         }
     }
@@ -340,15 +367,6 @@ impl Journal {
             return Err(Error::NotFound);
         }
         Ok(id)
-    }
-}
-
-fn content_budget(maximum_bytes: u16) -> Result<usize, Error> {
-    let bytes = usize::from(maximum_bytes);
-    if (1..=MAX_CAPTURED_CONTENT_BYTES).contains(&bytes) {
-        Ok(bytes)
-    } else {
-        Err(Error::InvalidEvidenceRequest)
     }
 }
 

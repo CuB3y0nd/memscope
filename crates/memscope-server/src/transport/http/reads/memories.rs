@@ -6,9 +6,10 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use memscope_core::evidence::MemoryUsePage;
-use memscope_core::memory::{ObservedHead, ObservedVersion, VersionLineage};
+use memscope_core::memory::{ObservedHead, ObservedVersion, VersionDiff, VersionLineage};
 use memscope_core::{Error, Journal};
 use memscope_protocol::evidence::{JournalPosition, MemorySearch, MemorySearchResults};
+use memscope_protocol::inspection::MemoryDiffRequest;
 use serde::Deserialize;
 
 use super::{ApiError, Bearer};
@@ -19,6 +20,10 @@ pub(super) fn routes() -> Router<Journal> {
         .route(
             "/memories/search",
             post(search_memories).layer(DefaultBodyLimit::max(2 * 1024)),
+        )
+        .route(
+            "/memory-versions/diff",
+            post(diff).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/memory-versions/{version_id}", get(version))
         .route("/memory-versions/{version_id}/head", get(observed_head))
@@ -36,6 +41,18 @@ async fn search_memories(
     journal.authorize_read(token)?;
     let Json(search) = body.map_err(|_| Error::InvalidSearchQuery)?;
     Ok(Json(journal.search_versions(token, &search.query).await?))
+}
+
+/// Compare two exact MemoryRefs at one explicit Journal boundary.
+async fn diff(
+    State(journal): State<Journal>,
+    bearer: Bearer,
+    body: Result<Json<MemoryDiffRequest>, JsonRejection>,
+) -> Result<Json<VersionDiff>, ApiError> {
+    let token = bearer.token();
+    journal.authorize_read(token)?;
+    let Json(request) = body.map_err(|_| Error::InvalidEvidenceRequest)?;
+    Ok(Json(journal.diff_versions(token, request).await?))
 }
 
 /// Read the exact captured version and its original evidence reference.

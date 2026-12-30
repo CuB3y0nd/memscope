@@ -61,7 +61,8 @@ cleanup() {
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
         "$scratch/check-id" "$scratch/run-check-event" "$scratch/compose.log" "$scratch/config.json" \
         "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock" \
-        "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event"
+        "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event" \
+        "$scratch/memory-diff-through"
     rm -rf -- "$scratch/comparison" "$scratch/check-mem0"
     rmdir -- "$scratch"
     if [[ -n "$bin_dir" ]]; then
@@ -434,6 +435,7 @@ fi
 run_smoke tasks.coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
 run_smoke memory.version_uses
+run_smoke memory.diff
 if [[ "${1:-}" == --browser ]]; then
     run_smoke memory.session_lineage "$revision_scope"
     MEMSCOPE_TEST_SESSION_LINEAGE=1 pnpm --dir web test:e2e --grep 'follows a cross-session memory fault'
@@ -476,6 +478,16 @@ WHERE content_objects.content_id = released.content_id;
 SQL
     MEMSCOPE_TEST_RELEASED=1 pnpm --dir web test:e2e --grep 'unavailable body'
 fi
+"${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U memscope -d memscope <<'SQL'
+WITH released AS (
+    DELETE FROM content_refs WHERE field = 'memory_body'
+     AND event_id = '00000000-0000-4000-8000-0000000000d1'
+     RETURNING content_id
+)
+DELETE FROM content_objects USING released
+WHERE content_objects.content_id = released.content_id;
+SQL
+run_smoke memory.diff released
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search
