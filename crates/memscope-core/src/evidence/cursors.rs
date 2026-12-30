@@ -4,6 +4,8 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{KeyInit, Mac, SimpleHmac};
 use sha2::Sha256;
 
+use memscope_protocol::inspection::MemoryHistoryOrder;
+
 use crate::Error;
 
 /// Largest page a historical read can request.
@@ -12,10 +14,10 @@ const PAYLOAD_LEN: usize = 17;
 const TAG_LEN: usize = 32;
 
 /// Bounds and page size recovered from an authenticated continuation token.
-pub(super) struct Cursor {
+pub(crate) struct Cursor {
     /// Inclusive Journal position at which the result set was frozen.
     pub through: i64,
-    /// Exclusive upper bound for the next page in descending position order.
+    /// Exclusive row offset for the next page in the scope's deterministic order.
     pub before: i64,
     /// Page size fixed by the original request.
     pub limit: u8,
@@ -23,13 +25,26 @@ pub(super) struct Cursor {
 
 /// Query identity covered by a continuation token's signature.
 #[derive(Clone, Copy)]
-pub(super) enum CursorScope<'a> {
+pub(crate) enum CursorScope<'a> {
     /// Recorded uses of one exact version.
     MemoryUses {
         /// Backend source registered with the Journal.
         source: &'a str,
         /// Immutable version selected by the query.
         version: &'a str,
+    },
+    /// Observed history of one native identity and restore generation.
+    MemoryHistory {
+        /// Backend source registered with the Journal.
+        source: &'a str,
+        /// Complete native identity selected by the query.
+        native_id: &'a str,
+        /// Native-first or Journal receipt ordering.
+        order: MemoryHistoryOrder,
+        /// Database restore generation selected on the first page.
+        restore_generation: &'a str,
+        /// Derived-view revision selected on the first page.
+        projection_revision: &'a str,
     },
     /// Timeline events for the Journal.
     Timeline {
@@ -41,7 +56,7 @@ pub(super) enum CursorScope<'a> {
 }
 
 /// Validated page size and optional continuation for a scoped query.
-pub(super) struct PageRequest {
+pub(crate) struct PageRequest {
     cursor: Option<Cursor>,
     limit: u8,
 }
@@ -78,7 +93,7 @@ impl PageRequest {
         i64::from(self.limit) + 1
     }
 
-    /// Trim descending rows to the page size and sign a continuation if more rows exist.
+    /// Trim ordered rows to the page size and sign a continuation if more rows exist.
     pub fn finish<T>(
         &self,
         mut rows: Vec<(i64, T)>,
@@ -158,7 +173,9 @@ fn signature(
 ) -> Result<SimpleHmac<Sha256>, Error> {
     let mut mac = SimpleHmac::new_from_slice(key).map_err(|_| Error::InvalidCursor)?;
     let source = match scope {
-        CursorScope::MemoryUses { source, .. } | CursorScope::Timeline { source, .. } => source,
+        CursorScope::MemoryUses { source, .. }
+        | CursorScope::MemoryHistory { source, .. }
+        | CursorScope::Timeline { source, .. } => source,
     };
     mac.update(source.as_bytes());
     mac.update(b"\0");
@@ -166,6 +183,25 @@ fn signature(
         CursorScope::MemoryUses { version, .. } => {
             mac.update(b"memory-uses\0");
             mac.update(version.as_bytes());
+        }
+        CursorScope::MemoryHistory {
+            native_id,
+            order,
+            restore_generation,
+            projection_revision,
+            ..
+        } => {
+            mac.update(b"memory-history\0");
+            mac.update(native_id.as_bytes());
+            mac.update(b"\0");
+            mac.update(match order {
+                MemoryHistoryOrder::Native => b"native",
+                MemoryHistoryOrder::Receipt => b"receipt",
+            });
+            mac.update(b"\0");
+            mac.update(restore_generation.as_bytes());
+            mac.update(b"\0");
+            mac.update(projection_revision.as_bytes());
         }
         CursorScope::Timeline { filter, .. } => {
             mac.update(b"timeline\0");
@@ -182,7 +218,7 @@ fn signature(
 
 #[cfg(test)]
 mod tests {
-    use super::{Cursor, CursorScope, Error};
+    use super::{Cursor, CursorScope, Error, MemoryHistoryOrder};
 
     #[test]
     fn continuation_preserves_bigint_boundaries_and_requires_the_original_scope() {
@@ -216,6 +252,68 @@ mod tests {
             ),
             Err(Error::InvalidCursor)
         ));
+    }
+
+    #[test]
+    fn history_cursor_requires_the_key_order_and_restore_generation() {
+        let key = [43; 32];
+        let scope = CursorScope::MemoryHistory {
+            source: "source",
+            native_id: "record",
+            order: MemoryHistoryOrder::Native,
+            restore_generation: "restore-one",
+            projection_revision: "history-v1:20",
+        };
+        let token = Cursor {
+            through: 20,
+            before: 10,
+            limit: 20,
+        }
+        .encode(&key, scope)
+        .expect("cursor encodes");
+        assert!(Cursor::decode(&token, &key, scope).is_ok());
+        for changed in [
+            CursorScope::MemoryHistory {
+                source: "source",
+                native_id: "other",
+                order: MemoryHistoryOrder::Native,
+                restore_generation: "restore-one",
+                projection_revision: "history-v1:20",
+            },
+            CursorScope::MemoryHistory {
+                source: "source",
+                native_id: "record",
+                order: MemoryHistoryOrder::Receipt,
+                restore_generation: "restore-one",
+                projection_revision: "history-v1:20",
+            },
+            CursorScope::MemoryHistory {
+                source: "source",
+                native_id: "record",
+                order: MemoryHistoryOrder::Native,
+                restore_generation: "restore-two",
+                projection_revision: "history-v1:20",
+            },
+            CursorScope::MemoryHistory {
+                source: "other-tenant",
+                native_id: "record",
+                order: MemoryHistoryOrder::Native,
+                restore_generation: "restore-one",
+                projection_revision: "history-v1:20",
+            },
+            CursorScope::MemoryHistory {
+                source: "source",
+                native_id: "record",
+                order: MemoryHistoryOrder::Native,
+                restore_generation: "restore-one",
+                projection_revision: "history-v2:20",
+            },
+        ] {
+            assert!(matches!(
+                Cursor::decode(&token, &key, changed),
+                Err(Error::InvalidCursor)
+            ));
+        }
     }
 
     #[test]

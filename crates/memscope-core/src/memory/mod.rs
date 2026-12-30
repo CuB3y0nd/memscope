@@ -1,5 +1,6 @@
 //! Immutable memory versions, native write evidence and verified snapshots.
 
+mod history;
 mod lineage;
 mod search;
 mod snapshots;
