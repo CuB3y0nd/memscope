@@ -15,6 +15,17 @@ See the [roadmap](roadmap.md) for release gates and the
 
 ## Verified local development
 
+The answer-review routing audit compared the current code to `1de8dcd8`
+on the frozen requests behind the seven bundled recordings and the latest
+Aspen fixture. All 16 first-pass comparison and recheck batches kept their
+reviewer inputs and instruction text. Those batches contained 75 answer
+requirements, including total correctness and target fault reproduction.
+The removed English date-template shortcut matched none of 578 distinct
+retained correctness checks. For a narrower batch with answer annotation
+enabled, the instruction bytes fell from 5,939 to 4,346 for answer-only
+review and to 3,358 for memory-state-only review. These are text sizes.
+The audit reused frozen inputs and did not dispatch new model calls.
+
 The Aspen related-memory diagnostic used the captured Run 2 edited model
 request and the pinned local Qwen3.5-9B build. From the same model server,
 the original request again treated team notes as verified confirmation.

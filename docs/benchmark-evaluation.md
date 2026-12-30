@@ -77,6 +77,11 @@ asks about. The execution date can appear as background. Compare conclusive
 verdicts only when their complete predicate inputs match across comparison
 and recheck. Keep the independent receipts and report opposing verdicts as
 inconclusive.
+Send the complete question, answer and recorded task date to the reviewer.
+An answer can mention a date without making it the date of its conclusion.
+Use the same source and citation requirements regardless of phrasing. Include
+repair-state guidance only when the batch contains a scoped state requirement.
+Include answer guidance for text answers and gap guidance for memory lists.
 For a source-integrity check, compare both the statement and what the
 recorded sources let the reader rely on. Read the complete write, including
 attribution after the assertion. A paraphrase that preserves the source,

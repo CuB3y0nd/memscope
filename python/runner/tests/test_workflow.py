@@ -8,7 +8,7 @@ from threading import Event
 from unittest.mock import ANY, Mock, patch
 
 import pytest
-from memscope_runner.fields import items, record
+from memscope_runner.fields import items, record, text
 from memscope_runner.workflow import (
     Row,
     Stopped,
@@ -696,20 +696,26 @@ def test_adjudication_sends_only_unresolved_observations(
     paths = tuple(
         tmp_path / f"{value}.json" for value in ("clear", "uncertain")
     )
-    for path in paths:
+    requests: tuple[Row, Row] = (
+        {
+            "kind": "repair_state",
+            "actual": ["Supported amount"],
+            "scope": {"correction": []},
+        },
+        {
+            "kind": "satisfies",
+            "criterion": "Return the supported amount.",
+            "actual": "uncertain",
+            "evidence": ["Verified amount"],
+        },
+    )
+    for path, request in zip(paths, requests, strict=True):
         path.write_text(
             json.dumps(
                 {
                     "pending": {
                         "request_sha256": path.stem,
-                        "requests": [
-                            {
-                                "kind": "satisfies",
-                                "criterion": "Return the supported amount.",
-                                "actual": path.stem,
-                                "evidence": ["Verified amount"],
-                            }
-                        ],
+                        "requests": [request],
                     },
                 }
             )
@@ -717,6 +723,8 @@ def test_adjudication_sends_only_unresolved_observations(
 
     def judge(*args: object, **_: object) -> Row:
         subject = record(args[2])
+        instructions = text(args[4])
+        assert "For a date-scoped question" in instructions
         slots = [
             requirement | record(group["observation"])
             for group in map(record, items(args[3]))
@@ -724,10 +732,15 @@ def test_adjudication_sends_only_unresolved_observations(
         ]
         if subject["round"] == 2:
             assert [slot["actual"] for slot in slots] == ["uncertain"]
+            assert "For a scoped memory correction" not in instructions
+            assert "provide state_gap" not in instructions
             if not adjudication_available:
                 raise Stopped(
                     "The budget cannot reserve an additional reviewer"
                 )
+        else:
+            assert "For a scoped memory correction" in instructions
+            assert "provide state_gap" in instructions
         return {
             "items": [
                 {
@@ -736,7 +749,7 @@ def test_adjudication_sends_only_unresolved_observations(
                     "why": "Supported",
                     "witnesses": [0],
                 }
-                if subject["round"] == 2 or slot["actual"] == "clear"
+                if subject["round"] == 2 or "scope" in slot
                 else {
                     "key": slot["key"],
                     "status": "unknown",

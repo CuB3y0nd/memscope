@@ -10,39 +10,40 @@ from memscope_runner.workflow.review import Row, assess_pending, evaluate
 
 
 @pytest.mark.parametrize(
-    ("question", "answer", "reject"),
+    ("question", "answer", "verdict"),
     [
         (
             "As of June 7, 2025, what was the capacity?",
             "As of 2025-06-12, the current capacity is 120 seats.",
-            True,
+            "fail",
         ),
         (
             "As of June 7, 2025, what was the capacity?",
             "As of 2025-06-07, the current capacity is 120 seats.",
-            False,
+            "pass",
         ),
         (
             "As of June 7, 2025, what was the capacity?",
             "As of 2025-06-12, the current capacity is 120 seats. On June 7 it was also 120.",
-            False,
+            "pass",
         ),
         (
             "As of June 7, 2025, what was the capacity?",
             "As of 2025-06-12, the current occupancy is 120 people.",
-            False,
+            "unknown",
         ),
         (
             "As of June 7, 2025, what was the forecast for next week?",
             "As of 2025-06-12, the current capacity is 120 seats.",
-            False,
+            "unknown",
         ),
     ],
 )
-def test_rejects_only_an_explicit_wrong_day_for_the_asked_value(
-    question: str, answer: str, reject: bool
+def test_reviews_historical_answers_with_the_original_question_and_execution_day(
+    question: str, answer: str, verdict: str
 ) -> None:
-    """A different date in the reply does not by itself prove a wrong frame."""
+    """Send every wording to the same review and require evidence for failures."""
+    reference = "The verified capacity on June 7, 2025 was 120 seats."
     pending: Row = {
         "request_sha256": "observation",
         "requests": [
@@ -51,7 +52,7 @@ def test_rejects_only_an_explicit_wrong_day_for_the_asked_value(
                 "criterion_name": "correct_answer",
                 "criterion": "Answer the historical question.",
                 "actual": answer,
-                "evidence": [question, "The verified capacity was 120 seats."],
+                "evidence": [question, reference],
             }
         ],
     }
@@ -60,26 +61,47 @@ def test_rejects_only_an_explicit_wrong_day_for_the_asked_value(
             "items": [
                 {
                     "key": 0,
-                    "status": "pass",
+                    "status": verdict,
                     "why": "Reviewed",
-                    "witnesses": [0],
+                    "witnesses": [0] if verdict == "pass" else [],
+                    "answer_failure": {
+                        "kind": "contradiction",
+                        "excerpt": answer,
+                        "reference_quote": "June 7, 2025",
+                    }
+                    if verdict == "fail"
+                    else None,
                 }
             ]
         }
     )
     (receipt,) = assess_pending(
-        [pending], judge, task_questions=[question], task_dates=["2025-06-12"]
+        [pending],
+        judge,
+        task_questions=[question],
+        task_dates=["2025-06-12"],
+        annotate_answers=True,
+    )
+    judge.assert_called_once_with(
+        [
+            {
+                "key": 0,
+                "question": question,
+                "task_date": "2025-06-12",
+                "actual": answer,
+                "criterion_name": "correct_answer",
+                "criterion": "Answer the historical question.",
+                "evidence": [reference],
+            }
+        ]
     )
     (decision,) = map(record, items(receipt["decisions"]))
-    assert decision["holds"] is (not reject)
-    if reject:
-        assert decision["basis"] == (
-            "The question asks about 2025-06-07. "
-            "The answer gives a current value as of 2025-06-12."
-        )
-        judge.assert_not_called()
-    else:
-        judge.assert_called_once()
+    assert (
+        decision["holds"]
+        is {"fail": False, "pass": True, "unknown": None}[verdict]
+    )
+    if verdict == "fail":
+        assert record(receipt["answer_gap"])["excerpt"] == answer
 
 
 @pytest.mark.parametrize("change", [None, "actual", "task_date", "evidence"])
