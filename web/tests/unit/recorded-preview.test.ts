@@ -435,6 +435,41 @@ test.each(
   },
 );
 
+test("Kestrel reveals both Birch concerns and the failed attempt before the passing repair", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const run = createPlayback(replayCases.dispatch);
+    const collection = run.records.find(
+      ({ explanation }) => explanation?.concerns?.length === 1,
+    );
+    const failure = collection?.repair_attempts?.[0];
+    if (!collection || !failure)
+      throw new Error("Expected Birch's compound Finding and failed attempt");
+    const settled = run.due("attempt/" + failure.experiment);
+    expect(settled).toBeLessThan(collection.readyAt);
+    now.mockReturnValue(settled - 1);
+    const detailPath = new URL(
+      `http://127.0.0.1/v1/findings/${collection.entry.id}/${collection.entry.revision}`,
+    );
+    const detail = () => findingDetail.parse(journal(detailPath, run));
+    expect(detail().repair_attempts).toEqual([]);
+    expect(detail().explanation?.concerns).toHaveLength(1);
+    now.mockReturnValue(settled);
+    expect(detail().finding.has_comparison).toBe(false);
+    expect(detail().repair_attempts).toMatchObject([
+      { execution: 1, verified: false, stops: ["answer_not_fixed"] },
+    ]);
+    now.mockReturnValue(collection.readyAt);
+    expect(detail().finding.has_comparison).toBe(true);
+    expect(detail().repair_attempts).toMatchObject([
+      { execution: 1, verified: false },
+      { execution: 2, verified: true },
+    ]);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 test("Aspen passes the cited summary and keeps the tentative-fact Finding", () => {
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
   try {

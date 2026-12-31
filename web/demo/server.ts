@@ -250,6 +250,7 @@ export function replayDemo(): Plugin {
             elapsed >= finding.at,
             elapsed >= finding.readyAt,
             current.progress(finding, elapsed),
+            current.repairAttempts(finding, elapsed).length,
             current.approval(finding, elapsed)?.state,
             current.declined(finding),
           ]),

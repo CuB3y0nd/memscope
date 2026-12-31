@@ -62,7 +62,16 @@ function clock(scenario: ReplayCase) {
       marker(check_id, timestamp(checked_at)),
     ),
     ...scenario.findings.flatMap(
-      ({ entry, seen, ready, proposed, reviewed, admitted, captured }) => {
+      ({
+        entry,
+        seen,
+        ready,
+        proposed,
+        reviewed,
+        admitted,
+        captured,
+        repair_attempts,
+      }) => {
         const stages = {
           proposal: proposed,
           review: reviewed,
@@ -74,6 +83,11 @@ function clock(scenario: ReplayCase) {
           marker(entry.id, seen * 1000),
           ...Object.entries(stages).flatMap(([stage, at]) =>
             at === undefined ? [] : [marker(`${entry.id}/${stage}`, at * 1000)],
+          ),
+          ...(repair_attempts ?? []).flatMap(({ experiment, settled }) =>
+            settled === undefined
+              ? []
+              : [marker("attempt/" + experiment, settled * 1000)],
           ),
         ];
       },
@@ -290,6 +304,17 @@ export function createPlayback(scenario: ReplayCase) {
     due,
     approval,
     progress,
+    repairAttempts(finding: (typeof records)[number], elapsed: number) {
+      return (finding.repair_attempts ?? []).flatMap(
+        ({ settled, ...attempt }) => {
+          const seenAt =
+            settled === undefined
+              ? finding.readyAt
+              : due("attempt/" + attempt.experiment);
+          return elapsed >= seenAt ? [attempt] : [];
+        },
+      );
+    },
     status,
     elapsed,
     get rate() {

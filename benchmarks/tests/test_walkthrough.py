@@ -97,7 +97,9 @@ def test_export_requires_the_original_automatic_answer_annotation(
         result = export_preview.recorded_finding(
             tmp_path, checks, {}, None, {"finding": [attempt]}
         )
-        assert result["repair_attempts"] == [attempt]
+        assert result["repair_attempts"] == [
+            attempt | {"settled": (pair / "verification.json").stat().st_mtime}
+        ]
 
 
 def test_export_retains_comparison_before_an_unsubmitted_revision(
