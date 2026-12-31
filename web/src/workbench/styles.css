@@ -193,23 +193,6 @@
     @apply font-medium hover:text-accent hover:underline;
   }
 
-  .inspect-check-row {
-    @apply relative;
-  }
-
-  .inspect-check-row-title {
-    @apply cursor-pointer text-start focus-visible:outline-none;
-  }
-
-  .inspect-check-row-title::after {
-    content: "";
-    @apply absolute inset-0;
-  }
-
-  .inspect-check-row-title:focus-visible::after {
-    @apply outline-2 -outline-offset-2 outline-accent;
-  }
-
   .finding-stage {
     @apply inline-flex items-baseline gap-2 font-medium;
   }

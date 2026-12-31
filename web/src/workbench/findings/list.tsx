@@ -245,8 +245,14 @@ export function FindingList({
                         return (
                           <tr
                             key={id}
-                            className={
-                              finding ? undefined : "inspect-check-row"
+                            className={finding ? undefined : "cursor-pointer"}
+                            onClick={
+                              finding
+                                ? undefined
+                                : () =>
+                                    void navigate({
+                                      search: { kind: "check", id },
+                                    })
                             }
                           >
                             <td className="finding-name">
@@ -262,12 +268,7 @@ export function FindingList({
                                 ) : (
                                   <button
                                     type="button"
-                                    className="finding-open inspect-check-row-title record-preview"
-                                    onClick={() =>
-                                      void navigate({
-                                        search: { kind: "check", id },
-                                      })
-                                    }
+                                    className="finding-open record-preview text-start"
                                   >
                                     {title}
                                   </button>

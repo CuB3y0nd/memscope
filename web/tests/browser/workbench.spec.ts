@@ -732,7 +732,15 @@ test("keeps findings without a published comparison in the inbox", async ({
   const checkRow = findings
     .getByRole("row")
     .filter({ hasText: "Collection Site Unclear" });
-  await checkRow.getByText("Check inconclusive").click({ force: true });
+  const checkTitle = checkRow.getByRole("button", {
+    name: "Collection Site Unclear",
+  });
+  const checkStatus = checkRow.getByText("Check inconclusive");
+  await checkTitle.hover();
+  await expect(checkTitle).toHaveCSS("text-decoration-line", "underline");
+  await checkStatus.hover();
+  await expect(checkTitle).toHaveCSS("text-decoration-line", "none");
+  await checkStatus.click();
   await expect(
     inspector(page).getByRole("heading", { name: "Inconclusive", exact: true }),
   ).toBeVisible();
@@ -748,9 +756,7 @@ test("keeps findings without a published comparison in the inbox", async ({
   await inspector(page)
     .getByRole("button", { name: "Close Inspector" })
     .click();
-  await checkRow
-    .getByRole("button", { name: "Collection Site Unclear" })
-    .press("Enter");
+  await checkTitle.press("Enter");
   await expect(
     inspector(page).getByText("Pick up from the yard."),
   ).toBeVisible();
