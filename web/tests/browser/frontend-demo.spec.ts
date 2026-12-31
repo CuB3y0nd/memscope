@@ -65,9 +65,11 @@ test.describe("frontend demo", () => {
     const [first] = kestrel.turns;
     if (!first) throw new Error("Missing Kestrel conversation");
     const clock = createPlayback(kestrel);
+    const fastestRate = 3.5;
     const minReplyTime =
-      (clock.due(first.result) - clock.due(first.input)) / 2.5;
-    const replyTimeout = Math.ceil(clock.due(first.result) / 2.5) + 15_000;
+      (clock.due(first.result) - clock.due(first.input)) / fastestRate;
+    const replyTimeout =
+      Math.ceil(clock.due(first.result) / fastestRate) + 15_000;
     test.setTimeout(replyTimeout + 20_000);
     const base = baseUrl ?? "";
     await request.post(base + "/demo/reset");
@@ -82,6 +84,8 @@ test.describe("frontend demo", () => {
       "1.5×",
       "2×",
       "2.5×",
+      "3×",
+      "3.5×",
     ]);
     await speed.evaluate((element) => {
       const native = Object.getOwnPropertyDescriptor(
@@ -121,20 +125,20 @@ test.describe("frontend demo", () => {
       has: workbench.getByRole("link", { name: prompt, exact: true }),
     });
     await expect(task.getByText("No recorded result")).toBeVisible();
-    for (const rate of ["1.5", "2", "1", "2.5"]) {
+    for (const rate of [1.5, 2, 1, 2.5, 3, fastestRate]) {
       const changed = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/demo/speed",
         { timeout: 5000 },
       );
-      await speed.selectOption(rate);
+      await speed.selectOption(String(rate));
       expect((await changed).ok()).toBe(true);
       await expect(speed).toBeEnabled();
       const state = await request.get(base + "/status");
-      expect(await state.json()).toMatchObject({ rate: Number(rate) });
-      await expect(visibleSpeed).toHaveText(`Playback ${rate}×`);
+      expect(await state.json()).toMatchObject({ rate });
+      await expect(visibleSpeed).toHaveText(`Playback ${String(rate)}×`);
     }
     await page.reload();
-    await expect(speed).toHaveValue("2.5");
+    await expect(speed).toHaveValue(String(fastestRate));
     await expect(firstPrompt).toHaveText(prompt);
 
     await expect(page.locator("#log .markdown").first()).toBeVisible({

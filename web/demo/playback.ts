@@ -35,7 +35,7 @@ export const sources = {
 };
 
 /** Playback rates available in the recorded REPLAY. */
-export const playbackRates = [1, 1.5, 2, 2.5] as const;
+export const playbackRates = [1, 1.5, 2, 2.5, 3, 3.5] as const;
 type PlaybackRate = (typeof playbackRates)[number];
 
 function timestamp(received: string) {

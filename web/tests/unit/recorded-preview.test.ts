@@ -55,12 +55,20 @@ test("changing playback speed continues from the same recorded position", () => 
 
     now.mockReturnValue(2400);
     expect(run.elapsed()).toBe(2000);
-    run.setRate(1.5);
+    run.setRate(3);
+    expect(run.elapsed()).toBe(2000);
     now.mockReturnValue(2800);
-    expect(run.elapsed()).toBe(2600);
+    expect(run.elapsed()).toBe(3200);
+    run.setRate(3.5);
+    expect(run.elapsed()).toBe(3200);
+    now.mockReturnValue(3200);
+    expect(run.elapsed()).toBe(4600);
+    run.setRate(1.5);
+    now.mockReturnValue(3600);
+    expect(run.elapsed()).toBe(5200);
     run.setRate(1);
-    now.mockReturnValue(3000);
-    expect(run.elapsed()).toBe(2800);
+    now.mockReturnValue(3800);
+    expect(run.elapsed()).toBe(5400);
   } finally {
     now.mockRestore();
   }
