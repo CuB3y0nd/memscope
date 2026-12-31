@@ -296,5 +296,6 @@ pub(super) fn result(
         requirements: evaluation.requirements,
         state_scope_invalid: evaluation.state_scope_invalid,
         gaps: evaluation.gaps,
+        uncertainty: None,
     })
 }

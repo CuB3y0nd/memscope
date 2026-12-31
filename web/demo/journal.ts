@@ -892,10 +892,7 @@ export function journal(
   const detail: FindingDetail = {
     finding: item,
     current: true,
-    repair_attempts:
-      item.investigation?.stage === "stopped" || item.has_comparison
-        ? (finding.repair_attempts ?? [])
-        : [],
+    repair_attempts: run?.repairAttempts(finding, elapsed) ?? [],
     ...(finding.transition
       ? { transition: finding.transition }
       : start && payload?.kind === "mutation" && !payload.extraction_event_id

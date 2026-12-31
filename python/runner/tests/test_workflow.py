@@ -589,7 +589,7 @@ def test_screening_reuses_only_exact_judgments_within_one_batch(
             "memscope_runner.workflow.screening.turn",
             return_value={
                 "w0": {"faithful": [0]},
-                "w1": {"unknown": "Unclear"},
+                "w1": {"unknown": None},
             },
         ) as review,
         patch(
@@ -1192,7 +1192,7 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
     ]
     assert schema(batch)["required"] == ["w0", "w1"]
     good: Row = {"faithful": [1]}
-    abstain: Row = {"unknown": "Insufficient evidence"}
+    abstain: Row = {"unknown": None}
 
     for missing in ({"w1": good}, {"w0": good | abstain, "w1": good}):
         partial = judgments(missing, {0, 1})
@@ -1229,6 +1229,24 @@ def test_original_slots_survive_batching_and_ambiguous_quotes() -> None:
             "witnesses": [1],
         }
     ]
+    note = {
+        "slot": 1,
+        "headline": "Travel timing uncertain",
+        "reason": "The source leaves the departure date open.",
+        "source_quote": "may travel",
+        "memory_quote": "is travelling",
+    }
+    undecided = judgments({"w0": {"unknown": note}}, {0})[0]
+    uncertainty = write.verification(undecided)
+    assert record(items(uncertainty["decisions"])[0])["holds"] is None
+    assert uncertainty["publication"] == {
+        "reason": "Travel timing uncertain\nThe source leaves the departure date open.",
+        "write_excerpt": "is travelling",
+        "source_excerpts": [{"slot": 1, "text": "may travel"}],
+    }
+    assert "publication" not in write.verification(
+        undecided | {"source_quote": "on Friday"}
+    )
     for doubtful in (
         decision[1] | {"slots": [2]},
         decision[0] | {"slot": 2, "source_quote": "2026-06-05"},

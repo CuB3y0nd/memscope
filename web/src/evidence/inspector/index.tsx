@@ -23,6 +23,7 @@ import { RunCheckButton } from "../../checks/run/selection";
 import { eventTitle } from "../activity/event-title";
 import { ReceiptTime } from "../activity/receipt-time";
 import { EvidenceLink } from "../links";
+import { inconclusiveTitle } from "../finding-title";
 import { CheckDetail } from "./check-detail";
 import { EventDetail } from "./event/detail";
 import { MemoryDetail } from "./memory-detail";
@@ -107,7 +108,12 @@ export default function Inspector({
       <div className="inspector-head">
         <div>
           <h2 ref={title} tabIndex={-1}>
-            {payload ? eventTitle(payload) : kinds[reference.kind]}
+            {selected?.kind === "check" &&
+            selected.value.outcome === "inconclusive"
+              ? inconclusiveTitle(selected.value)
+              : payload
+                ? eventTitle(payload)
+                : kinds[reference.kind]}
           </h2>
           {event ? (
             <p className="text-muted">

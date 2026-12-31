@@ -599,6 +599,10 @@ def main() -> None:
     assert (
         await_registration(approval, unrelated, "evaluated") == wrong_producer
     )
+    verify_uncertainty(
+        await_registration(automated[1], sibling, "pending")["job_id"],
+        held["job_id"],
+    )
     for rule in automated:
         request("checks/approvals/revoke", token=READ_TOKEN, body=rule)
     assert request("settings", token=READ_TOKEN)["analyst"] == "unavailable"
@@ -622,6 +626,59 @@ def main() -> None:
     )
 
     verify_authority_attribution()
+
+
+def verify_uncertainty(job: str, private_job: str) -> None:
+    """Publish only verified excerpts from an explicitly public review."""
+    pending = check("pending", job)
+    publication = {
+        "reason": "Train option unclear\nThe source does not establish a booking.",
+        "write_excerpt": "considering the train",
+        "source_excerpts": [{"slot": 4, "text": DENIAL}],
+    }
+    verification = {
+        "request_sha256": pending["request_sha256"],
+        "decisions": [
+            {
+                "holds": None,
+                "witnesses": [],
+                "basis": "Owner-only review basis.",
+            }
+        ],
+        "publication": publication,
+    }
+    check(
+        "verify",
+        verification
+        | {"publication": publication | {"write_excerpt": "invented trip"}},
+        job_id=job,
+        success=False,
+    )
+    private = check("pending", private_job)
+    check(
+        "verify",
+        verification
+        | {
+            "request_sha256": private["request_sha256"],
+            "publication": publication
+            | {"write_excerpt": "booked a train ticket"},
+        },
+        job_id=private_job,
+        success=False,
+    )
+    result = check("verify", verification, job_id=job)
+    assert result["outcome"] == "inconclusive"
+    assert result["uncertainty"] == {
+        "headline": "Train option unclear",
+        "explanation": "The source does not establish a booking.",
+        "stored_excerpt": "considering the train",
+        "source_excerpts": [DENIAL],
+    }
+    assert request(f"checks/{result['check_id']}", token=READ_TOKEN) == result
+    assert any(
+        item["kind"] == "inconclusive" and item["check"] == result
+        for item in request("findings/inbox", token=READ_TOKEN)["items"]
+    )
 
 
 def verify_authority_attribution() -> None:

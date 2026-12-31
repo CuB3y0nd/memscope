@@ -55,7 +55,7 @@ pnpm --dir web demo
 
 打开终端打印的地址，默认是 [REPLAY](http://127.0.0.1:5712/replay)。从 Kestrel、Maple、Cedar 中选一个，再打开 **Workbench** 同步查看任务记录、检查结果、Finding 和修复对照。点击 **Apply** 会播放录下来的修复过程，点击 **Retry question** 能看到那次运行里 Agent 重试后的实际回答。点击 **Choose another scenario** 会清空两个页面上的本轮记录。
 
-REPLAY 默认以 1× 按录制时的节奏播放。可在 **Speed** 中切到 1.5×、2× 或 2.5×，Workbench 会同步跟进。
+REPLAY 默认以 1× 按录制时的节奏播放。可在 **Speed** 中切到 1.5×、2×、2.5×、3× 或 3.5×，Workbench 会同步跟进。
 
 预览逐条回放 Benchmark Agent 的实际回答。无需登录或填写令牌，也无需 Docker、Rust、Python、本地模型或 Credits。Linux 上装好依赖后，也可以用 `./scripts/demo --frontend-only` 启动同一个预览。在终端按 Ctrl+C 停止预览。
 

@@ -55,7 +55,14 @@ const retainedFinding = z.object({
   ready: z.number(),
   comparison: findingExperiments.shape.experiments.element.nullable(),
   stops: z.array(stopReason),
-  repair_attempts: findingDetail.shape.repair_attempts.optional(),
+  repair_attempts: z
+    .array(
+      findingDetail.shape.repair_attempts.element.extend({
+        settled: z.number().optional(),
+      }),
+    )
+    .max(3)
+    .optional(),
   recheck: findingExperiments.shape.experiments.element.shape.repair_approval,
   repairTiming: z
     .object({

@@ -247,6 +247,14 @@ export const checkResult = z.strictObject({
   requirements: z.array(z.boolean().nullable()),
   state_scope_invalid: z.literal(true).optional(),
   gaps: z.array(z.string()),
+  uncertainty: z
+    .strictObject({
+      headline: z.string().min(1).max(96),
+      explanation: z.string().min(1).max(512),
+      stored_excerpt: z.string().min(1).max(512),
+      source_excerpts: z.array(z.string().min(1).max(512)).min(1).max(4),
+    })
+    .optional(),
 });
 /** Immutable result for one approval, recording and knowledge boundary. */
 export type CheckResult = z.infer<typeof checkResult>;

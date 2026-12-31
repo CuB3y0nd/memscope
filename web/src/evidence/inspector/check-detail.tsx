@@ -13,8 +13,7 @@ const verdicts = {
 
 /** Inspect an immutable result and open its actual subject. */
 export function CheckDetail({ check }: { check: CheckResult }) {
-  const undecided =
-    check.method === "independent_review" && check.outcome === "inconclusive";
+  const { uncertainty } = check;
   return (
     <section className="detail-stack">
       <h3>{verdicts[check.outcome]}</h3>
@@ -26,10 +25,50 @@ export function CheckDetail({ check }: { check: CheckResult }) {
           {new Date(check.checked_at).toLocaleString()}
         </time>
       </p>
-      <div className="detail-stack">
+      {uncertainty ? (
+        <section className="detail-stack">
+          <h4>What Couldn’t Be Verified</h4>
+          <p>{uncertainty.explanation}</p>
+          <dl className="grid gap-3">
+            <div className="rounded-md border border-rule px-3 py-2.5">
+              <dt className="mb-1 text-sm font-medium text-muted">
+                Source Evidence
+              </dt>
+              {uncertainty.source_excerpts.map((excerpt, index) => (
+                <dd
+                  key={`${String(index)}:${excerpt}`}
+                  className="leading-relaxed wrap-anywhere"
+                >
+                  {excerpt}
+                </dd>
+              ))}
+            </div>
+            <div className="rounded-md border border-rule px-3 py-2.5">
+              <dt className="mb-1 text-sm font-medium text-muted">
+                Stored Memory
+              </dt>
+              <dd className="leading-relaxed wrap-anywhere">
+                {uncertainty.stored_excerpt}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      ) : (
+        check.gaps.length > 0 && (
+          <section className="detail-stack">
+            <h4>Evidence Gaps</h4>
+            <ul className="reference-list">
+              {check.gaps.map((gap) => (
+                <li key={gap}>{gap}</li>
+              ))}
+            </ul>
+          </section>
+        )
+      )}
+      <section className="detail-stack">
         <h4>{check.check_name}</h4>
         <ApprovedCheck check={check.check} />
-      </div>
+      </section>
       <EvidenceLink
         reference={capturedEvent(
           check.subject.source_id,
@@ -39,25 +78,6 @@ export function CheckDetail({ check }: { check: CheckResult }) {
       >
         Open observed event
       </EvidenceLink>
-      {undecided && (
-        <section className="detail-stack" aria-label="Review Uncertainty">
-          <h4>Review Uncertainty</h4>
-          <p>
-            The reviewer could not establish whether the requirement was met.
-            This result names no specific missing evidence.
-          </p>
-        </section>
-      )}
-      {!undecided && check.gaps.length > 0 && (
-        <section className="detail-stack">
-          <h4>Evidence gaps</h4>
-          <ul className="reference-list">
-            {check.gaps.map((gap) => (
-              <li key={gap}>{gap}</li>
-            ))}
-          </ul>
-        </section>
-      )}
       {check.requirements.length > 1 && (
         <Disclosure className="content-field" label="Individual requirements">
           <ol className="reference-list">

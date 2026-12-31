@@ -91,8 +91,8 @@ findings, and comparisons. **Apply** plays back the recorded repair, and
 **Retry question** reveals the agent's actual reply from that run. **Choose
 another scenario** clears the recording from both views.
 
-REPLAY plays at the original pace at 1×. Use **Speed** for 1.5×, 2×, or
-2.5×. Workbench follows the same playback position.
+REPLAY plays at the original pace at 1×. Use **Speed** for 1.5×, 2×, 2.5×,
+3×, or 3.5×. Workbench follows the same playback position.
 
 The preview plays back real replies from the Benchmark Agent. It needs no
 login, access token, Docker, Rust, Python, local models, or Credits. On Linux,

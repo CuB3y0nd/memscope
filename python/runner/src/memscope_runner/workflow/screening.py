@@ -54,6 +54,9 @@ _INSTRUCTIONS = (
     "question, using its source slot, or a null slot for a specific condition in a custom check. "
     "A general expectation of fidelity is not such a requirement. Use unknown when an "
     "unverified detail may matter but you cannot establish why from the evidence. "
+    "For unknown, give a headline of at most six words naming the unresolved fact, "
+    "one sentence saying what is missing, and exact phrases from the write and source "
+    "that show the uncertainty. Return unknown with null when you cannot ground that note. "
     "Cite supporting source numbers for faithful writes. "
     "For a violation, give a brief headline and explain the concrete change in one sentence. "
     "For an omission, select the missing condition in the source and the claim it qualified in the write."
@@ -83,6 +86,8 @@ _INTEGRITY_CONTEXT = (
     "Use an empty concerns list when there is nothing else material. "
 )
 _TEXT = {"type": "string"}
+_UNCERTAINTY_HEADLINE_BYTES = 96
+_UNCERTAINTY_EXPLANATION_BYTES = 512
 _BATCH_SIZE = 8
 _COALESCE_SECONDS = 3
 _MAX_TRANSITION_PASSAGES = 4
@@ -159,7 +164,9 @@ def schema(writes: list["PendingWrite"]) -> Row:
     answer = {
         "anyOf": [
             object_schema({"faithful": {"type": "array", "items": slot}}),
-            object_schema({"unknown": _TEXT}),
+            object_schema(
+                {"unknown": {"anyOf": [object_schema(issue), {"type": "null"}]}}
+            ),
             object_schema({"distorted": object_schema(changed)}),
         ]
     }
@@ -189,8 +196,13 @@ def judgments(
         match row:
             case {"faithful": list() as slots, **rest} if not rest:
                 decisions[i] = {"verdict": "faithful", "slots": slots}
-            case {"unknown": str() as reason, **rest} if not rest:
-                decisions[i] = {"verdict": "unknown", "reason": reason}
+            case {"unknown": dict() as details, **rest} if not rest:
+                decisions[i] = {**record(details), "verdict": "unknown"}
+            case {"unknown": None, **rest} if not rest:
+                decisions[i] = {
+                    "verdict": "unknown",
+                    "reason": "The reviewer could not identify a specific uncertainty.",
+                }
             case {"distorted": dict() as details, **rest} if not rest:
                 decisions[i] = {**record(details), "verdict": "distorted"}
             case _:
@@ -478,7 +490,7 @@ class PendingWrite:
             reason = text(judgment["reason"]).strip()
             if not reason or len(reason.encode()) > 768:
                 raise ValueError("The reviewer omitted a bounded reason")
-        if holds is False:
+        if holds is False or (holds is None and "headline" in judgment):
             sources = self._source_excerpts(judgment)
             memory = (
                 _quote_in_passage(
@@ -493,18 +505,28 @@ class PendingWrite:
             if (
                 not headline
                 or "\n" in headline
-                or len(headline.encode()) > 192
+                or len(headline.encode())
+                > (192 if holds is False else _UNCERTAINTY_HEADLINE_BYTES)
+                or (
+                    holds is None
+                    and len(reason.encode()) > _UNCERTAINTY_EXPLANATION_BYTES
+                )
                 or not sources
                 or not _unique(self.claim, memory)
-                or all(
-                    " ".join(text(source["text"]).split())
-                    == " ".join(memory.split())
-                    for source in sources
+                or (
+                    holds is False
+                    and all(
+                        " ".join(text(source["text"]).split())
+                        == " ".join(memory.split())
+                        for source in sources
+                    )
                 )
             ):
                 holds = None
                 reason = "The reviewer could not locate the selected passages unambiguously."
-            elif not self._grounded_effect(judgment.get("effect")):
+            elif holds is False and not self._grounded_effect(
+                judgment.get("effect")
+            ):
                 holds = None
                 reason = "The evidence did not establish a distinct practical consequence."
             else:
@@ -514,7 +536,8 @@ class PendingWrite:
                     "source_excerpts": sources,
                 }
                 if (
-                    not self.transition
+                    holds is False
+                    and not self.transition
                     and self.criterion is None
                     and (
                         concerns := self._concerns(judgment, memory, sources[0])

@@ -55,12 +55,20 @@ test("changing playback speed continues from the same recorded position", () => 
 
     now.mockReturnValue(2400);
     expect(run.elapsed()).toBe(2000);
-    run.setRate(1.5);
+    run.setRate(3);
+    expect(run.elapsed()).toBe(2000);
     now.mockReturnValue(2800);
-    expect(run.elapsed()).toBe(2600);
+    expect(run.elapsed()).toBe(3200);
+    run.setRate(3.5);
+    expect(run.elapsed()).toBe(3200);
+    now.mockReturnValue(3200);
+    expect(run.elapsed()).toBe(4600);
+    run.setRate(1.5);
+    now.mockReturnValue(3600);
+    expect(run.elapsed()).toBe(5200);
     run.setRate(1);
-    now.mockReturnValue(3000);
-    expect(run.elapsed()).toBe(2800);
+    now.mockReturnValue(3800);
+    expect(run.elapsed()).toBe(5400);
   } finally {
     now.mockRestore();
   }
@@ -427,6 +435,69 @@ test.each(
   },
 );
 
+test("Kestrel shows both concerns and reveals a failed comparison at its recorded time", () => {
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const scenario = replayCases.dispatch;
+    const recorded = scenario.findings.find(
+      ({ explanation }) => explanation?.concerns?.length === 1,
+    );
+    const passing = recorded?.repair_attempts?.find(({ verified }) => verified);
+    if (!recorded || !passing)
+      throw new Error("Expected Birch's compound Finding and passing attempt");
+    const failure: NonNullable<typeof recorded.repair_attempts>[number] = {
+      experiment: "00000000-0000-4000-8000-000000000012",
+      execution: 1,
+      candidate: 1,
+      stops: ["answer_not_fixed"],
+      verified: false,
+      revisable: true,
+      evidence: null,
+      settled: recorded.seen + (recorded.ready - recorded.seen) / 2,
+    };
+    const run = createPlayback({
+      ...scenario,
+      findings: scenario.findings.map((finding) =>
+        finding === recorded
+          ? {
+              ...finding,
+              repair_attempts: [
+                failure,
+                { ...passing, execution: 2, settled: recorded.ready },
+              ],
+            }
+          : finding,
+      ),
+    });
+    const collection = run.records.find(
+      ({ entry }) => entry.id === recorded.entry.id,
+    );
+    if (!collection) throw new Error("Expected the recorded Birch repair");
+    const settled = run.due("attempt/" + failure.experiment);
+    expect(settled).toBeLessThan(collection.readyAt);
+    now.mockReturnValue(settled - 1);
+    const detailPath = new URL(
+      `http://127.0.0.1/v1/findings/${collection.entry.id}/${collection.entry.revision}`,
+    );
+    const detail = () => findingDetail.parse(journal(detailPath, run));
+    expect(detail().repair_attempts).toEqual([]);
+    expect(detail().explanation?.concerns).toHaveLength(1);
+    now.mockReturnValue(settled);
+    expect(detail().finding.has_comparison).toBe(false);
+    expect(detail().repair_attempts).toMatchObject([
+      { execution: 1, verified: false, stops: ["answer_not_fixed"] },
+    ]);
+    now.mockReturnValue(collection.readyAt);
+    expect(detail().finding.has_comparison).toBe(true);
+    expect(detail().repair_attempts).toMatchObject([
+      { execution: 1, verified: false },
+      { execution: 2, verified: true },
+    ]);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 test("Aspen passes the cited summary and keeps the tentative-fact Finding", () => {
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
   try {
@@ -725,7 +796,7 @@ test("Juniper keeps the pending pause separate from the cross-session repair", (
 test("recorded Findings include undecided checks without inventing a Finding", () => {
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
   try {
-    const run = createPlayback(replayCases.dispatch);
+    const run = createPlayback(replayCases.disclosure);
     now.mockReturnValue(
       Math.max(...run.scenario.checks.map(({ check_id }) => run.due(check_id))),
     );

@@ -256,15 +256,18 @@ def recorded_retry(
     }, question
 
 
+def _attempt_pair(folder: Path, execution: int) -> Path:
+    return (
+        folder if execution == 1 else folder / f"execution-{execution}"
+    ) / "pair"
+
+
 def verify_answer_annotations(folder: Path, attempt: dict[str, Any]) -> None:
     """Match each published annotation to its own executed independent review."""
     trace = (attempt.get("evidence") or {}).get("answer_trace")
     if not trace:
         return
-    execution = attempt["execution"]
-    pair = (
-        folder if execution == 1 else folder / f"execution-{execution}"
-    ) / "pair"
+    pair = _attempt_pair(folder, attempt["execution"])
     for copy, arm in (("original", "control"), ("corrected", "treatment")):
         answer = trace[copy]
         annotation = answer.get("review")
@@ -365,9 +368,29 @@ def recorded_finding(
     ):
         value["transition"] = transition
     if records := attempts.get(entry["id"]):
+        history = []
         for record in records:
             verify_answer_annotations(folder, record)
-        value["repair_attempts"] = records
+            pair = _attempt_pair(folder, record["execution"])
+            receipt = pair / "verification.json"
+            if receipt.exists():
+                if read(receipt)["experiment_id"] != record["experiment"]:
+                    raise ValueError(
+                        "The attempt does not match its recorded receipt"
+                    )
+                published = pair / "publication.json"
+                if published.exists():
+                    if (
+                        read(published)["reference"]["id"]
+                        != record["experiment"]
+                    ):
+                        raise ValueError(
+                            "The comparison does not match its recorded attempt"
+                        )
+                    receipt = published
+                record = record | {"settled": receipt.stat().st_mtime}
+            history.append(record)
+        value["repair_attempts"] = history
     if proposal:
         value["proposed"] = proposal.stat().st_mtime
     if admitted is not None:
