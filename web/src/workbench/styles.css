@@ -159,7 +159,7 @@
   }
 
   .findings-table table {
-    @apply w-full table-fixed border-collapse text-start text-sm;
+    @apply w-full table-fixed border-separate border-spacing-0 text-start text-sm;
   }
 
   .finding-status-col {
@@ -169,11 +169,11 @@
     width: 11.5rem;
   }
 
-  .findings-table tr {
+  .findings-table tr > :is(td, th) {
     @apply border-b border-rule;
   }
 
-  .findings-table tbody:last-of-type tr:last-child {
+  .findings-table tbody:last-of-type tr:last-child > :is(td, th) {
     @apply border-b-0;
   }
 
@@ -198,7 +198,7 @@
   }
 
   .inspect-check-row-title {
-    @apply cursor-pointer text-start font-medium focus-visible:outline-none;
+    @apply cursor-pointer text-start focus-visible:outline-none;
   }
 
   .inspect-check-row-title::after {
@@ -253,7 +253,12 @@
     }
 
     .findings-table tr {
-      @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 px-3 py-3;
+      @apply grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 border-b border-rule px-3 py-3;
+    }
+
+    .findings-table tbody:last-of-type tr:last-child,
+    .findings-table tr > :is(td, th) {
+      @apply border-b-0;
     }
 
     .findings-table td {

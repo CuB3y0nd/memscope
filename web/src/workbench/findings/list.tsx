@@ -262,7 +262,7 @@ export function FindingList({
                                 ) : (
                                   <button
                                     type="button"
-                                    className="inspect-check-row-title record-preview"
+                                    className="finding-open inspect-check-row-title record-preview"
                                     onClick={() =>
                                       void navigate({
                                         search: { kind: "check", id },
