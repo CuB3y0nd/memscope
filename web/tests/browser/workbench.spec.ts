@@ -619,10 +619,16 @@ test("keeps findings without a published comparison in the inbox", async ({
     requirements: [null],
     checked_at: "2026-02-17T00:00:00Z",
     through: "42",
-    method: "local",
+    method: "independent_review",
     method_version: 1,
     input: null,
-    gaps: ["The source is missing."],
+    gaps: ["The independent review could not decide the check."],
+    uncertainty: {
+      headline: "Collection Site Unclear",
+      explanation: "The source names the yard without identifying the gate.",
+      stored_excerpt: "Collect at the north gate.",
+      source_excerpts: ["Pick up from the yard."],
+    },
   };
   await page.route("**/v1/checks/undetermined-check", (route) =>
     route.fulfill({ json: unresolved }),
@@ -716,8 +722,26 @@ test("keeps findings without a published comparison in the inbox", async ({
   await expect(
     findings.getByText("Repair inconclusive", { exact: true }),
   ).toBeVisible();
-  await findings.getByRole("link", { name: "Unverified collection" }).click();
+  await expect(
+    findings.getByText("Collection Site Unclear", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    findings.getByRole("link", { name: "Collection Site Unclear" }),
+  ).toHaveCount(0);
+  await expect(findings.getByText("Unverified collection")).toHaveCount(0);
+  await findings
+    .getByRole("button", { name: "Inspect Collection Site Unclear" })
+    .click();
   await expect(
     inspector(page).getByRole("heading", { name: "Inconclusive", exact: true }),
+  ).toBeVisible();
+  await expect(
+    inspector(page).getByText(unresolved.uncertainty.explanation),
+  ).toBeVisible();
+  await expect(
+    inspector(page).getByText(unresolved.uncertainty.stored_excerpt),
+  ).toBeVisible();
+  await expect(
+    inspector(page).getByText("Pick up from the yard."),
   ).toBeVisible();
 });

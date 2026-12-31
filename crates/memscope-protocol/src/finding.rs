@@ -364,13 +364,13 @@ pub struct FindingMemoryUse {
     pub through: JournalPosition,
 }
 
-/// A reviewer-approved description and excerpts for a confirmed memory write violation.
+/// A reviewer-approved description and excerpts for a public memory write review.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FindingExplanation {
     /// A plain-language explanation approved for Workbench readers.
     pub reason: String,
-    /// A unique excerpt of the offending committed write.
+    /// A unique excerpt of the committed write.
     pub write_excerpt: Option<String>,
     /// Unique excerpts in the direct inputs, at most four for a state transition.
     pub source_excerpts: Vec<SourceExcerpt>,

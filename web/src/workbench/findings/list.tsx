@@ -1,18 +1,17 @@
 import { SelectField } from "../../ui/select-field";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarDays, Search } from "lucide-react";
 import { useState } from "react";
 import { ReviewLink } from "../../checks/pending/link";
 import type { ReviewPage } from "../../checks/pending/queue";
-import { EvidenceLink } from "../../evidence/links";
 import { readJournal } from "../../journal/client";
 import { findingPage, findingPath } from "../../journal/evidence/finding";
 import { ReadError } from "../../ui/status";
 import { subjectKey } from "../../evidence/finding-inbox";
 import { statusGroups, useFindingStages } from "./status";
 import { FindingConcernTag } from "../../evidence/finding-concern-tag";
-import { findingLabel } from "../../evidence/finding-title";
+import { findingLabel, inconclusiveTitle } from "../../evidence/finding-title";
 
 const checkedTime: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
@@ -39,6 +38,7 @@ export function FindingList({
   available: boolean | undefined;
   error: Error | null;
 }) {
+  const navigate = useNavigate({ from: "/findings" });
   const inbox = useInfiniteQuery({
     enabled: available === true,
     queryKey: ["findings", "inbox"],
@@ -62,13 +62,13 @@ export function FindingList({
   const items = (inbox.data?.pages.flatMap((page) => page.items) ?? []).map(
     (item) => {
       if (item.kind === "inconclusive") {
-        const { check_id, check_name, checked_at, gaps } = item.check;
+        const { check_id, check_name, checked_at } = item.check;
         return {
           item,
           id: check_id,
           checkName: check_name,
           date: checked_at,
-          title: item.preview ?? gaps[0] ?? check_name,
+          title: inconclusiveTitle(item.check),
           concerns: 0,
         };
       }
@@ -91,10 +91,14 @@ export function FindingList({
   };
   const needle = query.trim().toLowerCase();
   const candidates = items.filter(
-    ({ checkName, date, title }) =>
+    ({ item, checkName, date, title }) =>
       (!check || checkName === check) &&
       (!range || now - Date.parse(date) <= (ageLimits[range] ?? 0)) &&
-      [title, checkName].some((value) => value.toLowerCase().includes(needle)),
+      [
+        title,
+        checkName,
+        item.kind === "inconclusive" ? (item.preview ?? "") : "",
+      ].some((value) => value.toLowerCase().includes(needle)),
   );
   const stages = useFindingStages(
     candidates.flatMap(({ item }) =>
@@ -251,13 +255,23 @@ export function FindingList({
                                     {title}
                                   </Link>
                                 ) : (
-                                  <EvidenceLink
-                                    reference={{ kind: "check", id }}
-                                  >
-                                    <span className="record-preview">
+                                  <>
+                                    <span className="record-preview font-medium">
                                       {title}
                                     </span>
-                                  </EvidenceLink>
+                                    <button
+                                      type="button"
+                                      className="button quiet min-h-0 shrink-0 px-2 py-1 text-xs"
+                                      aria-label={`Inspect ${title}`}
+                                      onClick={() =>
+                                        void navigate({
+                                          search: { kind: "check", id },
+                                        })
+                                      }
+                                    >
+                                      Inspect
+                                    </button>
+                                  </>
                                 )}
                                 <FindingConcernTag count={concerns} />
                               </div>

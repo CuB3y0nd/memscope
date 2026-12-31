@@ -1,3 +1,5 @@
+import type { CheckResult } from "../journal/evidence/check";
+
 /** Title a Finding by the observed boundary that failed its independent check. */
 export function findingTitle(subject: string): string {
   switch (subject) {
@@ -64,4 +66,11 @@ export function reviewText(reason: string) {
     headline,
     explanation: text.slice(headline.length).trim() || headline,
   };
+}
+/** Name a check without a verdict from its published note or evidence status. */
+export function inconclusiveTitle(check: CheckResult): string {
+  return (
+    check.uncertainty?.headline ??
+    (check.method === "local" ? "Evidence Incomplete" : "Review Undecided")
+  );
 }

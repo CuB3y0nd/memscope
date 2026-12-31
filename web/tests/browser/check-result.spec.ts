@@ -110,11 +110,11 @@ test("opens a stored check and follows the exact observed task result", async ({
     detail.getByRole("heading", { name: "Inconclusive", exact: true }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("region", { name: "Review Uncertainty" }),
+    detail.getByRole("heading", { name: "Review Undecided" }),
   ).toBeVisible();
   await expect(
-    detail.getByRole("heading", { name: "Evidence gaps" }),
-  ).toHaveCount(0);
+    detail.getByText("The independent review could not decide the check."),
+  ).toBeVisible();
 
   permitted = false;
   await page.reload();

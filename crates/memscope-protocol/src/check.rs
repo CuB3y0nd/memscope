@@ -390,4 +390,21 @@ pub struct CheckResult {
     pub state_scope_invalid: bool,
     /// Explanation of known evidence limits.
     pub gaps: Vec<String>,
+    /// Reviewer-approved uncertainty tied to the exact public check operands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertainty: Option<ReviewUncertainty>,
+}
+
+/// What a public independent write review could not establish.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewUncertainty {
+    /// Short name of the unresolved fact.
+    pub headline: String,
+    /// What the evidence leaves open.
+    pub explanation: String,
+    /// Verbatim excerpt of the committed write.
+    pub stored_excerpt: String,
+    /// Verbatim excerpts of the direct inputs.
+    pub source_excerpts: Vec<String>,
 }

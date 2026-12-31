@@ -353,6 +353,7 @@ async fn store_review(
         requirements: vec![Some(outcome == CheckOutcome::Satisfied)],
         state_scope_invalid: false,
         gaps: vec![],
+        uncertainty: None,
     };
     sqlx::query(
         "INSERT INTO check_attempts (attempt_id, registration_id, through, recall_complete, result)

@@ -3,11 +3,10 @@
 pub(crate) mod publication;
 pub(in crate::checks) mod workbench;
 
-use memscope_protocol::check::CheckPreset;
 use memscope_protocol::check::review::VerifiedCheck;
 use memscope_protocol::check::{
-    ApprovedReference, BoundReference, CheckOutcome, CheckPreview, CheckRef, CheckRegistration,
-    CheckResult, CheckStatus, PrepareCheck, SemanticRequest,
+    ApprovedReference, BoundReference, CheckOutcome, CheckPreset, CheckPreview, CheckRef,
+    CheckRegistration, CheckResult, CheckStatus, PrepareCheck, ReviewUncertainty, SemanticRequest,
 };
 use memscope_protocol::evidence::EventRef;
 use memscope_protocol::observation::Observation;
@@ -15,7 +14,9 @@ use serde::Serialize;
 use sqlx::{FromRow, PgConnection, PgPool, types::Json};
 
 use super::access::CheckActor;
-use super::administration::{Binding, CheckAdministration, CheckError, binding, position, subject};
+use super::administration::{
+    Binding, CheckAdministration, CheckError, binding, position, subject, valid_text,
+};
 use super::profile::METHOD_VERSION;
 use super::qualification::QualifiedCheck;
 use super::reference;
@@ -180,18 +181,47 @@ async fn verify(
         return Err(CheckError::Conflict);
     }
     let decision = check.decide(&verified.decisions)?;
-    let result = result(&job.attempt_id, &selection, &approved, decision)?;
-    if let Some(explanation) = &verified.publication
-        && (approved.private
-            || result.outcome != CheckOutcome::Violated
+    let mut result = result(&job.attempt_id, &selection, &approved, decision)?;
+    if let Some(explanation) = verified.publication {
+        if approved.private
             || (!explanation.concerns.is_empty()
                 && !matches!(
                     approved.registered_question.0,
                     memscope_protocol::check::CheckQuestion::Preset
                 ))
-            || !check.matches_publication(explanation))
-    {
-        return Err(CheckError::InvalidJudgment);
+            || !check.matches_publication(&explanation)
+        {
+            return Err(CheckError::InvalidJudgment);
+        }
+        match result.outcome {
+            CheckOutcome::Violated => {}
+            CheckOutcome::Inconclusive if actor.owner && explanation.concerns.is_empty() => {
+                let (headline, detail) = explanation
+                    .reason
+                    .split_once('\n')
+                    .filter(|(headline, detail)| {
+                        valid_text(headline, 96) && valid_text(detail, 512)
+                    })
+                    .ok_or(CheckError::InvalidJudgment)?;
+                let stored_excerpt = explanation
+                    .write_excerpt
+                    .ok_or(CheckError::InvalidJudgment)?;
+                if explanation.source_excerpts.is_empty() {
+                    return Err(CheckError::InvalidJudgment);
+                }
+                result.uncertainty = Some(ReviewUncertainty {
+                    headline: headline.to_owned(),
+                    explanation: detail.to_owned(),
+                    stored_excerpt,
+                    source_excerpts: explanation
+                        .source_excerpts
+                        .into_iter()
+                        .map(|quote| quote.text)
+                        .collect(),
+                });
+            }
+            _ => return Err(CheckError::InvalidJudgment),
+        }
     }
     sqlx::query("UPDATE check_attempts SET result = $2, proof = $3 WHERE attempt_id = $1")
         .bind(&job.attempt_id)
