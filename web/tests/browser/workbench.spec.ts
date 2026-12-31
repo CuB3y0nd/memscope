@@ -729,9 +729,10 @@ test("keeps findings without a published comparison in the inbox", async ({
     findings.getByRole("link", { name: "Collection Site Unclear" }),
   ).toHaveCount(0);
   await expect(findings.getByText("Unverified collection")).toHaveCount(0);
-  await findings
-    .getByRole("button", { name: "Inspect Collection Site Unclear" })
-    .click();
+  const checkRow = findings
+    .getByRole("row")
+    .filter({ hasText: "Collection Site Unclear" });
+  await checkRow.getByText("Check inconclusive").click({ force: true });
   await expect(
     inspector(page).getByRole("heading", { name: "Inconclusive", exact: true }),
   ).toBeVisible();
@@ -741,6 +742,15 @@ test("keeps findings without a published comparison in the inbox", async ({
   await expect(
     inspector(page).getByText(unresolved.uncertainty.stored_excerpt),
   ).toBeVisible();
+  await expect(
+    inspector(page).getByText("Pick up from the yard."),
+  ).toBeVisible();
+  await inspector(page)
+    .getByRole("button", { name: "Close Inspector" })
+    .click();
+  await checkRow
+    .getByRole("button", { name: "Collection Site Unclear" })
+    .press("Enter");
   await expect(
     inspector(page).getByText("Pick up from the yard."),
   ).toBeVisible();

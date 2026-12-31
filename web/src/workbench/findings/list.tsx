@@ -243,7 +243,12 @@ export function FindingList({
                             ? findingPath(item.entry)
                             : undefined;
                         return (
-                          <tr key={id}>
+                          <tr
+                            key={id}
+                            className={
+                              finding ? undefined : "inspect-check-row"
+                            }
+                          >
                             <td className="finding-name">
                               <div className="finding-title-line">
                                 {finding ? (
@@ -255,23 +260,17 @@ export function FindingList({
                                     {title}
                                   </Link>
                                 ) : (
-                                  <>
-                                    <span className="record-preview font-medium">
-                                      {title}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      className="button quiet min-h-0 shrink-0 px-2 py-1 text-xs"
-                                      aria-label={`Inspect ${title}`}
-                                      onClick={() =>
-                                        void navigate({
-                                          search: { kind: "check", id },
-                                        })
-                                      }
-                                    >
-                                      Inspect
-                                    </button>
-                                  </>
+                                  <button
+                                    type="button"
+                                    className="inspect-check-row-title record-preview"
+                                    onClick={() =>
+                                      void navigate({
+                                        search: { kind: "check", id },
+                                      })
+                                    }
+                                  >
+                                    {title}
+                                  </button>
                                 )}
                                 <FindingConcernTag count={concerns} />
                               </div>
