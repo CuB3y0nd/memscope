@@ -165,6 +165,18 @@ def test_rejects_tool_events(event: dict[str, object]) -> None:
         _decision(events, _SCHEMA)
 
 
+def test_rejected_event_reports_its_type_without_its_content() -> None:
+    """Retain actionable diagnostics without disclosing the rejected payload."""
+    events = (
+        b'{"role":"tool","type":"tool.call","content":"private evidence"}\n'
+    )
+    with pytest.raises(
+        ValueError, match="role='tool', type='tool.call'"
+    ) as error:
+        _decision(events, _SCHEMA)
+    assert "private evidence" not in str(error.value)
+
+
 def test_rejects_response_outside_the_schema() -> None:
     """Kimi has no output-schema flag, so Core's provider validates the result."""
     events = (

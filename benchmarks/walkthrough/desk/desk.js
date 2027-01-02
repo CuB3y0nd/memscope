@@ -60,7 +60,8 @@ function renderHeld(item, turn, workbench) {
   const state = turn.retry ?? "held";
   if (item.dataset.retryState === state) return;
   const usage = turn.role === "usage_repair";
-  const contextRepair = turn.retry_action?.startsWith("Repair context") ?? false;
+  const contextRepair =
+    turn.retry_action?.startsWith("Repair context") ?? false;
   const paused = !usage && (state === "held" || state === "available");
   const newFinding = !item.dataset.retryState;
   item.dataset.retryState = state;
@@ -82,8 +83,13 @@ function renderHeld(item, turn, workbench) {
         awaiting_decision: "Memory usage error",
         approved: "Repair approved",
         running: contextRepair ? "Repairing context" : "Repairing recall",
-        complete: contextRepair ? "Memory use repaired" : "Memory recall repaired",
-        failed: contextRepair ? "Context repair failed" : "Recall repair failed",
+        complete: contextRepair
+          ? "Memory use repaired"
+          : "Memory recall repaired",
+        declined: "Repair declined",
+        failed: contextRepair
+          ? "Context repair failed"
+          : "Recall repair failed",
       }[state]
     : {
         held: "Reply paused",
@@ -96,9 +102,11 @@ function renderHeld(item, turn, workbench) {
   if (paused || usage) {
     const reason = document.createElement("p");
     reason.textContent = usage
-      ? contextRepair
-        ? "The reply omitted required information because a recalled memory was not submitted. Repair only context inclusion on an isolated copy; stored memories stay unchanged."
-        : "The reply omitted required information because native recall did not return every needed memory. Repair only recall breadth on an isolated copy; stored memories stay unchanged."
+      ? state === "declined"
+        ? "The patch was not applied. No repair or confirmation turn was sent."
+        : contextRepair
+          ? "The reply omitted required information because a recalled memory was not submitted. Repair only context inclusion on an isolated copy; stored memories stay unchanged."
+          : "The reply omitted required information because native recall did not return every needed memory. Repair only recall breadth on an isolated copy; stored memories stay unchanged."
       : {
           memory_review_pending:
             "This reply would use a memory flagged for review.",
@@ -174,6 +182,8 @@ function show(data) {
   status.dataset.state = data.state;
   status.textContent = {
     running: "In progress",
+    awaiting_decision: "Paused for repair decision",
+    repairing: "Applying approved repair",
     complete: "Conversation complete",
     interrupted: "Interrupted",
   }[data.state];
@@ -241,7 +251,9 @@ async function refresh() {
       (turn) =>
         ((turn.role === "held" && turn.reason === "memory_review_pending") ||
           turn.role === "usage_repair") &&
-        ["available", "awaiting_decision", "approved", "running"].includes(turn.retry),
+        ["available", "awaiting_decision", "approved", "running"].includes(
+          turn.retry,
+        ),
     );
     if (data.state !== "running" && data.review_finished && !retryPending)
       return;

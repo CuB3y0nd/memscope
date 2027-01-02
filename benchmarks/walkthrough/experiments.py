@@ -29,6 +29,7 @@ def register_usage_experiments(
                     "request_id": request,
                     "question": text(frame["question"]),
                     "original_answer": text(original["answer"]),
+                    "expected_answer": retry.expected_answer,
                     "original_recall": {
                         "top_k": recall["top_k"],
                         "limit": recall["limit"],
@@ -50,8 +51,10 @@ def advance_usage_experiments(
     desk: "Desk",
     retries: Mapping[str, RecallRetry],
     experiments: Mapping[str, str],
+    *,
+    automatic: bool = False,
 ) -> None:
-    """Claim approved experiments and queue each isolated retry exactly once."""
+    """Execute launch-approved repairs or wait for an explicit browser decision."""
     for request, experiment_id in experiments.items():
         retry = retries[request]
         finding = retry.finding
@@ -62,7 +65,25 @@ def advance_usage_experiments(
                 for row in map(record, items(owner.api(path)["experiments"]))
                 if row["experiment_id"] == experiment_id
             ]
-            if len(matches) != 1 or matches[0]["state"] != "approved":
+            if len(matches) != 1:
+                continue
+            state = matches[0]["state"]
+            if automatic and state == "awaiting_decision":
+                dispatch(
+                    WORKER,
+                    "context_repair",
+                    {
+                        "method": "approve",
+                        "params": {"experiment_id": experiment_id},
+                    },
+                    database=owner.database,
+                )
+                state = "approved"
+            if state == "declined":
+                if desk.protect_replies:
+                    desk.decline_retry(request)
+                continue
+            if state != "approved":
                 continue
             dispatch(
                 WORKER,
@@ -70,7 +91,9 @@ def advance_usage_experiments(
                 {"method": "begin", "params": {"experiment_id": experiment_id}},
                 database=owner.database,
             )
-            if not desk.approve_retry(request) or not desk.request_retry(request):
+            if not desk.approve_retry(request) or not desk.request_retry(
+                request
+            ):
                 complete_usage_experiment(
                     owner,
                     experiment_id,
@@ -78,7 +101,9 @@ def advance_usage_experiments(
                     "The isolated retry could not be queued.",
                 )
         except Exception:
-            logging.exception("Could not advance context repair %s", experiment_id)
+            logging.exception(
+                "Could not advance context repair %s", experiment_id
+            )
 
 
 def complete_usage_experiment(
@@ -106,6 +131,12 @@ def complete_usage_experiment(
 
 class Desk(Protocol):
     """Type-only protocol for the replay queue used by the walkthrough."""
+
+    protect_replies: bool
+
+    def decline_retry(self, request: str) -> bool:
+        """End a paused conversation without executing a declined repair."""
+        ...
 
     def approve_retry(self, request: str) -> bool:
         """Mark one Core-approved experiment as ready to queue."""

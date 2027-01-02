@@ -101,7 +101,10 @@ def _decision(
                 raise ValueError("Expected one fresh Kimi Code session")
             session_id = candidate
         elif role != "meta" or kind != "system.version":
-            raise ValueError("Unexpected tool or event in the Kimi Code turn")
+            raise ValueError(
+                "Unexpected tool or event in the Kimi Code turn: "
+                f"role={role!r}, type={kind!r}"
+            )
     if message is None or session_id is None:
         raise ValueError(
             "Kimi Code response or session identity is unavailable"

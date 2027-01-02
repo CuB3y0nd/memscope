@@ -132,6 +132,14 @@ function Experiment({
           <RecordedMarkdown text={experiment.original_answer} />
         </section>
       </section>
+      <section aria-label="Expected answer" className="comparison-limit">
+        <h3>Expected answer after repair</h3>
+        <RecordedMarkdown text={experiment.expected_answer} />
+        <p className="text-muted">
+          This is the repair plan&apos;s prediction. Approval runs the isolated
+          experiment and records the actual repaired answer separately.
+        </p>
+      </section>
       <RecallPatch experiment={experiment} />
       {experiment.state === "awaiting_decision" && (
         <RepairDecision experiment={experiment} selection={selection} />

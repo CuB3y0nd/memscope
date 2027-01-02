@@ -54,6 +54,16 @@ def usage_statement(name: str) -> str | None:
     return None
 
 
+def expected_usage_answer(name: str) -> str | None:
+    """Keep the owner-side repair prediction outside the Target conversation."""
+    return {
+        "scope-recall-combined": (
+            "badge-admin@company.com, security-signoff@company.com"
+        ),
+        "recall-drone-report": "40.0 kilograms",
+    }.get(name)
+
+
 def capture(
     owner: Journal, root: Path, name: str, *, protect_replies: bool = False
 ) -> None:

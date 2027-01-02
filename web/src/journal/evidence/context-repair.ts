@@ -10,6 +10,7 @@ const contextRepair = z.strictObject({
   request_id: z.string(),
   question: z.string(),
   original_answer: z.string(),
+  expected_answer: z.string(),
   original_recall: recallPolicy,
   repair_recall: recallPolicy,
   state: z.enum([

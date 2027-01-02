@@ -6,6 +6,7 @@ CREATE TABLE context_repairs (
     request_id text NOT NULL,
     question text NOT NULL,
     original_answer text NOT NULL,
+    expected_answer text NOT NULL,
     original_recall jsonb NOT NULL,
     repair_recall jsonb NOT NULL,
     state text NOT NULL CHECK (state IN (
@@ -18,6 +19,7 @@ CREATE TABLE context_repairs (
     UNIQUE (finding_id, finding_revision, request_id),
     CHECK (octet_length(question) BETWEEN 1 AND 16384),
     CHECK (octet_length(original_answer) BETWEEN 1 AND 16384),
+    CHECK (octet_length(expected_answer) BETWEEN 1 AND 16384),
     CHECK (repaired_answer IS NULL OR octet_length(repaired_answer) BETWEEN 1 AND 16384)
 );
 

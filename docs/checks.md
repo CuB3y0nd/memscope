@@ -164,9 +164,15 @@ the worker settles each opened job as inconclusive with an unavailable-review
 basis before stopping the replay; it does not leave pending work or publish a
 Finding without a semantic decision. No write-repair investigation starts from
 this context check. A separate Context Repair Experiment stores the original
-answer and recall settings, the proposed patch, and the isolated result. It
-waits for the operator's explicit approval before one execution. Stored memories
-stay unchanged. Repeated decisions, claims, or completions conflict.
+answer and recall settings, an owner-supplied expected answer, the proposed
+patch, and the isolated result. The expectation is a repair prediction, not the
+observed answer. The experiment waits for the operator's explicit approval
+before one execution and records the actual repaired answer separately. Stored
+memories stay unchanged. Repeated decisions, claims, or completions conflict.
+Either Memory Usage REPLAY launch choice can instead authorize one automatic
+isolated repair. Its pause option keeps the original wrong answer as evidence
+and stops all further user and model turns until the operator approves or
+declines.
 
 A reviewer accepts inferences supported at the precision the write
 claims. A violation needs two unambiguous excerpts that support different

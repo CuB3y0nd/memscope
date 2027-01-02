@@ -39,7 +39,11 @@ from benchmarks.walkthrough.retry import (
     available_retries,
     available_usage_retries,
 )
-from benchmarks.walkthrough.traffic import replay_timeout, usage_statement
+from benchmarks.walkthrough.traffic import (
+    MEMORY_USAGE_SCENARIOS,
+    replay_timeout,
+    usage_statement,
+)
 
 
 def _enable(owner: Journal) -> None:
@@ -88,7 +92,9 @@ def _replay(owner: Journal, desk: Desk) -> None:
             "benchmarks.walkthrough.traffic",
             str(desk.directory),
             desk.name,
-            "protect" if desk.protect_replies else "observe",
+            "protect"
+            if desk.protect_replies and desk.name not in MEMORY_USAGE_SCENARIOS
+            else "observe",
         ],
         owner.environment(),
     ) as application:
@@ -130,8 +136,8 @@ def _launch(
     root.mkdir(mode=0o700)
     owner.connect()
     _enable(owner)
-    memory_usage = (
-        desk.name in catalog("memory-utilization") and not desk.protect_replies
+    memory_usage = desk.name in catalog("memory-utilization") and (
+        not desk.protect_replies or desk.name in MEMORY_USAGE_SCENARIOS
     )
     with owner.owner():
         approval = approve_preset(
@@ -267,7 +273,14 @@ def _walk(root: Path) -> None:
             desk.finish_review()
             print(message, flush=True)
         while True:
-            advance_usage_experiments(owner, desk, usage_retries, experiments)
+            advance_usage_experiments(
+                owner,
+                desk,
+                usage_retries,
+                experiments,
+                automatic=desk.name in MEMORY_USAGE_SCENARIOS
+                and not desk.protect_replies,
+            )
             _retry(
                 desk,
                 deployment,

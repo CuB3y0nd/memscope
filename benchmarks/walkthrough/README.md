@@ -123,10 +123,19 @@ the missing requirement and selects literal request and submitted-memory
 highlights. Open **View finding** for the context verdict or **Traces** for the
 actual recall and submitted context.
 
-**Repair context (limit = 2)** then retries the same question from an isolated
-copy of the exact original checkpoint. Both stored memories and their native
-recall remain intact; only context inclusion changes. The repaired answer should
-contain both badge-admin and security-signoff, providing a direct
+For North, leave **Pause after a memory usage error** clear to authorize one
+automatic isolated repair when you start the conversation. Select it instead to
+pause after the original wrong answer. While paused, REPLAY sends no further user
+or model turns, including the repair question and its confirmation. The Finding
+remains available while you decide; declining ends the conversation without a
+repair turn.
+
+**Repair Experiment** shows the owner-supplied expected answer with both required
+addresses before the decision. **Approve and apply** then retries the same question
+from an isolated copy of the exact original checkpoint. Both stored memories and
+their native recall remain intact; only context inclusion changes. The actual
+repaired answer is recorded separately and should contain both badge-admin and
+security-signoff, providing a direct
 correct-memory/incorrect-behavior comparison before the repair and the required
 behavior afterward. A separate read-only confirmation question then runs on the
 same isolated state, so REPLAY includes a real post-repair exchange as well.
@@ -148,9 +157,16 @@ compares the current question, native recall, and submitted context, then
 explains which required rule was absent and selects literal request and
 submitted-memory highlights.
 
+For Falcon, the launch choice has the same behavior as for North: leave **Pause
+after a memory usage error** clear to authorize one automatic isolated repair,
+or select it to stop all repair and confirmation turns until an explicit
+decision. Declining ends the paused conversation without another model turn.
+
 REPLAY shows a red **Memory usage error** with a link to the Finding. Open
-**Repair Experiment** to compare the original answer and the proposed
-`top_k = 2, limit = 2` patch. Choose **Approve and apply** to run the same
+**Repair Experiment** to compare the original answer, the owner-supplied
+expected answer `40.0 kilograms`, and the proposed `top_k = 2, limit = 2` patch.
+The expected answer is a prediction; the actual repaired answer remains empty
+until approval and isolated execution. Choose **Approve and apply** to run the same
 question once from an isolated copy of the exact original checkpoint. Stored
 memories stay unchanged; only native recall breadth changes. The repaired answer
 should be `40.0 kilograms`, demonstrating that the original fault came from

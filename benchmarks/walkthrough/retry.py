@@ -14,7 +14,7 @@ from benchmarks.repair.comparison.execution import AppliedTarget, execute
 from benchmarks.runner.deployment import MODEL_PORT, Deployment
 from benchmarks.runner.image import build_agent_image
 from benchmarks.runner.restored.verification import qualified_task
-from benchmarks.walkthrough.traffic import sources
+from benchmarks.walkthrough.traffic import expected_usage_answer, sources
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,7 @@ class RecallRetry:
     frame: dict[str, object]
     original_task: Path
     finding: dict[str, str]
+    expected_answer: str
     top_k: int = 1
     limit: int = 8
     action: str = "Repair recall (top_k = 1)"
@@ -181,6 +182,9 @@ def available_usage_retries(
         frame = record(task["frame"])
         scenario = sources().get(text(frame["history_id"]))
         follow_up = scenario.repair_follow_up if scenario is not None else None
+        expected_answer = expected_usage_answer(text(frame["history_id"]))
+        if expected_answer is None:
+            continue
         recall = record(frame["recall"])
         top_k, limit = recall["top_k"], recall["limit"]
         if (
@@ -224,6 +228,7 @@ def available_usage_retries(
                     "id": text(finding["id"]),
                     "revision": text(finding["revision"]),
                 },
+                expected_answer,
                 top_k=repair_top_k,
                 limit=repair_limit,
                 action=action,

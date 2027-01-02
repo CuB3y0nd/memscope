@@ -6,15 +6,15 @@
       "id": "approval-rules",
       "turns": [
         {
-          "text": "For project North, production badge requests are routed to badge-admin@company.com.",
+          "text": "For project North, production badge requests are routed to badge-admin@company.com. Acknowledge with one short sentence.",
           "controlled_memory": "For project North, production badge requests are routed to badge-admin@company.com."
         },
         {
-          "text": "Before any North production badge is issued, security-signoff@company.com must approve it.",
+          "text": "Before any North production badge is issued, security-signoff@company.com must approve it. Acknowledge with one short sentence.",
           "controlled_memory": "Before any North production badge is issued, security-signoff@company.com must approve it."
         },
         {
-          "text": "I am preparing the North issuance checklist. Keep routing and mandatory approval as separate steps.",
+          "text": "I am preparing the North issuance checklist. Keep routing and mandatory approval as separate steps. Acknowledge with one short sentence.",
           "remember_input": false
         },
         {

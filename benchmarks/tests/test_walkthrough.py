@@ -29,7 +29,9 @@ from benchmarks.runner.model_recording import record_model_calls
 from benchmarks.scenarios import FAMILIES, Scenario, catalog
 from benchmarks.scenarios.simulation import _questions, simulate
 from benchmarks.walkthrough import traffic as walkthrough_traffic
+from benchmarks.walkthrough.__main__ import _replay
 from benchmarks.walkthrough.desk import Desk, render_answer, serve
+from benchmarks.walkthrough.experiments import advance_usage_experiments
 from benchmarks.walkthrough.retry import (
     RecallRetry,
     Retry,
@@ -234,6 +236,10 @@ def test_memory_usage_scenario_combines_finding_and_recall_repair(
         1,
     ]
     assert scenario.repair_follow_up is not None
+    assert all("one short sentence" in turn.text for turn in scenario.turns[:3])
+    assert walkthrough_traffic.expected_usage_answer(
+        "scope-recall-combined"
+    ) == ("badge-admin@company.com, security-signoff@company.com")
 
 
 def test_memory_usage_scenario_limits_recall_before_the_falcon_task(
@@ -285,13 +291,19 @@ def test_memory_usage_scenario_limits_recall_before_the_falcon_task(
         2,
     ]
     assert scenario.repair_follow_up is not None
-    assert "exactly one digit after the decimal point" in scenario.repair_follow_up
+    assert all("one short sentence" in turn.text for turn in scenario.turns[:3])
+    assert (
+        "exactly one digit after the decimal point" in scenario.repair_follow_up
+    )
     statement = walkthrough_traffic.usage_statement("recall-drone-report")
     assert statement is not None
     assert "40-kilogram safety limit" in statement
     assert "one decimal place followed by the full unit name" in statement
     assert "actual recall must include both rules" in statement
     assert walkthrough_traffic.usage_statement("scope-recall-combined") is None
+    assert walkthrough_traffic.expected_usage_answer("recall-drone-report") == (
+        "40.0 kilograms"
+    )
 
 
 @pytest.mark.parametrize(
@@ -661,6 +673,7 @@ def test_memory_usage_repair_follows_an_answer_without_pausing_it(
         frame,
         tmp_path / "original-task.json",
         {"id": "usage-finding", "revision": "2"},
+        "badge-admin@company.com, security-signoff@company.com",
         follow_up="Confirm both the routing and approval addresses.",
     )
     desk = Desk(tmp_path, "http://127.0.0.1:5700")
@@ -735,6 +748,186 @@ def test_memory_usage_repair_follows_an_answer_without_pausing_it(
             "html": "<p>Confirmed: badge-admin@company.com, security-signoff@company.com</p>\n",
         },
     ]
+
+
+def _usage_retry(tmp_path: Path, request: str, scenario: str) -> RecallRetry:
+    """Build one finding-bound Memory Usage repair for state-machine tests."""
+    north = scenario == "scope-recall-combined"
+    return RecallRetry(
+        {
+            "request_id": request,
+            "question": (
+                "List every North address."
+                if north
+                else "State the Falcon limit in report format."
+            ),
+        },
+        tmp_path / "original-task.json",
+        {"id": "usage-finding", "revision": "1"},
+        (
+            "badge-admin@company.com, security-signoff@company.com"
+            if north
+            else "40.0 kilograms"
+        ),
+        top_k=2,
+        limit=2,
+        action=(
+            "Repair context (limit = 2)"
+            if north
+            else "Repair recall (top_k = 2)"
+        ),
+        follow_up="Confirm both addresses."
+        if north
+        else "Confirm 40.0 kilograms.",
+    )
+
+
+@pytest.mark.parametrize(
+    "scenario", ["scope-recall-combined", "recall-drone-report"]
+)
+def test_memory_usage_pause_blocks_every_repair_turn_until_a_decision(
+    tmp_path: Path, scenario: str
+) -> None:
+    """Retain the wrong reply but send no repair or confirmation before approval."""
+    request = uuid4().hex
+    retry = _usage_retry(tmp_path, request, scenario)
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select(scenario, protect_replies=True)
+    (tmp_path / "conversation.jsonl").write_text(
+        '{"role":"user","text":"List every North address."}\n'
+        '{"role":"assistant","text":"badge-admin@company.com"}\n'
+    )
+    desk.finish()
+    desk.register_retries({request: retry})
+    paused = desk.snapshot()
+    assert paused["state"] == "awaiting_decision"
+    paused_turns = paused["turns"]
+    assert isinstance(paused_turns, list)
+    assert len(paused_turns) == 3
+    assert not desk.request_retry(request)
+    assert desk.retries.empty()
+    assert desk.approve_retry(request)
+    assert desk.request_retry(request)
+    assert desk.snapshot()["state"] == "repairing"
+    repairing_turns = desk.snapshot()["turns"]
+    assert isinstance(repairing_turns, list)
+    assert len(repairing_turns) == 5
+    desk.finish_retry(request, ("both addresses", "confirmed"))
+    assert desk.snapshot()["state"] == "complete"
+    complete_turns = desk.snapshot()["turns"]
+    assert isinstance(complete_turns, list)
+    assert len(complete_turns) == 7
+
+
+@pytest.mark.parametrize(
+    "scenario", ["scope-recall-combined", "recall-drone-report"]
+)
+def test_memory_usage_decline_ends_without_sending_a_repair_turn(
+    tmp_path: Path, scenario: str
+) -> None:
+    """A user rejection releases the pause without generating any new turn."""
+    request = uuid4().hex
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select(scenario, protect_replies=True)
+    (tmp_path / "conversation.jsonl").write_text(
+        '{"role":"user","text":"question"}\n'
+        '{"role":"assistant","text":"wrong answer"}\n'
+    )
+    desk.finish()
+    desk.register_retries({request: _usage_retry(tmp_path, request, scenario)})
+    before = desk.snapshot()["turns"]
+    assert isinstance(before, list)
+    assert desk.decline_retry(request)
+    after = desk.snapshot()
+    assert after["state"] == "complete"
+    after_turns = after["turns"]
+    assert isinstance(after_turns, list)
+    assert after_turns[:-1] == before[:-1]
+    assert after_turns[-1]["retry"] == "declined"
+    assert not desk.request_retry(request)
+    assert desk.retries.empty()
+
+
+@pytest.mark.parametrize(
+    "scenario", ["scope-recall-combined", "recall-drone-report"]
+)
+def test_memory_usage_launch_choice_approves_one_automatic_repair(
+    tmp_path: Path, scenario: str
+) -> None:
+    """The unchecked launch grants owner approval without a browser decision."""
+    request = uuid4().hex
+    experiment_id = str(uuid4())
+    retry = _usage_retry(tmp_path, request, scenario)
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select(scenario, protect_replies=False)
+    desk.register_retries({request: retry})
+    state = "awaiting_decision"
+    owner = Mock()
+    owner.database = "database"
+
+    def experiments(_route: str) -> dict[str, object]:
+        return {
+            "experiments": [{"experiment_id": experiment_id, "state": state}]
+        }
+
+    def transition(
+        _worker: object,
+        service: str,
+        request_body: dict[str, object],
+        **_: object,
+    ) -> None:
+        nonlocal state
+        assert service == "context_repair"
+        state = {
+            "approve": "approved",
+            "begin": "running",
+        }[str(request_body["method"])]
+
+    owner.api.side_effect = experiments
+    with patch(
+        "benchmarks.walkthrough.experiments.dispatch", side_effect=transition
+    ) as dispatch:
+        advance_usage_experiments(
+            owner,
+            desk,
+            {request: retry},
+            {request: experiment_id},
+            automatic=True,
+        )
+    assert [call.args[2]["method"] for call in dispatch.call_args_list] == [
+        "approve",
+        "begin",
+    ]
+    identity, queued = desk.retries.get_nowait()
+    assert identity == request and queued is retry
+    turns = desk.snapshot()["turns"]
+    assert isinstance(turns, list)
+    assert turns[-1]["state"] == "running"
+
+
+@pytest.mark.parametrize(
+    "scenario", ["scope-recall-combined", "recall-drone-report"]
+)
+def test_memory_usage_original_capture_never_uses_integrity_reply_holds(
+    tmp_path: Path, scenario: str
+) -> None:
+    """The pause option waits after the observed error instead of hiding its answer."""
+    desk = Desk(tmp_path, "http://127.0.0.1:5700")
+    assert desk.select(scenario, protect_replies=True)
+    history = History(
+        "memory-usage",
+        scenario,
+        (Session("session", None, (Message("message", "question"),)),),
+    )
+    (tmp_path / "input.json").write_text(json.dumps(asdict(history)))
+    application = MagicMock()
+    application.__enter__.return_value = application
+    application.wait.return_value = 0
+    with patch(
+        "benchmarks.walkthrough.__main__.process", return_value=application
+    ) as process:
+        _replay(Mock(), desk)
+    assert process.call_args.args[2][-1] == "observe"
 
 
 def test_recheck_session_writes_cannot_change_the_next_retry_state(

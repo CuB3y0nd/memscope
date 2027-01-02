@@ -18,6 +18,11 @@ use super::Failure;
 pub(super) enum Request {
     /// Publish an offer without approving it.
     Register(ContextRepairRegistration),
+    /// Approve one offer after the owner selected automatic repair at launch.
+    Approve {
+        /// Exact undecided experiment authorized by the launch choice.
+        experiment_id: Uuid,
+    },
     /// Claim an approved offer once.
     Begin {
         /// Exact approved experiment to claim.
@@ -42,6 +47,10 @@ pub(super) async fn run(request: Request, database: &str) -> Result<serde_json::
         Request::Register(registration) => Ok(serde_json::to_value(
             context::register(database, registration).await?,
         )?),
+        Request::Approve { experiment_id } => {
+            context::approve(database, experiment_id).await?;
+            Ok(serde_json::json!({}))
+        }
         Request::Begin { experiment_id } => Ok(serde_json::to_value(
             context::begin(database, experiment_id).await?,
         )?),

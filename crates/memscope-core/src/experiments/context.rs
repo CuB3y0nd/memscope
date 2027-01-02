@@ -19,6 +19,7 @@ struct Stored {
     request_id: String,
     question: String,
     original_answer: String,
+    expected_answer: String,
     original_recall: Json<RecallPolicy>,
     repair_recall: Json<RecallPolicy>,
     state: String,
@@ -46,6 +47,7 @@ impl Stored {
             request_id: self.request_id,
             question: self.question,
             original_answer: self.original_answer,
+            expected_answer: self.expected_answer,
             original_recall: self.original_recall.0,
             repair_recall: self.repair_recall.0,
             state,
@@ -68,12 +70,14 @@ pub async fn register(
         request_id,
         question,
         original_answer,
+        expected_answer,
         original_recall,
         repair_recall,
     } = registration;
     if request_id.is_empty()
         || question.is_empty()
         || original_answer.is_empty()
+        || expected_answer.is_empty()
         || original_recall.top_k == 0
         || original_recall.limit == 0
         || repair_recall.top_k == 0
@@ -93,8 +97,8 @@ pub async fn register(
     sqlx::query(
         "INSERT INTO context_repairs (
             experiment_id, finding_id, finding_revision, request_id, question,
-            original_answer, original_recall, repair_recall, state
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'awaiting_decision')
+            original_answer, expected_answer, original_recall, repair_recall, state
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'awaiting_decision')
         ON CONFLICT (finding_id, finding_revision, request_id) DO NOTHING",
     )
     .bind(id)
@@ -103,12 +107,13 @@ pub async fn register(
     .bind(&request_id)
     .bind(&question)
     .bind(&original_answer)
+    .bind(&expected_answer)
     .bind(Json(&original_recall))
     .bind(Json(&repair_recall))
     .execute(&mut *tx)
     .await?;
     let stored = sqlx::query_as::<_, Stored>(
-        "SELECT experiment_id, request_id, question, original_answer, original_recall, repair_recall, state, repaired_answer, detail
+        "SELECT experiment_id, request_id, question, original_answer, expected_answer, original_recall, repair_recall, state, repaired_answer, detail
          FROM context_repairs
          WHERE finding_id = $1 AND finding_revision = $2 AND request_id = $3",
     )
@@ -119,6 +124,7 @@ pub async fn register(
     .await?;
     if stored.question != question
         || stored.original_answer != original_answer
+        || stored.expected_answer != expected_answer
         || stored.original_recall.0 != original_recall
         || stored.repair_recall.0 != repair_recall
     {
@@ -142,7 +148,7 @@ pub async fn list(
     let mut tx = journal.pool.begin().await?;
     current_finding(&mut tx, &finding.id, revision).await?;
     let rows = sqlx::query_as::<_, Stored>(
-        "SELECT experiment_id, request_id, question, original_answer, original_recall, repair_recall, state, repaired_answer, detail
+        "SELECT experiment_id, request_id, question, original_answer, expected_answer, original_recall, repair_recall, state, repaired_answer, detail
          FROM context_repairs
          WHERE finding_id = $1 AND finding_revision = $2 ORDER BY created_at, experiment_id",
     )
@@ -198,6 +204,29 @@ pub async fn decide(
     Ok(())
 }
 
+/// Approve one launch-authorized automatic experiment through the private worker.
+///
+/// # Errors
+/// Rejects an experiment that is missing or has already received a decision.
+pub async fn approve(origin: &str, experiment_id: Uuid) -> Result<(), ExperimentError> {
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(origin)
+        .await?;
+    let changed = sqlx::query(
+        "UPDATE context_repairs SET state = 'approved', updated_at = clock_timestamp()
+         WHERE experiment_id = $1 AND state = 'awaiting_decision'",
+    )
+    .bind(experiment_id)
+    .execute(&pool)
+    .await?
+    .rows_affected();
+    if changed != 1 {
+        return Err(ExperimentError::Conflict);
+    }
+    Ok(())
+}
+
 /// Claim one approved experiment for the isolated executor exactly once.
 ///
 /// # Errors
@@ -210,7 +239,7 @@ pub async fn begin(origin: &str, experiment_id: Uuid) -> Result<ContextRepair, E
     let stored = sqlx::query_as::<_, Stored>(
         "UPDATE context_repairs SET state = 'running', updated_at = clock_timestamp()
          WHERE experiment_id = $1 AND state = 'approved'
-         RETURNING experiment_id, request_id, question, original_answer, original_recall, repair_recall, state, repaired_answer, detail",
+         RETURNING experiment_id, request_id, question, original_answer, expected_answer, original_recall, repair_recall, state, repaired_answer, detail",
     )
     .bind(experiment_id)
     .fetch_optional(&pool)

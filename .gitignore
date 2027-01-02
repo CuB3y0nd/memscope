@@ -26,3 +26,5 @@ memscope-native-write.json
 /benchmarks/data/
 /benchmarks/results/
 /run.sh
+kimi-export-session*
+rub,sh

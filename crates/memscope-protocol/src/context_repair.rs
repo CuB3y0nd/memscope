@@ -61,6 +61,8 @@ pub struct ContextRepairRegistration {
     pub question: String,
     /// Actual answer produced with the original context.
     pub original_answer: String,
+    /// Independently supplied answer expected after the proposed repair.
+    pub expected_answer: String,
     /// Actual native recall settings.
     pub original_recall: RecallPolicy,
     /// Isolated recall settings proposed for verification.
@@ -79,6 +81,8 @@ pub struct ContextRepair {
     pub question: String,
     /// Actual answer produced with the original context.
     pub original_answer: String,
+    /// Independently supplied answer expected after the proposed repair.
+    pub expected_answer: String,
     /// Actual native recall settings.
     pub original_recall: RecallPolicy,
     /// Approved isolated recall settings.

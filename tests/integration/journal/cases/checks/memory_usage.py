@@ -20,7 +20,6 @@ from transport.http import (
     request,
     submit,
 )
-
 from transport.session import browser_request
 
 QUESTION = (
@@ -258,6 +257,7 @@ def main() -> None:
         "request_id": "original-request",
         "question": QUESTION,
         "original_answer": "10.0 kilograms",
+        "expected_answer": "40.0 kilograms",
         "original_recall": {"top_k": 1, "limit": 2},
         "repair_recall": {"top_k": 2, "limit": 2},
     }
@@ -356,6 +356,7 @@ def main() -> None:
         pass
     completed = request(path, token=READ_TOKEN)["experiments"][0]
     assert completed["state"] == "complete"
+    assert completed["expected_answer"] == "40.0 kilograms"
     assert completed["repaired_answer"] == "40.0 kilograms"
     print("Memory Usage Continuous review and Finding publication passed.")
 

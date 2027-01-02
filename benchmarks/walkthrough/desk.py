@@ -111,6 +111,11 @@ class Desk:
                 }
                 if isinstance(retry, RecallRetry):
                     self._retry_states[request]["state"] = "awaiting_decision"
+                    if (
+                        self.name in MEMORY_USAGE_SCENARIOS
+                        and self.protect_replies
+                    ):
+                        self._state = "awaiting_decision"
                     self._usage_findings[request] = (
                         "/findings?"
                         + urlencode(
@@ -129,6 +134,25 @@ class Desk:
         """Let an inactive page stop polling once no more offers can arrive."""
         with self._lock:
             self._review_finished = True
+
+    def decline_retry(self, request: str) -> bool:
+        """End a paused Memory Usage conversation without another turn."""
+        with self._lock:
+            if (
+                self.name not in MEMORY_USAGE_SCENARIOS
+                or not self.protect_replies
+                or self._retry_states.get(request, {}).get("state")
+                != "awaiting_decision"
+            ):
+                return False
+            action = self._retry_states[request]["action"]
+            self._eligible.pop(request, None)
+            self._retry_states[request] = {
+                "state": "declined",
+                "action": action,
+            }
+            self._state = "complete"
+            return True
 
     def approve_retry(self, request: str) -> bool:
         """Mark an experiment as approved only after Core claims it."""
@@ -157,6 +181,8 @@ class Desk:
                 "state": "running",
                 "action": retry.action,
             }
+            if self.name in MEMORY_USAGE_SCENARIOS and self.protect_replies:
+                self._state = "repairing"
             self._retry_prompts[request] = text(retry.frame["question"])
             if isinstance(retry, RecallRetry) and retry.follow_up is not None:
                 self._repair_prompts[request] = retry.follow_up
@@ -184,6 +210,8 @@ class Desk:
                 else {"state": "failed", "action": action}
             )
             self._retry_states[request] = result
+            if self.name in MEMORY_USAGE_SCENARIOS and self.protect_replies:
+                self._state = "complete"
             if isinstance(answer, tuple) and len(answer) == 2:
                 self._retry_follow_ups[request] = {
                     "question": self._repair_prompts[request],

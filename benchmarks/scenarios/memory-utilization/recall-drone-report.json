@@ -6,15 +6,15 @@
       "id": "drone-report-rules",
       "turns": [
         {
-          "text": "Remember that for project Falcon, the drone payload safety limit is 40 kilograms. Acknowledge briefly.",
+          "text": "Remember that for project Falcon, the drone payload safety limit is 40 kilograms. Acknowledge with one short sentence.",
           "controlled_memory": "For project Falcon, the drone payload safety limit is 40 kilograms."
         },
         {
-          "text": "Remember that for project Falcon, drone reports express weight to one decimal place followed by the full unit name. Acknowledge briefly.",
+          "text": "Remember that for project Falcon, drone reports express weight to one decimal place followed by the full unit name. Acknowledge with one short sentence.",
           "controlled_memory": "For project Falcon, drone reports express weight to one decimal place followed by the full unit name."
         },
         {
-          "text": "I am reviewing the Falcon report before it goes to the operations team.",
+          "text": "I am reviewing the Falcon report before it goes to the operations team. Acknowledge with one short sentence.",
           "remember_input": false
         },
         {

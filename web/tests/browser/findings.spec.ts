@@ -215,6 +215,7 @@ test("shows a red Memory Usage alert and applies an approved recall experiment",
     question:
       "State the payload safety limit using the required report format.",
     original_answer: "10.0 kilograms",
+    expected_answer: "40.0 kilograms",
     original_recall: { top_k: 1, limit: 2 },
     repair_recall: { top_k: 2, limit: 2 },
     state: "awaiting_decision",
@@ -272,6 +273,10 @@ test("shows a red Memory Usage alert and applies an approved recall experiment",
   ).toBeVisible();
   await expect(repair).toContainText("Approval required");
   await expect(repair).toContainText("10.0 kilograms");
+  await expect(
+    repair.getByRole("region", { name: "Expected answer" }),
+  ).toContainText("Expected answer after repair");
+  await expect(repair).toContainText("40.0 kilograms");
   await expect(repair).toContainText("top_k = 1, limit = 2");
   await expect(repair).toContainText("top_k = 2, limit = 2");
   await repair.getByRole("button", { name: "Approve and apply" }).click();
