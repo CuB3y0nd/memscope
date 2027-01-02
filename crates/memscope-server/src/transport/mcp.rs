@@ -17,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 use memscope_core::{Error, Journal};
 use memscope_protocol::evidence::MemorySearch;
 use memscope_protocol::finding::FindingRef;
-use memscope_protocol::inspection::InspectEvidence;
+use memscope_protocol::inspection::{InspectEvidence, MemoryHistoryRequest};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::CallToolResult;
 use rmcp::service::{RequestContext, RoleServer};
@@ -121,6 +121,15 @@ fn tool_result(result: Result<impl Serialize, Error>) -> Result<CallToolResult, 
         Err(Error::InvalidEvidenceRequest) => Ok(CallToolResult::structured_error(
             json!({"error": "invalid_evidence_request"}),
         )),
+        Err(Error::InvalidCursor) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_cursor"}),
+        )),
+        Err(Error::InvalidPageSize) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_page_size"}),
+        )),
+        Err(Error::InvalidPageQuery) => Ok(CallToolResult::structured_error(
+            json!({"error": "invalid_page_query"}),
+        )),
         Err(Error::ContentBudgetExceeded) => Ok(CallToolResult::structured_error(
             json!({"error": "content_budget_exceeded"}),
         )),
@@ -174,6 +183,27 @@ impl JournalTools {
         tool_result(
             self.journal
                 .search_evidence(read_token(&context), &args.query)
+                .await,
+        )
+    }
+
+    /// Page observed versions for one complete native key at a fixed boundary.
+    #[tool(
+        description = "Page immutable observed versions with native or receipt ordering.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn page_memory_history(
+        &self,
+        Parameters(args): Parameters<MemoryHistoryRequest>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        tool_result(
+            self.journal
+                .memory_history_page(read_token(&context), args)
                 .await,
         )
     }

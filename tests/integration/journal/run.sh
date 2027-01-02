@@ -61,7 +61,8 @@ cleanup() {
         "$scratch/memscope-native-write.json" "$scratch/recreated-registration.json" \
         "$scratch/check-id" "$scratch/run-check-event" "$scratch/compose.log" "$scratch/config.json" \
         "$scratch/analyst-host-canary" "$scratch/analyst-journal.sock" \
-        "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event"
+        "$scratch/restored-capture.json" "$scratch/restored-server.log" "$scratch/snapshot-event" \
+        "$scratch/memory-history-cursor" "$scratch/memory-history-generation"
     rm -rf -- "$scratch/comparison" "$scratch/check-mem0"
     rmdir -- "$scratch"
     if [[ -n "$bin_dir" ]]; then
@@ -434,6 +435,7 @@ fi
 run_smoke tasks.coverage
 PYTHONPATH="$PWD/python/sdk/src" run_smoke capture.content
 run_smoke memory.version_uses
+run_smoke memory.history
 if [[ "${1:-}" == --browser ]]; then
     run_smoke memory.session_lineage "$revision_scope"
     MEMSCOPE_TEST_SESSION_LINEAGE=1 pnpm --dir web test:e2e --grep 'follows a cross-session memory fault'
@@ -476,6 +478,10 @@ WHERE content_objects.content_id = released.content_id;
 SQL
     MEMSCOPE_TEST_RELEASED=1 pnpm --dir web test:e2e --grep 'unavailable body'
 fi
+"${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U memscope -d memscope <<'SQL'
+UPDATE journal_cursor SET position = 0, identity = gen_random_uuid();
+SQL
+run_smoke memory.history stale
 stop_server
 
 "${compose[@]}" exec -T postgres createdb --username memscope search

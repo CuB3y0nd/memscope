@@ -141,7 +141,13 @@ exercise progress and stop reasons without sending model requests.
 
 The [Cedar control](research/state-evolution.md) uses two independent
 Mem0 restores to isolate an overbroad rollback. Workbench and external
-MCP can read a bounded chain of verified native changes. The scoped
+MCP can read a bounded chain of verified native changes. HTTP and MCP also
+page observed versions for one complete MemoryKey. Native-first pages disclose
+receipt fallback and include actual Operations and Capture Gaps at the same
+fixed cut. Continuations bind key, ordering, projection revision, and restore
+generation; deterministic controls cover 105 versions, late observations,
+equal fallback positions, stale cursors, denied reads, and terminal pages.
+The scoped
 Memory State Evolution trigger admits a matching change for independent
 review using the trusted task input and the two versions. A missing link
 produces an inconclusive result. The live native control uses the pinned
