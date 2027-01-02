@@ -94,6 +94,7 @@ async function requestRetry(request, button) {
 
 function renderHeld(item, turn, workbench) {
   const state = turn.retry ?? "held";
+  const usage = turn.reason === "memory_usage";
   const rendered = JSON.stringify([state, turn.reason, turn.findings]);
   if (item.dataset.rendered === rendered) return;
   const paused = state === "held" || state === "available";
@@ -103,30 +104,44 @@ function renderHeld(item, turn, workbench) {
   const note = document.createElement("div");
   note.className = "reply-note";
   note.dataset.paused = String(paused);
-  if (paused) {
+  note.dataset.usage = String(usage);
+  if (paused || usage) {
     note.append(byId("reply-alert-icon").content.cloneNode(true));
   }
   const announcement = document.createElement("div");
   announcement.setAttribute("role", newPause ? "alert" : "status");
   const title = document.createElement("strong");
-  title.textContent = {
-    held: "Reply paused",
-    available: "Reply paused",
-    running: "Retry requested",
-    complete: "Retried",
-    failed: "Retry failed",
-  }[state];
+  title.textContent = usage
+    ? {
+        held: "Memory usage error",
+        available: "Repair verified",
+        running: "Replaying repaired answer",
+        complete: "Memory use repaired",
+        failed: "Repair failed",
+      }[state]
+    : {
+        held: "Reply paused",
+        available: "Reply paused",
+        running: "Retry requested",
+        complete: "Retried",
+        failed: "Retry failed",
+      }[state];
   announcement.append(title);
-  if (paused) {
+  if (paused || usage) {
     const reason = document.createElement("p");
-    reason.textContent = {
-      memory_review_pending: "This reply would use a memory already flagged by a check.",
-      memory_review_waiting: turn.findings.length
-        ? "The memory still needed review when the reply paused. A check has since flagged it."
-        : "A memory required for this reply needs review before it can be used.",
-      memory_review_interrupted: "Background review stopped. The memory needed for this reply was still unverified when it paused.",
-      memory_review_unavailable: "We couldn’t verify the information needed to answer.",
-    }[turn.reason];
+    reason.textContent = usage
+      ? "The answer omitted required information because a needed memory was not submitted. Review the isolated recall patch before replaying the repaired answer."
+      : {
+          memory_review_pending:
+            "This reply would use a memory already flagged by a check.",
+          memory_review_waiting: turn.findings.length
+            ? "The memory still needed review when the reply paused. A check has since flagged it."
+            : "A memory required for this reply needs review before it can be used.",
+          memory_review_interrupted:
+            "Background review stopped. The memory needed for this reply was still unverified when it paused.",
+          memory_review_unavailable:
+            "We couldn’t verify the information needed to answer.",
+        }[turn.reason];
     announcement.append(reason);
   }
   note.append(announcement);
@@ -147,7 +162,7 @@ function renderHeld(item, turn, workbench) {
     const button = document.createElement("button");
     button.className = "reply-retry";
     button.type = "button";
-    button.textContent = "Retry question";
+    button.textContent = usage ? "Retry repaired question" : "Retry question";
     button.addEventListener("click", () => requestRetry(turn.id, button));
     item.append(button);
   }

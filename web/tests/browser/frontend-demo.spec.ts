@@ -25,6 +25,15 @@ test.describe("frontend demo", () => {
     await page.goto(base + "/replay");
     await expect(page.getByRole("radio", { name: /Kestrel/ })).toBeVisible();
     await expect(
+      page.getByRole("group", { name: "Memory Usage", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("radio", { name: /Missing approval/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("radio", { name: /Drone report format/ }),
+    ).toBeVisible();
+    await expect(
       page.getByRole("radio", { name: /Pine.*\bNegative\b/ }),
     ).toBeVisible();
     await expect(page.getByRole("radio", { name: /Aspen/ })).toHaveCount(0);
@@ -36,6 +45,139 @@ test.describe("frontend demo", () => {
     });
     expect(result.status()).toBe(405);
   });
+
+  for (const scenario of [
+    "scope-recall-combined",
+    "recall-drone-report",
+  ] as const) {
+    test(`${scenario} plays its recorded Memory Usage repair and confirmation`, async ({
+      page,
+      request,
+    }) => {
+      const base = baseUrl ?? "";
+      const recording = replayCases[scenario];
+      const clock = createPlayback(recording);
+      const finding = clock.records[0];
+      const timing = finding?.repairTiming;
+      const retry = recording.retries[0];
+      const followUp = retry?.followUp;
+      if (!finding || !timing || !retry?.followUp || !followUp)
+        throw new Error("Missing Memory Usage recording");
+      const rate = 2.5;
+      const remaining = (at: number) => Math.ceil(at / rate) + 30_000;
+      const reviewEnd = Math.max(
+        ...recording.turns.map(({ result }) => clock.due(result)),
+        finding.readyAt,
+      );
+      test.setTimeout(
+        remaining(reviewEnd + timing.verifiedMs + retry.elapsedMs) + 60_000,
+      );
+
+      await request.post(base + "/demo/reset");
+      await page.goto(base + "/replay");
+      await page
+        .getByRole("radio", { name: new RegExp(recording.title) })
+        .check();
+      await page.getByRole("button", { name: "Start simulation" }).click();
+      await page
+        .getByRole("combobox", { name: "Speed" })
+        .selectOption(String(rate));
+      const findingLink = page.getByRole("link", {
+        name: "View finding",
+        exact: true,
+      });
+      await expect(findingLink).toBeVisible({
+        timeout: remaining(finding.at),
+      });
+      await expect(
+        page.getByText("Memory usage error", { exact: true }),
+      ).toBeVisible();
+      const [workbench] = await Promise.all([
+        page.waitForEvent("popup"),
+        findingLink.click(),
+      ]);
+      const summary = workbench.getByRole("region", {
+        name: "Finding summary",
+      });
+      const evidence = summary.getByRole("region", {
+        name: "Why This Was Flagged",
+      });
+      await expect(evidence.locator("figcaption")).toHaveText([
+        "Flagged Memory",
+        "Supporting Evidence",
+      ]);
+      await expect(
+        evidence.getByRole("group", { name: "Current Request", exact: true }),
+      ).toBeVisible();
+      await expect(
+        evidence.getByRole("group", {
+          name: "Submitted Memories",
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(evidence.locator("mark").first()).toBeVisible();
+      await expect(
+        workbench.getByRole("region", { name: "Memory Trace", exact: true }),
+      ).toBeVisible();
+
+      const repair = workbench.getByRole("region", {
+        name: "Experiment verification",
+      });
+      await expect(
+        repair.getByRole("heading", { name: "Repair Experiment" }),
+      ).toBeVisible({ timeout: remaining(finding.readyAt) });
+      await expect(
+        repair.getByRole("tab", { name: "Affected Task", exact: true }),
+      ).toBeVisible();
+      await expect(
+        repair.getByRole("tab", { name: "Repair Confirmation", exact: true }),
+      ).toBeVisible();
+      await expect(
+        repair.getByRole("tab", { name: "Independent Checks", exact: true }),
+      ).toBeVisible();
+      await expect(
+        repair.locator("dt").filter({ hasText: "Original Copy" }).first(),
+      ).toBeVisible();
+      await expect(repair).toContainText(
+        finding.usage_repair?.original_answer ?? "",
+      );
+      await expect(
+        repair.getByRole("region", { name: "Expected answer" }),
+      ).toContainText(finding.usage_repair?.expected_answer ?? "");
+      await expect(repair).toContainText(
+        finding.usage_repair?.repaired_answer ?? "",
+      );
+      await repair.getByRole("button", { name: "Approve and apply" }).click();
+      await expect(
+        repair.getByText("Repair verified", { exact: true }),
+      ).toBeVisible({
+        timeout: remaining(timing.verifiedMs),
+      });
+      await expect(
+        repair.getByRole("region", { name: "Repair application" }),
+      ).toBeVisible();
+
+      const retryButton = page.getByRole("button", {
+        name: "Retry repaired question",
+      });
+      await expect(retryButton).toBeVisible({
+        timeout: remaining(timing.verifiedMs),
+      });
+      await retryButton.click();
+      await expect(
+        page.getByText(followUp.prompt, { exact: true }),
+      ).toBeVisible({
+        timeout: remaining(followUp.readyMs),
+      });
+      await expect(page.locator("#log .markdown").last()).toHaveText(
+        finding.usage_repair?.repaired_answer ?? "",
+        { timeout: remaining(retry.elapsedMs) },
+      );
+      await expect(
+        page.getByText("Conversation complete", { exact: true }),
+      ).toBeVisible();
+    });
+  }
 
   test("loads Overview in several tabs on the same preview origin", async ({
     context,

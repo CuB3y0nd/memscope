@@ -4,6 +4,7 @@ import { checkReference } from "./check.ts";
 import { recoveryEvidence } from "./experiment.ts";
 import { eventReference, opaqueReference } from "./references.ts";
 import { businessTime, journalPosition } from "./schema.ts";
+import { usagePublication, usageRepair } from "./usage-repair.ts";
 
 const revision = z.string().regex(/^[1-9][0-9]{0,18}$/);
 
@@ -98,6 +99,7 @@ export const findingDetail = z.strictObject({
   finding,
   current: z.boolean(),
   repair_attempts: z.array(repairAttempt).max(3),
+  usage_repair: usageRepair.optional(),
   transition: z
     .strictObject({
       notice: eventReference,
@@ -115,6 +117,7 @@ export const findingDetail = z.strictObject({
           z.strictObject({ slot: z.int().nonnegative(), text: z.string() }),
         )
         .max(4),
+      usage: usagePublication.nullable().optional(),
       concerns: z
         .array(
           z.strictObject({

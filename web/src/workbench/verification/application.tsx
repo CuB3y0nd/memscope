@@ -6,9 +6,11 @@ import { repairStages } from "./repair-state";
 export function RepairApplication({
   approval,
   changeCount = 1,
+  context = false,
 }: {
   approval: RepairApproval;
   changeCount?: number;
+  context?: boolean;
 }) {
   const stage = repairStages[approval.state];
   const expiry = new Date(Number(approval.expires_at) * 1000);
@@ -46,11 +48,18 @@ export function RepairApplication({
             {(
               [
                 [
-                  changeCount > 1 ? "Stored memories" : "Stored memory",
+                  context
+                    ? "Memory context"
+                    : changeCount > 1
+                      ? "Stored memories"
+                      : "Stored memory",
                   recheck.state,
                 ],
                 ["Affected task", recheck.behavior],
-                ["Normal task", recheck.regression],
+                [
+                  context ? "Repair confirmation" : "Normal task",
+                  recheck.regression,
+                ],
               ] as const
             ).map(([name, outcome]) => (
               <div key={name}>

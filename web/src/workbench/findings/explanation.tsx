@@ -1,13 +1,21 @@
 import type { ReactNode } from "react";
-import { EvidenceQuote } from "../../evidence/highlighted-text";
+import { z } from "zod";
+import {
+  EvidenceQuote,
+  HighlightedText,
+} from "../../evidence/highlighted-text";
 import { EvidenceLink } from "../../evidence/links";
 import { reviewText } from "../../evidence/finding-title";
 import { useObservation } from "../../evidence/observation";
+import { CapturedValue } from "../../evidence/inspector/content";
+import type { Event } from "../../journal/evidence/event";
+import type { UsagePublication } from "../../journal/evidence/usage-repair";
 import { EvidenceComparison, EvidenceSource } from "./evidence-comparison";
 import { useFindingEvidence } from "./use-evidence";
 import {
   findingPath,
   type FindingDetail,
+  type FindingExcerpt,
 } from "../../journal/evidence/finding";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 
@@ -15,6 +23,7 @@ import { Loading, ReadError, Unknown } from "../../ui/status";
 export function FindingExplanation({ detail }: { detail: FindingDetail }) {
   const { explanation, finding } = detail;
   const isMutation = finding.subject_kind === "mutation";
+  const isContext = finding.subject_kind === "context_use";
   const comparison = useFindingEvidence(
     explanation ? findingPath(finding) : undefined,
   );
@@ -77,6 +86,7 @@ export function FindingExplanation({ detail }: { detail: FindingDetail }) {
       </section>
     );
   }
+  if (isContext) return <ContextComparison detail={detail} />;
   return (
     <>
       <FindingRationale explanation={explanation} />
@@ -181,6 +191,141 @@ export function FindingRationale({
         </p>
       )}
     </section>
+  );
+}
+
+const requestMessages = z.object({
+  messages: z.array(z.object({ role: z.string(), content: z.string() })),
+});
+
+type ContextPayload = Extract<
+  Event["observation"]["payload"],
+  { kind: "context_use" }
+>;
+
+function currentRequest(payload: ContextPayload): string | null {
+  if (payload.request.status !== "available") return null;
+  const text = payload.request.text;
+  try {
+    const parsed = requestMessages.safeParse(JSON.parse(text));
+    const last = parsed.data?.messages.at(-1);
+    if (last?.role === "user") return last.content;
+  } catch {}
+  return text;
+}
+
+function ContextComparison({ detail }: { detail: FindingDetail }) {
+  const { subject, through } = detail.finding;
+  const observation = useObservation(subject.source_id, subject.event_id);
+  const review = detail.explanation && reviewText(detail.explanation.reason);
+  return (
+    <section className="finding-source" aria-labelledby="finding-rationale">
+      <h2 id="finding-rationale">Why This Was Flagged</h2>
+      {observation.isPending && (
+        <Loading>Reading the checked model request…</Loading>
+      )}
+      {observation.isError && <ReadError error={observation.error} />}
+      {observation.isSuccess && review && (
+        <ContextEvidence
+          payload={observation.data.observation.payload}
+          usage={detail.explanation?.usage}
+          headline={review.headline}
+          reason={review.explanation}
+          unavailable={
+            BigInt(observation.data.position) > BigInt(through) ||
+            observation.data.observation.payload.kind !== "context_use"
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+function ContextEvidence({
+  payload,
+  usage,
+  unavailable,
+  headline,
+  reason,
+}: {
+  payload: Event["observation"]["payload"];
+  usage?: UsagePublication | null | undefined;
+  unavailable: boolean;
+  headline: string;
+  reason: string;
+}) {
+  if (unavailable || payload.kind !== "context_use") {
+    return <Unknown>The checked model request is unavailable.</Unknown>;
+  }
+  const request = currentRequest(payload);
+  return (
+    <Concern
+      headline={headline}
+      reason={reason}
+      source={
+        <EvidenceSource label="Current Request">
+          {request ? (
+            <ContextQuote
+              text={request}
+              highlight={usage?.request_excerpt ?? undefined}
+            />
+          ) : (
+            <Unknown>The current request text is unavailable.</Unknown>
+          )}
+        </EvidenceSource>
+      }
+      memory={
+        <EvidenceSource label="Submitted Memories">
+          {payload.memories.length > 0 ? (
+            payload.memories.map((memory, index) =>
+              memory.injected.status === "available" ? (
+                <ContextQuote
+                  key={index}
+                  text={memory.injected.text}
+                  highlight={
+                    usage?.memory_excerpts.find(
+                      (excerpt) => excerpt.slot === index,
+                    )?.text
+                  }
+                />
+              ) : (
+                <CapturedValue key={index} value={memory.injected} />
+              ),
+            )
+          ) : (
+            <Unknown>No memory fragments were submitted.</Unknown>
+          )}
+        </EvidenceSource>
+      }
+      missing={null}
+    />
+  );
+}
+
+function ContextQuote({
+  text,
+  highlight,
+}: {
+  text: string;
+  highlight: string | undefined;
+}) {
+  let excerpt: FindingExcerpt | undefined;
+  if (highlight) {
+    const start = text.indexOf(highlight);
+    if (start >= 0 && start === text.lastIndexOf(highlight)) {
+      excerpt = {
+        before: text.slice(0, start),
+        highlight,
+        after: text.slice(start + highlight.length),
+        earlier: false,
+        later: false,
+      };
+    }
+  }
+  return (
+    <blockquote className="wrap-anywhere whitespace-pre-wrap">
+      {excerpt ? <HighlightedText excerpt={excerpt} /> : <p>{text}</p>}
+    </blockquote>
   );
 }
 

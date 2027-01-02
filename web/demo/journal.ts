@@ -896,6 +896,7 @@ export function journal(
       item.investigation?.stage === "stopped" || item.has_comparison
         ? (finding.repair_attempts ?? [])
         : [],
+    ...(finding.usage_repair ? { usage_repair: finding.usage_repair } : {}),
     ...(finding.transition
       ? { transition: finding.transition }
       : start && payload?.kind === "mutation" && !payload.extraction_event_id

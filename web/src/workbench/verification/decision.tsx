@@ -20,12 +20,14 @@ export function RepairDecision({
   scope,
   stateCorrection,
   changeCount,
+  recall = false,
 }: {
   offer: NonNullable<ExperimentReport["repair_offer"]>;
   reference: ExperimentReport["reference"];
   scope: RepairScope;
   stateCorrection: boolean;
   changeCount: number;
+  recall?: boolean;
 }) {
   const csrf = useCsrf();
   const cache = useQueryClient();
@@ -48,13 +50,15 @@ export function RepairDecision({
       className="grid gap-3 rounded-md border border-rule bg-muted/5 p-4"
     >
       <div className="space-y-1">
-        <h3>Apply to Agent Memory</h3>
+        <h3>{recall ? "Apply this recall patch?" : "Apply to Agent Memory"}</h3>
         <p className="max-w-[68ch] text-sm text-muted">
-          {changeCount > 1
-            ? `Apply all ${String(changeCount)} tested changes together on ${offer.target_label}. MemScope will recheck every edited memory and rerun both tasks.`
-            : stateCorrection
-              ? "Apply the verified wording to this memory. Both tasks will run again after the update."
-              : "Replace this memory with the tested version, then rerun the affected task and the normal task to verify the repair."}
+          {recall
+            ? "Replay the tested recall policy on an isolated copy, then review the repaired answer and its separate confirmation. Stored memories stay unchanged."
+            : changeCount > 1
+              ? `Apply all ${String(changeCount)} tested changes together on ${offer.target_label}. MemScope will recheck every edited memory and rerun both tasks.`
+              : stateCorrection
+                ? "Apply the verified wording to this memory. Both tasks will run again after the update."
+                : "Replace this memory with the tested version, then rerun the affected task and the normal task to verify the repair."}
         </p>
         {scope.hasRelatedFindings && (
           <p className="text-sm text-muted">
@@ -74,7 +78,7 @@ export function RepairDecision({
             submit.mutate("approve");
           }}
         >
-          Apply
+          {recall ? "Approve and apply" : "Apply"}
         </button>
         <button
           type="button"

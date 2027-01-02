@@ -35,6 +35,7 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
   const related =
     sameWrite.data?.findings.filter(({ id }) => id !== finding.id) ?? [];
   const explanation = detail.explanation;
+  const usageRepair = detail.usage_repair;
   const concerns = explanation
     ? [
         {
@@ -61,6 +62,7 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
     reasons.every((reason) => lastAttempt?.stops.includes(reason));
   const showProposal =
     current &&
+    !usageRepair &&
     !finding.has_comparison &&
     !reasons.includes("no_proposal") &&
     !(attemptOwnsStop && lastAttempt?.evidence);
@@ -107,7 +109,11 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
               <FindingInvestigation
                 key={selection}
                 selection={selection}
-                available={!finding.has_comparison && !finding.investigation}
+                available={
+                  !usageRepair &&
+                  !finding.has_comparison &&
+                  !finding.investigation
+                }
               />
             )}
           </div>
@@ -150,9 +156,10 @@ export function FindingCase({ detail }: { detail: FindingDetail }) {
             current,
             ...(concerns ? { concerns } : {}),
           }}
+          usageRepair={usageRepair}
         />
       )}
-      {!finding.has_comparison && (
+      {!usageRepair && !finding.has_comparison && (
         <RepairBacktrace
           finding={finding}
           attempts={detail.repair_attempts}

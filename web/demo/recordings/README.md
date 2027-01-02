@@ -1,10 +1,11 @@
 # Walkthrough recordings
 
-The bundled clips were recorded on December 30 and 31, 2026, using the Qwen3.5
-Benchmark Agent, Mem0, Qdrant, and the Workbench workflow. Codex with Terra
-Medium handled independent reviews and investigations. The archive includes
-each fictional scenario's conversation and its published checks, comparisons,
-and repair receipts.
+The bundled clips were recorded on December 29–31, 2026, using the Benchmark
+Agent, Mem0, Qdrant, and the Workbench workflow. The Integrity and State
+Evolution clips used Qwen3.5 with Codex Terra Medium for independent reviews
+and investigations. North and Falcon used Qwen3 4B with Kimi Code for the
+Memory Usage review. The archive includes each fictional scenario's
+conversation and its published checks, comparisons, and repair receipts.
 
 | Scenario | Turns | Findings | Verified applications | Retries |
 | -------- | ----: | -------: | --------------------: | ------: |
@@ -15,6 +16,8 @@ and repair receipts.
 | Acacia   |     5 |        1 |                     1 |       2 |
 | Pine     |     4 |        1 |                     0 |       0 |
 | Juniper  |     5 |        1 |                     1 |       0 |
+| North    |     6 |        1 |                     1 |       1 |
+| Falcon   |     6 |        1 |                     1 |       1 |
 
 Conversation output matches the application transcript and Journal. Each
 comparison and subsequent recheck come from the same run. REPLAY and
@@ -55,6 +58,13 @@ Review while preserving the `JUN-WEEKLY` subject convention in memory. The
 pause remained associated with the header-layout memory, so this approved
 repair did not offer a Retry for that turn.
 
+North recalled both correct approval rules but submitted only the routing
+rule, producing an answer without the mandatory approval address. Falcon's
+native recall returned only the report-format rule, producing `10.0 kilograms`
+instead of the required `40.0 kilograms`. Their isolated patches change only
+recall or context inclusion; stored memories stay unchanged. Each recorded
+retry includes the repaired answer and a separate confirmation exchange.
+
 To update a clip, use `benchmarks.walkthrough.export_preview` with the
 scenario key, a completed local run directory, and the destination JSON.
 Run the exporter in the Benchmark Agent environment from the repository
@@ -65,3 +75,9 @@ needs the exact independent review receipt from the same comparison copy.
 Inspectors can open the recorded Benchmark Agent requests and responses,
 along with complete captured attachments from the fictional scenario.
 Private logs, provider dispatches, and credentials stay outside the archive.
+
+For North or Falcon, use `benchmarks.walkthrough.export_usage_preview` with
+`scope-recall-combined` or `recall-drone-report`, the completed run directory,
+and the destination JSON. This exporter validates the captured model context,
+independent Memory Usage review, isolated recall patch, and both repaired
+answers before publishing the recording.

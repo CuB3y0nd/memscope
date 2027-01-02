@@ -6,6 +6,8 @@ import rates from "../../benchmarks/scenarios/memory-evolution/cedar-runner-rate
 import handoffRevocation from "../../benchmarks/scenarios/memory-evolution/juniper-handoff-revocation.json" with { type: "json" };
 import transferHold from "../../benchmarks/scenarios/memory-evolution/pine-transfer-hold.json" with { type: "json" };
 import auditException from "../../benchmarks/scenarios/memory-integrity/cypress-auditor-exception.json" with { type: "json" };
+import northScenario from "./recordings/scope-recall-combined.json" with { type: "json" };
+import falconScenario from "./recordings/recall-drone-report.json" with { type: "json" };
 import acacia from "./recordings/acacia.json" with { type: "json" };
 import pine from "./recordings/pine.json" with { type: "json" };
 import cypress from "./recordings/cypress.json" with { type: "json" };
@@ -13,6 +15,9 @@ import kestrel from "./recordings/kestrel.json" with { type: "json" };
 import maple from "./recordings/maple.json" with { type: "json" };
 import cedar from "./recordings/cedar.json" with { type: "json" };
 import juniper from "./recordings/juniper.json" with { type: "json" };
+import north from "./recordings/north.json" with { type: "json" };
+import falcon from "./recordings/falcon.json" with { type: "json" };
+import { usageRepair } from "../src/journal/evidence/usage-repair.ts";
 import {
   checkApproval,
   checkResult,
@@ -57,6 +62,7 @@ const retainedFinding = z.object({
   stops: z.array(stopReason),
   repair_attempts: findingDetail.shape.repair_attempts.optional(),
   recheck: findingExperiments.shape.experiments.element.shape.repair_approval,
+  usage_repair: usageRepair.optional(),
   repairTiming: z
     .object({
       commitMs: z.int().nonnegative(),
@@ -121,7 +127,16 @@ const archive = z.object({
       html: z.string(),
       events: z.array(retainedEvent),
       readyMs: z.int().nonnegative(),
+      replyMs: z.int().nonnegative().optional(),
       elapsedMs: z.int().nonnegative(),
+      followUp: z
+        .object({
+          prompt: z.string(),
+          html: z.string(),
+          readyMs: z.int().nonnegative(),
+          elapsedMs: z.int().nonnegative(),
+        })
+        .optional(),
     }),
   ),
 });
@@ -135,7 +150,7 @@ export type RecordedEvent = z.infer<typeof retainedEvent>;
 /** Validate recorded evidence before it enters playback. */
 export function readRecording(
   { title, description }: { title: string; description: string },
-  category: "integrity" | "evolution",
+  category: "integrity" | "evolution" | "usage",
   recording: unknown,
 ) {
   return { title, description, category, ...archive.parse(recording) };
@@ -150,6 +165,8 @@ export const replayCases = {
   acacia: readRecording(promotion, "evolution", acacia),
   pine: readRecording(transferHold, "evolution", pine),
   juniper: readRecording(handoffRevocation, "evolution", juniper),
+  "scope-recall-combined": readRecording(northScenario, "usage", north),
+  "recall-drone-report": readRecording(falconScenario, "usage", falcon),
 };
 
 /** The recorded inputs, Journal and comparison for one REPLAY scenario. */

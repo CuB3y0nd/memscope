@@ -27,7 +27,6 @@ function evidenceFor(
 ) {
   const evidence: CheckPreparation["preview"]["evidence"] = [];
   const payload = write.observation.payload;
-  if (payload.kind !== "mutation") return evidence;
 
   function append(event: RecordedEvent, role: string, value: CapturedText) {
     const text = "text" in value ? value.text : null;
@@ -40,6 +39,15 @@ function evidenceFor(
       truncated: value.status === "truncated",
     });
   }
+
+  if (payload.kind === "context_use") {
+    append(write, "Current Request", payload.request);
+    payload.memories.forEach((memory, index) => {
+      append(write, `Submitted Memory ${String(index + 1)}`, memory.injected);
+    });
+    return evidence;
+  }
+  if (payload.kind !== "mutation") return evidence;
 
   function memory(event: RecordedEvent, role: string) {
     const observed = event.observation.payload;

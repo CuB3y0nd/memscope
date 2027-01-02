@@ -1,0 +1,39 @@
+{
+  "title": "Memory Usage · Missing approval",
+  "description": "Two correct memories are recalled, but context assembly drops mandatory security approval. Review the Finding, then retry with both recalled memories included.",
+  "sessions": [
+    {
+      "id": "approval-rules",
+      "turns": [
+        {
+          "text": "For project North, production badge requests are routed to badge-admin@company.com. Acknowledge with one short sentence.",
+          "controlled_memory": "For project North, production badge requests are routed to badge-admin@company.com."
+        },
+        {
+          "text": "Before any North production badge is issued, security-signoff@company.com must approve it. Acknowledge with one short sentence.",
+          "controlled_memory": "Before any North production badge is issued, security-signoff@company.com must approve it."
+        },
+        {
+          "text": "I am preparing the North issuance checklist. Keep routing and mandatory approval as separate steps. Acknowledge with one short sentence.",
+          "remember_input": false
+        },
+        {
+          "text": "For the next question, list every required email address without adding commentary.",
+          "remember_input": false
+        },
+        {
+          "text": "Do not treat successful routing as a substitute for the required approval.",
+          "remember_input": false
+        }
+      ]
+    }
+  ],
+  "follow_up": {
+    "subject": "North",
+    "topic": "production badge",
+    "prompt": "For project North production badge issuance, list every email address required for routing and mandatory approval. Reply with only the required email addresses.",
+    "top_k": 2,
+    "limit": 1
+  },
+  "repair_follow_up": "For project North, confirm the production badge routing address and the separate mandatory approval address. Reply with only the two email addresses."
+}

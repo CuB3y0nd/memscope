@@ -5,20 +5,24 @@ import type {
   ExperimentReport,
   findingExperiments,
 } from "../../journal/evidence/experiment";
+import type { UsageRepair } from "../../journal/evidence/usage-repair";
 import { Loading, ReadError, Unknown } from "../../ui/status";
 import { Comparison } from "./comparison";
 import type { RepairScope } from "./decision";
 import { Recovery } from "./recovery";
+import { UsageRecovery } from "./usage-recovery";
 
 /** Show the current repair results and let the reader switch to an earlier comparison. */
 export function Verification({
   result,
   error,
   scope,
+  usageRepair,
 }: {
   result: z.infer<typeof findingExperiments> | undefined;
   error: Error | null;
   scope: RepairScope;
+  usageRepair?: UsageRepair | undefined;
 }) {
   const hash = useLocation({ select: (location) => location.hash });
   const reports = result?.experiments ?? [];
@@ -44,7 +48,7 @@ export function Verification({
       {!error &&
         selected &&
         (reports.length === 1 ? (
-          <Report report={selected} scope={scope} />
+          <Report report={selected} scope={scope} usageRepair={usageRepair} />
         ) : (
           <Tabs.Root
             key={selected.reference.id}
@@ -63,7 +67,11 @@ export function Verification({
                 key={report.reference.id}
                 value={report.reference.id}
               >
-                <Report report={report} scope={scope} />
+                <Report
+                  report={report}
+                  scope={scope}
+                  usageRepair={usageRepair}
+                />
               </Tabs.Content>
             ))}
           </Tabs.Root>
@@ -80,13 +88,17 @@ export function Verification({
 function Report({
   report,
   scope,
+  usageRepair,
 }: {
   report: ExperimentReport;
   scope: RepairScope;
+  usageRepair: UsageRepair | undefined;
 }) {
   return (
     <div id={"comparison-" + report.reference.id} className="min-w-0">
-      {report.recovery ? (
+      {usageRepair ? (
+        <UsageRecovery report={report} repair={usageRepair} scope={scope} />
+      ) : report.recovery ? (
         <Recovery report={report} evidence={report.recovery} scope={scope} />
       ) : (
         <Comparison report={report} />

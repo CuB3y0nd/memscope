@@ -118,14 +118,16 @@ export function createPlayback(scenario: ReplayCase) {
       );
       const needed = original?.hold?.findings ?? [];
       const finding = records.find(
-        ({ entry, recheck, comparison, proposal }) => {
+        ({ entry, recheck, comparison, proposal, usage_repair }) => {
           if (
             recheck?.state !== "verified" ||
-            !comparison?.recovery ||
+            !comparison ||
             (recording.comparison &&
               recording.comparison !== comparison.reference.id)
           )
             return false;
+          if (usage_repair) return needed.includes(entry.id);
+          if (!comparison.recovery) return false;
           const covered = new Set(
             proposal?.related_edits?.map((edit) => edit.finding.id),
           );
@@ -163,6 +165,8 @@ export function createPlayback(scenario: ReplayCase) {
           html: recording.html,
           duration,
           events,
+          primaryMs: recording.replyMs ?? recording.elapsedMs,
+          followUp: recording.followUp,
         },
       ] as const;
     }),
@@ -175,6 +179,8 @@ export function createPlayback(scenario: ReplayCase) {
       events: { event: ReplayCase["events"][number]; at: number }[];
       prompt: string;
       html: string;
+      primaryMs: number;
+      followUp: ReplayCase["retries"][number]["followUp"];
     }
   >();
   let retryEnd = endAt;
@@ -255,16 +261,31 @@ export function createPlayback(scenario: ReplayCase) {
         ...(retry ? { retry } : {}),
       });
     }
-    for (const [id, { prompt, html, end }] of started)
+    for (const [id, { prompt, html, at, primaryMs, followUp }] of started) {
       played.push(
         { role: "user", text: prompt, retry_of: id },
         {
           role: "retry_reply",
           id,
-          state: elapsed >= end ? "complete" : "running",
+          state: elapsed >= at + primaryMs ? "complete" : "running",
           html,
         },
       );
+      if (followUp && elapsed >= at + followUp.readyMs) {
+        played.push(
+          { role: "user", text: followUp.prompt, retry_of: id },
+          {
+            role: "retry_reply",
+            id: `${id}-follow-up`,
+            state:
+              elapsed >= at + followUp.readyMs + followUp.elapsedMs
+                ? "complete"
+                : "running",
+            html: followUp.html,
+          },
+        );
+      }
+    }
     return {
       title: scenario.title,
       rate,
@@ -381,6 +402,8 @@ export function createPlayback(scenario: ReplayCase) {
         events,
         prompt: recorded.prompt,
         html: recorded.html,
+        primaryMs: recorded.primaryMs,
+        followUp: recorded.followUp,
       });
       return true;
     },

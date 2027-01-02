@@ -108,7 +108,13 @@ function CheckComparison({
 }
 
 /** Show the condition and each observed result together, including gaps and mismatches. */
-export function ComparisonChecks({ report }: { report: ExperimentReport }) {
+export function ComparisonChecks({
+  report,
+  context = false,
+}: {
+  report: ExperimentReport;
+  context?: boolean;
+}) {
   const { control, treatment, goal } = report;
   return (
     <div
@@ -117,7 +123,7 @@ export function ComparisonChecks({ report }: { report: ExperimentReport }) {
       aria-label="Independent Checks"
     >
       <CheckComparison
-        label="Stored Memory"
+        label={context ? "Memory Context" : "Stored Memory"}
         before={control?.state}
         after={treatment?.state}
       />
@@ -133,7 +139,7 @@ export function ComparisonChecks({ report }: { report: ExperimentReport }) {
       />
       {goal === "recovery" && (
         <CheckComparison
-          label="Normal Task"
+          label={context ? "Repair Confirmation" : "Normal Task"}
           before={control?.regression}
           after={treatment?.regression}
         />

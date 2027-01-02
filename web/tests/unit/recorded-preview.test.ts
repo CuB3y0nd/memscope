@@ -132,7 +132,11 @@ test.each(recordings)(
           preview: { through: recorded.through, gaps: [] },
         });
         expect(pending.preview.evidence.map(({ role }) => role)).toContain(
-          scenario.category === "integrity" ? "New Messages" : "Change notice",
+          scenario.category === "integrity"
+            ? "New Messages"
+            : scenario.category === "usage"
+              ? "Current Request"
+              : "Change notice",
         );
         expect(
           journal(prepare, run, {
@@ -415,15 +419,80 @@ test.each(
       run.status(verifiedAt + retry.elapsedMs - 1).turns.at(-1),
     ).toMatchObject({
       role: "retry_reply",
-      state: "running",
+      state: retry.followUp ? "complete" : "running",
     });
     expect(
       run.status(verifiedAt + retry.elapsedMs + 1000).turns.at(-1),
     ).toMatchObject({
       role: "retry_reply",
       state: "complete",
-      html: retry.html,
+      html: retry.followUp?.html ?? retry.html,
     });
+  },
+);
+
+test.each(
+  Object.values(replayCases).filter(({ category }) => category === "usage"),
+)(
+  "$title publishes context evidence and replays the repaired confirmation",
+  (scenario) => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const retry = scenario.retries[0];
+      const followUp = retry?.followUp;
+      const run = createPlayback(scenario);
+      const finding = run.records[0];
+      const comparison = finding?.comparison;
+      const timing = finding?.repairTiming;
+      if (!retry || !followUp || !finding || !comparison || !timing)
+        throw new Error("Expected a Memory Usage repair recording");
+      const end = Math.max(
+        ...scenario.turns.map(({ result }) => run.due(result)),
+        finding.readyAt,
+      );
+      expect(run.retry(retry.id, end)).toBe(false);
+
+      now.mockReturnValue(end);
+      const detail = findingDetail.parse(
+        journal(
+          new URL(
+            `http://127.0.0.1/v1/findings/${finding.entry.id}/${finding.entry.revision}`,
+          ),
+          run,
+        ),
+      );
+      expect(detail.finding.subject_kind).toBe("context_use");
+      expect(detail.explanation?.usage).toBeTruthy();
+      expect(detail.usage_repair?.repaired_answer).toBe(
+        retry.html.replace(/<[^>]+>/g, "").trim(),
+      );
+
+      expect(
+        run.decide(comparison.reference, finding.targetId, "approve", end),
+      ).toBe(true);
+      const verifiedAt = end + timing.verifiedMs;
+      expect(run.approval(finding, verifiedAt)?.state).toBe("verified");
+      expect(run.retry(retry.id, verifiedAt)).toBe(true);
+      const replies = run
+        .status(verifiedAt + retry.elapsedMs + 1000)
+        .turns.filter(({ role }) => role === "retry_reply");
+      expect(replies).toEqual([
+        {
+          role: "retry_reply",
+          id: retry.id,
+          state: "complete",
+          html: retry.html,
+        },
+        {
+          role: "retry_reply",
+          id: `${retry.id}-follow-up`,
+          state: "complete",
+          html: followUp.html,
+        },
+      ]);
+    } finally {
+      now.mockRestore();
+    }
   },
 );
 
